@@ -1,0 +1,12 @@
+spring:
+  config:
+    import: optional:file:.env[.properties] # 프로젝트 루트의 .env 읽기
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/plint}
+    username: ${DB_USERNAME:plint}
+    password: ${DB_PASSWORD:plint}
+  jpa:
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true

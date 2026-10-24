@@ -85,19 +85,19 @@
 
 ## 🛠 기술 스택
 
-| 구분 | 사용 기술 |
-| --- | --- |
-| Language | Java `21` |
-| Framework | Spring Boot `3.x` |
+| 구분 | 사용 기술                                        |
+| --- |----------------------------------------------|
+| Language | Java `21`                                    |
+| Framework | Spring Boot `4.x`                            |
 | Security | Spring Security, OAuth2 Client (Google), JWT |
-| ORM | Spring Data JPA (Hibernate) |
-| Database | PostgreSQL `16` + pgvector |
-| AI | OpenAI API (분석 · 임베딩) |
-| Storage | AWS S3 (기획서 원본 PDF · 팀 로고) |
-| Mail | Spring Mail |
-| API 문서 | springdoc-openapi (Swagger UI) |
-| Build | Gradle |
-| Infra | Docker, AWS |
+| ORM | Spring Data JPA (Hibernate)                  |
+| Database | PostgreSQL `16` + pgvector                   |
+| AI | OpenAI API (분석 · 임베딩)                        |
+| Storage | AWS S3 (기획서 원본 PDF · 팀 로고)                   |
+| Mail | Spring Mail                                  |
+| API 문서 | springdoc-openapi (Swagger UI)               |
+| Build | Gradle                                       |
+| Infra | Docker, AWS                                  |
 
 **선택 이유**
 
@@ -160,7 +160,7 @@ plint-backend/
 │   │
 │   └── test/java/com/plint/
 │
-├── docker-compose.yml                    # 로컬 PostgreSQL + pgvector
+├── compose.yaml                          # 로컬 PostgreSQL + pgvector
 ├── .env.example
 ├── build.gradle
 ├── settings.gradle
