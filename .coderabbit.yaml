@@ -1,0 +1,20 @@
+language: "ko-KR"            # 리뷰를 한국어로
+reviews:
+  profile: "chill"           # chill | assertive(더 깐깐함)
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false                # 시 생성 끄기
+  auto_review:
+    enabled: true
+    drafts: false            # draft PR은 리뷰 안 함
+    base_branches: ["develop", "main"]
+  path_filters:
+    - "!**/*.lock"
+    - "!**/build/**"
+  path_instructions:
+    - path: "src/main/java/**"
+      instructions: "Spring Boot 레이어 구조, 트랜잭션 범위, N+1 쿼리 확인"
+    - path: "src/**/*.tsx"
+      instructions: "React 훅 의존성 배열, 불필요한 리렌더 확인"
+chat:
+  auto_reply: true
