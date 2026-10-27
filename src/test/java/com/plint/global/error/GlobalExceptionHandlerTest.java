@@ -12,6 +12,7 @@ import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -102,6 +103,14 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void 메서드_보안_거부는_403() throws Exception {
+        mockMvc.perform(get("/test/denied"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("COMMON_403_FORBIDDEN"));
+    }
+
+    @Test
     void 예상하지_못한_예외는_500() throws Exception {
         mockMvc.perform(get("/test/unexpected"))
                 .andExpect(status().isInternalServerError())
@@ -134,6 +143,11 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/test/param")
         ApiResponse<Integer> param(@RequestParam Integer page) {
             return ApiResponse.success(page);
+        }
+
+        @GetMapping("/test/denied")
+        ApiResponse<Void> denied() {
+            throw new AccessDeniedException("denied");
         }
 
         @GetMapping("/test/unexpected")
