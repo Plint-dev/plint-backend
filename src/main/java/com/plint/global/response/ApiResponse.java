@@ -1,25 +1,33 @@
 package com.plint.global.response;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 import com.plint.global.error.ErrorCode;
 
-@JsonInclude(JsonInclude.Include.NON_NULL)
-public record ApiResponse<T>(
-        boolean isSuccess,
-        T data,
-        ErrorBody error
-) {
+/**
+ * 모든 API 공통 응답 { success, code, message, data }. 실패 시 data는 null
+ * (record로 두면 success 접근자와 success() 팩토리 이름이 겹쳐 class로 작성)
+ */
+@Getter
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
+public class ApiResponse<T> {
 
-    public record ErrorBody(String code, String message) {
-    }
+    private static final String SUCCESS_CODE = "COMMON_200_OK";
+    private static final String SUCCESS_MESSAGE = "요청이 성공했습니다.";
+
+    private final boolean success;
+    private final String code;
+    private final String message;
+    private final T data;
 
     public static <T> ApiResponse<T> success(T data) {
-        return new ApiResponse<>(true, data, null);
+        return new ApiResponse<>(true, SUCCESS_CODE, SUCCESS_MESSAGE, data);
     }
 
     public static ApiResponse<Void> success() {
-        return new ApiResponse<>(true, null, null);
+        return success(null);
     }
 
     public static ApiResponse<Void> fail(ErrorCode errorCode) {
@@ -27,6 +35,6 @@ public record ApiResponse<T>(
     }
 
     public static ApiResponse<Void> fail(ErrorCode errorCode, String message) {
-        return new ApiResponse<>(false, null, new ErrorBody(errorCode.name(), message));
+        return new ApiResponse<>(false, errorCode.getCode(), message, null);
     }
 }
