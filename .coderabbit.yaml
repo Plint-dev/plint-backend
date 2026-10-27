@@ -5,6 +5,9 @@ reviews:
   high_level_summary: true
   poem: false
   review_status: true
+  pre_merge_checks:
+    docstrings:
+      mode: "off" # 코드를 그대로 설명하는 주석은 지양 (PR 체크리스트 기준)
   auto_review:
     enabled: true
     drafts: false

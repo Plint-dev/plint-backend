@@ -256,6 +256,7 @@ docs: PR 템플릿 추가
 | 🧪 테스트 방법 | 리뷰어가 변경을 확인하는 방법 (Swagger · 요청 예시, 권한별 확인 결과) |
 | 🔗 관련 이슈 | 관련 이슈 연결 (예: `Closes #12`) |
 | 💬 리뷰어에게 | 집중 리뷰 요청·고민 지점 (없으면 삭제) |
+| ✅ 체크리스트 | 커밋 컨벤션 · 빌드 · 테스트 통과 · 디버그 출력 제거 · 주석 정리 · 이슈 연결 |
 
 - 리뷰 · 승인 후 `main`에 머지하고 **머지된 브랜치는 삭제**합니다
 
@@ -313,6 +314,20 @@ docs: PR 템플릿 추가
 - 경로는 `/api/v1` 아래, 한 컨트롤러 = 한 도메인
 - 응답은 항상 `ApiResponse`로 감싸고, 목록은 `PageResponse` (`page`는 1부터, `size` 기본 10 · 최대 50)
 - 에러는 `BusinessException(ErrorCode.XXX)`로 던지고 `GlobalExceptionHandler`에서 공통 형식으로 변환
+
+**공통 응답 형식** — 성공 · 실패 모두 같은 구조, 실패 시 `data`는 `null`
+
+```json
+{ "success": true,  "code": "COMMON_200_OK", "message": "요청이 성공했습니다.", "data": { "issueId": 1 } }
+{ "success": false, "code": "ISSUE_403_CANNOT_DECIDE", "message": "이 이슈를 결정할 권한이 없습니다.", "data": null }
+```
+
+**에러 코드** — `도메인_상태_이유` (예: `ISSUE_403_CANNOT_DECIDE`, `COMMON_400_VALIDATION`)
+
+- `ErrorCode` enum 이름이 그대로 응답 `code`, HTTP 상태는 코드 가운데 숫자와 일치
+- 도메인별로 주석으로 구분해 추가, 여러 도메인이 쓰는 에러만 `COMMON_`
+- 시큐리티 필터 단계 401 · 403도 `SecurityErrorHandler`가 같은 형식으로 응답
+
 - 권한 확인은 `global/auth`의 공통 메서드로만 — 서비스마다 `isAdmin` · 직무 조건을 따로 조합하지 않음
 - 엔티티를 그대로 응답하지 않고 DTO로 변환
 - 조회 서비스는 `@Transactional(readOnly = true)`
@@ -349,13 +364,13 @@ public class IssueService {
     @Transactional
     public DecisionResponse decide(Long userId, Long issueId, DecisionRequest request) {
         Issue issue = issueRepository.findById(issueId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.ISSUE_NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(ErrorCode.ISSUE_404_NOT_FOUND));
 
         // 요구사항이 걸린 이슈 = 관리자 + 기획, 안 걸린 이슈 = 관리자
         teamPermission.checkCanDecide(userId, issue);
 
         if (issue.isDecided()) {
-            throw new BusinessException(ErrorCode.ISSUE_ALREADY_DECIDED);
+            throw new BusinessException(ErrorCode.ISSUE_409_ALREADY_DECIDED);
         }
 
         Decision decision = issue.decide(userId, request.result(), request.reason());
@@ -397,7 +412,7 @@ import com.plint.global.error.ErrorCode;
 | 관리자 유지 | 기획 · 개발 직무에 각각 관리자 1명 이상 (그 직무 사람이 있을 때만). 마지막 관리자 해제 · 내보내기는 409 |
 | 대표 관리자 | 팀당 1명, 위임 전에는 팀을 나갈 수 없음 |
 | 요구사항 번호 | 번호(`requirements`)와 문장(`requirement_revisions`)을 분리 — 이슈 · 결정 · 태스크는 번호에 연결 |
-| 버전 | 최신 버전만 편집, 이전 버전 수정 요청은 409 `NOT_LATEST_VERSION` |
+| 버전 | 최신 버전만 편집, 이전 버전 수정 요청은 409 `DOCUMENT_409_NOT_LATEST_VERSION` |
 | 상태값 | PostgreSQL ENUM 대신 `VARCHAR` + `CHECK`, 값은 DB 설계서 6장 코드 정의만 |
 | 계산값 | 막힘 · 완료 N / M · 피드백 급증은 저장하지 않고 조회할 때 계산 |
 | 삭제 | 갱신안 "삭제" 적용 = `CANCELED`, 팀 규칙은 소프트 삭제 (이력 유지) |
