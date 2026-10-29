@@ -14,3 +14,9 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+
+springdoc:
+  default-produces-media-type: application/json
+  swagger-ui:
+    persist-authorization: true # 새로고침해도 Authorize 토큰 유지
+    operations-sorter: method

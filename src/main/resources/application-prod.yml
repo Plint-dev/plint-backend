@@ -6,3 +6,7 @@ spring:
   docker:
     compose:
       enabled: false
+
+springdoc:
+  swagger-ui:
+    persist-authorization: false # 운영에선 Authorize 토큰을 브라우저에 남기지 않음
