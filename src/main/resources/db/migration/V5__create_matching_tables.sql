@@ -18,6 +18,8 @@ CREATE TABLE job_posts
     created_at     TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_job_posts PRIMARY KEY (job_post_id),
     CONSTRAINT fk_job_posts_team_id FOREIGN KEY (team_id) REFERENCES teams (team_id),
+    CONSTRAINT ck_job_posts_period CHECK (period_start <= period_end),
+    CONSTRAINT ck_job_posts_hours_per_week CHECK (hours_per_week BETWEEN 1 AND 168),
     CONSTRAINT ck_job_posts_stage CHECK (stage IN ('PLANNING', 'DEVELOPING', 'PRE_LAUNCH')),
     CONSTRAINT ck_job_posts_work_type CHECK (work_type IN ('ONLINE', 'OFFLINE', 'BOTH')),
     CONSTRAINT ck_job_posts_status CHECK (status IN ('DRAFT', 'OPEN', 'CLOSED'))
@@ -32,6 +34,7 @@ CREATE TABLE job_post_roles
     CONSTRAINT pk_job_post_roles PRIMARY KEY (job_post_role_id),
     CONSTRAINT fk_job_post_roles_job_post_id FOREIGN KEY (job_post_id)
         REFERENCES job_posts (job_post_id) ON DELETE CASCADE,
+    CONSTRAINT uq_job_post_roles_job_post_id_role UNIQUE (job_post_id, role),
     CONSTRAINT ck_job_post_roles_role CHECK (role IN ('PLANNER', 'FRONTEND', 'BACKEND', 'DESIGN', 'QA')),
     CONSTRAINT ck_job_post_roles_headcount CHECK (headcount >= 1)
 );

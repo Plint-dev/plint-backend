@@ -25,6 +25,7 @@ CREATE TABLE tasks
     CONSTRAINT fk_tasks_assignee_id FOREIGN KEY (assignee_id) REFERENCES users (user_id),
     -- 상위 태스크(sub_no NULL)도 번호가 겹치지 않도록 NULL끼리도 같은 값으로 봄
     CONSTRAINT uq_tasks_project_id_task_no_sub_no UNIQUE NULLS NOT DISTINCT (project_id, task_no, sub_no),
+    CONSTRAINT ck_tasks_end_date CHECK (start_date <= end_date),
     CONSTRAINT ck_tasks_status CHECK (status IN ('TODO', 'IN_PROGRESS', 'DONE', 'CANCELED')),
     CONSTRAINT ck_tasks_role CHECK (role IN ('PLANNER', 'FRONTEND', 'BACKEND', 'DESIGN', 'QA')),
     CONSTRAINT ck_tasks_created_via CHECK (created_via IN ('AI', 'MANUAL', 'UPDATE', 'REWORK'))
@@ -136,8 +137,13 @@ CREATE TABLE events
     CONSTRAINT pk_events PRIMARY KEY (event_id),
     CONSTRAINT fk_events_project_id FOREIGN KEY (project_id) REFERENCES projects (project_id),
     CONSTRAINT fk_events_owner_id FOREIGN KEY (owner_id) REFERENCES users (user_id),
-    -- 지원서가 보관 기간 지나 삭제되면 그 면접 일정도 함께 삭제
+    -- 면접 시간이 삭제되면 그 면접 일정도 함께 삭제
     CONSTRAINT fk_events_interview_slot_id FOREIGN KEY (interview_slot_id)
         REFERENCES interview_slots (interview_slot_id) ON DELETE CASCADE,
+    -- 같은 날이면 시작 · 종료 시간이 둘 다 있을 때 시간 순서까지 확인
+    CONSTRAINT ck_events_end_date CHECK (start_date < end_date
+        OR (start_date = end_date AND (start_time IS NULL OR end_time IS NULL OR start_time <= end_time))),
     CONSTRAINT ck_events_visibility CHECK (visibility IN ('TEAM', 'PERSONAL'))
 );
+
+CREATE INDEX idx_events_interview_slot_id ON events (interview_slot_id);

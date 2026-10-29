@@ -39,7 +39,8 @@ CREATE TABLE feedbacks
     CONSTRAINT fk_feedbacks_project_id FOREIGN KEY (project_id) REFERENCES projects (project_id),
     CONSTRAINT fk_feedbacks_feedback_topic_id FOREIGN KEY (feedback_topic_id)
         REFERENCES feedback_topics (feedback_topic_id),
-    CONSTRAINT uq_feedbacks_source_external_id UNIQUE (source, external_id),
+    -- 같은 앱을 여러 프로젝트에 연결해도 프로젝트마다 리뷰를 따로 저장
+    CONSTRAINT uq_feedbacks_project_id_source_external_id UNIQUE (project_id, source, external_id),
     CONSTRAINT ck_feedbacks_source CHECK (source IN ('FORM', 'APP_STORE', 'PLAY_STORE')),
     CONSTRAINT ck_feedbacks_category CHECK (category IN ('BUG', 'INCONVENIENCE', 'SUGGESTION', 'POSITIVE'))
 );
