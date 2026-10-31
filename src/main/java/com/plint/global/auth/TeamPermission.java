@@ -36,7 +36,7 @@ public class TeamPermission {
                 .query((rs, rowNum) -> new TeamMembership(teamId, rs.getLong("team_member_id"),
                         rs.getBoolean("is_admin"), rs.getBoolean("is_owner"), toJobs(rs.getArray("jobs"))))
                 .optional()
-                .orElseThrow(() -> forbidden("팀 멤버만 할 수 있습니다."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.TEAM_403_NOT_MEMBER));
     }
 
     /**
@@ -47,7 +47,7 @@ public class TeamPermission {
                 .param("projectId", projectId)
                 .query(Long.class)
                 .optional()
-                .orElseThrow(() -> new BusinessException(ErrorCode.COMMON_404_NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(ErrorCode.PROJECT_404_NOT_FOUND));
         return requireMember(userId, teamId);
     }
 
