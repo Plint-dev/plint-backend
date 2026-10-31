@@ -19,7 +19,7 @@ public class UserController {
 
     private final UserService userService;
 
-    @Operation(summary = "내 정보 조회 (AUTH-09)", description = "소속 팀별 보이는 메뉴(menus)는 권한 공통 모듈(#10)에서 추가")
+    @Operation(summary = "내 정보 조회 (AUTH-09)", description = "소속 팀별 역할 · 직무 · 보이는 메뉴")
     @GetMapping("/me")
     public ApiResponse<MeResponse> getMe(@AuthenticationPrincipal LoginUser loginUser) {
         return ApiResponse.success(userService.getMe(loginUser.id()));
