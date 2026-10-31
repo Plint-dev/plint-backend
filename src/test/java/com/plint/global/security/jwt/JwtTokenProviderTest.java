@@ -9,6 +9,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
+import com.plint.global.error.BusinessException;
+import com.plint.global.error.ErrorCode;
+
 class JwtTokenProviderTest {
 
     private static final String SECRET = "test-jwt-secret-must-be-at-least-32-bytes";
@@ -38,6 +41,39 @@ class JwtTokenProviderTest {
     @Test
     void 같은_회원도_발급할_때마다_다른_토큰이다() {
         assertThat(provider.createRefreshToken(31L)).isNotEqualTo(provider.createRefreshToken(31L));
+    }
+
+    @Test
+    void 발급한_토큰에서_회원_ID를_꺼낸다() {
+        assertThat(provider.parseAccessToken(provider.createAccessToken(31L))).isEqualTo(31L);
+        assertThat(provider.parseRefreshToken(provider.createRefreshToken(31L))).isEqualTo(31L);
+    }
+
+    @Test
+    void 만료된_Access_Token은_만료_에러() {
+        assertThatThrownBy(() -> provider.parseAccessToken(TestTokens.expiredAccessToken(provider.getSecretKey(), 31L)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.AUTH_401_TOKEN_EXPIRED);
+    }
+
+    @Test
+    void 다른_키로_서명한_토큰은_거부() {
+        JwtTokenProvider other = new JwtTokenProvider(
+                new JwtProperties("another-secret-key-that-is-32-bytes-long!", Duration.ofMinutes(30), Duration.ofDays(14), false));
+
+        assertThatThrownBy(() -> provider.parseAccessToken(other.createAccessToken(31L)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.COMMON_401_UNAUTHORIZED);
+    }
+
+    @Test
+    void 토큰_종류를_바꿔_쓸_수_없다() {
+        assertThatThrownBy(() -> provider.parseAccessToken(provider.createRefreshToken(31L)))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> provider.parseRefreshToken(provider.createAccessToken(31L)))
+                .isInstanceOf(BusinessException.class);
     }
 
     @Test
