@@ -10,7 +10,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
@@ -190,16 +197,44 @@ class AuthLoginTest {
     void 동시에_같은_토큰으로_재발급해도_로그인이_풀리지_않는다() throws Exception {
         verifiedUser();
         String oldRefresh = refreshCookie(login(EMAIL, PASSWORD).andReturn());
-        String first = refreshCookie(refresh(oldRefresh).andReturn());
 
-        // 다른 탭이 거의 같은 때 옛 토큰으로 요청 → 방금 바뀐 토큰을 그대로 받음
-        MvcResult second = refresh(oldRefresh)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.accessToken").isString())
-                .andReturn();
-        assertThat(refreshCookie(second)).isEqualTo(first);
+        // 탭 두 개가 같은 쿠키로 동시에 재발급
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<MvcResult>> futures = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                futures.add(executor.submit(() -> {
+                    start.await();
+                    return refresh(oldRefresh).andReturn();
+                }));
+            }
+            start.countDown();
 
-        refresh(first).andExpect(status().isOk());
+            List<String> issued = new ArrayList<>();
+            for (Future<MvcResult> future : futures) {
+                MvcResult result = future.get(10, TimeUnit.SECONDS);
+                assertThat(result.getResponse().getStatus()).isEqualTo(200);
+                issued.add(refreshCookie(result));
+            }
+            assertThat(issued.get(0)).isEqualTo(issued.get(1)).isNotEqualTo(oldRefresh);
+
+            refresh(issued.get(0)).andExpect(status().isOk());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void 다시_로그인하면_옛_세션_토큰은_유예를_받지_못한다() throws Exception {
+        verifiedUser();
+        String oldRefresh = refreshCookie(login(EMAIL, PASSWORD).andReturn());
+        refresh(oldRefresh); // oldRefresh가 직전 토큰으로 10초 기록됨
+        login(EMAIL, PASSWORD); // 새 세션
+
+        refresh(oldRefresh)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTH_401_REFRESH_EXPIRED"));
     }
 
     @Test

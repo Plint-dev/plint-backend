@@ -36,10 +36,18 @@ public class RefreshTokenRepository {
             return false
             """, String.class);
 
+    // 로그인 · 메일 인증으로 새로 발급할 때 직전 토큰 기록도 지움 (옛 세션 토큰이 유예로 새 세션 토큰을 받지 못하게)
+    private static final RedisScript<Long> SAVE_SCRIPT = RedisScript.of("""
+            redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+            redis.call('DEL', KEYS[2])
+            return 1
+            """, Long.class);
+
     private final StringRedisTemplate redisTemplate;
 
     public void save(Long userId, String refreshToken, Duration ttl) {
-        redisTemplate.opsForValue().set(KEY + userId, refreshToken, ttl);
+        redisTemplate.execute(SAVE_SCRIPT, List.of(KEY + userId, PREVIOUS_KEY + userId),
+                refreshToken, String.valueOf(ttl.toMillis()));
     }
 
     /**
