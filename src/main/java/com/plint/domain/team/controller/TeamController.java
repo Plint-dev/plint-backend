@@ -1,0 +1,59 @@
+package com.plint.domain.team.controller;
+
+import io.swagger.v3.oas.annotations.Operation;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import com.plint.domain.team.dto.TeamCreateRequest;
+import com.plint.domain.team.dto.TeamCreateResponse;
+import com.plint.domain.team.dto.TeamResponse;
+import com.plint.domain.team.dto.TeamUpdateResponse;
+import com.plint.domain.team.service.TeamService;
+import com.plint.global.response.ApiResponse;
+import com.plint.global.security.LoginUser;
+
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/v1/teams")
+public class TeamController {
+
+    private final TeamService teamService;
+
+    @Operation(summary = "팀 만들기 (TEAM-01)", description = "만든 사람이 대표 관리자. 이름 · 직무를 비우면 \"이름의 팀\" · 기획")
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<TeamCreateResponse> create(@AuthenticationPrincipal LoginUser loginUser,
+                                                  @Valid @RequestBody TeamCreateRequest request) {
+        return ApiResponse.success(teamService.create(loginUser.id(), request));
+    }
+
+    @Operation(summary = "팀 정보 조회 (TEAM-02)")
+    @GetMapping("/{teamId}")
+    public ApiResponse<TeamResponse> get(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long teamId) {
+        return ApiResponse.success(teamService.get(loginUser.id(), teamId));
+    }
+
+    @Operation(summary = "팀 이름 · 로고 변경 (TEAM-10)", description = "대표 관리자만. 로고 파일 업로드는 파일 저장소 준비 후 지원")
+    @PatchMapping(value = "/{teamId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<TeamUpdateResponse> update(@AuthenticationPrincipal LoginUser loginUser,
+                                                  @PathVariable Long teamId,
+                                                  @RequestParam(required = false) String name,
+                                                  @RequestPart(required = false) MultipartFile logo,
+                                                  @RequestParam(required = false) Boolean removeLogo) {
+        return ApiResponse.success(teamService.update(loginUser.id(), teamId, name, logo, removeLogo));
+    }
+}
