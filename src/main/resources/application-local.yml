@@ -5,8 +5,19 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/plint}
     username: ${DB_USERNAME:plint}
     password: ${DB_PASSWORD:plint}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  mail:
+    username: ${MAIL_USERNAME:} # 비어 있으면 메일 대신 로그에 인증 코드 출력
+    password: ${MAIL_PASSWORD:}
   jpa:
     show-sql: true
     properties:
       hibernate:
         format_sql: true
+
+jwt:
+  secret: ${JWT_SECRET:local-only-jwt-secret-change-me-32bytes!!}
+  cookie-secure: false # 로컬은 http라 Secure 쿠키를 쓸 수 없음

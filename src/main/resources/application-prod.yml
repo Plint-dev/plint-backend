@@ -3,6 +3,13 @@ spring:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+  mail:
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
   docker:
     compose:
       enabled: false
@@ -10,3 +17,7 @@ spring:
 springdoc:
   swagger-ui:
     persist-authorization: false # 운영에선 Authorize 토큰을 브라우저에 남기지 않음
+
+jwt:
+  secret: ${JWT_SECRET}
+  cookie-secure: true
