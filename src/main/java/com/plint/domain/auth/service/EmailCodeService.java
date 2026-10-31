@@ -58,16 +58,12 @@ public class EmailCodeService {
      * 맞으면 코드를 지워 한 번만 쓰이게 함
      */
     public void verify(String email, String code) {
-        String savedCode = emailCodeRepository.findCode(email)
-                .orElseThrow(() -> new BusinessException(ErrorCode.AUTH_410_CODE_EXPIRED));
-
-        if (!savedCode.equals(code)) {
-            if (emailCodeRepository.increaseFailedCount(email) >= MAX_FAILED_COUNT) {
-                emailCodeRepository.delete(email);
+        switch (emailCodeRepository.verify(email, code, MAX_FAILED_COUNT)) {
+            case MATCHED -> {
             }
-            throw new BusinessException(ErrorCode.AUTH_400_CODE_INVALID);
+            case MISMATCHED -> throw new BusinessException(ErrorCode.AUTH_400_CODE_INVALID);
+            case NOT_FOUND -> throw new BusinessException(ErrorCode.AUTH_410_CODE_EXPIRED);
         }
-        emailCodeRepository.delete(email);
     }
 
     private String mailHtml(String code) {
