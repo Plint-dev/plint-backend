@@ -2,6 +2,7 @@ package com.plint.domain.auth.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -312,6 +313,8 @@ class AuthLoginTest {
                 .andExpect(jsonPath("$.data.teams[0].jobs[0]").value("PLANNER"))
                 .andExpect(jsonPath("$.data.teams[0].jobs[1]").value("QA"))
                 .andExpect(jsonPath("$.data.teams[0].fields[0]").value("POLICY"))
+                .andExpect(jsonPath("$.data.teams[0].menus").value(contains(
+                        "HOME", "DOCUMENT", "REQUIREMENT", "ISSUE", "SCHEDULE", "FEEDBACK", "TEAM_RULE", "MEMBER")))
                 .andExpect(jsonPath("$.data.unreadNotifications").value(1));
     }
 
