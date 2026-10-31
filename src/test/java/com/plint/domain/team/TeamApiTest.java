@@ -97,6 +97,15 @@ class TeamApiTest {
     }
 
     @Test
+    void 회원_이름이_길어도_기본_팀_이름은_50자_안에_맞춘다() throws Exception {
+        User longName = user("longname", "가".repeat(50));
+
+        createTeam(longName, "{}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.name").value("가".repeat(46) + "…의 팀"));
+    }
+
+    @Test
     void 팀_이름이_50자를_넘으면_400() throws Exception {
         createTeam(owner, "{\"name\": \"" + "가".repeat(51) + "\"}")
                 .andExpect(status().isBadRequest())

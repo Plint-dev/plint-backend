@@ -91,8 +91,17 @@ public class TeamService {
         return new TeamUpdateResponse(team.getId(), team.getName(), team.getLogoUrl());
     }
 
+    /**
+     * "이름의 팀". 회원 이름은 50자까지라 붙이면 넘칠 수 있어 이름을 줄여 50자 안에 맞춤
+     */
     public static String defaultName(String userName) {
-        return userName + "의 팀";
+        String suffix = "의 팀";
+        int maxNameLength = MAX_NAME_LENGTH - suffix.length();
+        if (userName.codePointCount(0, userName.length()) <= maxNameLength) {
+            return userName + suffix;
+        }
+        String shortened = userName.substring(0, userName.offsetByCodePoints(0, maxNameLength - 1));
+        return shortened + "…" + suffix;
     }
 
     private Team findTeam(Long teamId) {
