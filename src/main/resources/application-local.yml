@@ -10,7 +10,7 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
   mail:
-    username: ${MAIL_USERNAME:} # 비어 있으면 메일 대신 로그에 인증 코드 출력
+    username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
   jpa:
     show-sql: true
@@ -21,3 +21,6 @@ spring:
 jwt:
   secret: ${JWT_SECRET:local-only-jwt-secret-change-me-32bytes!!}
   cookie-secure: false # 로컬은 http라 Secure 쿠키를 쓸 수 없음
+
+mail:
+  log-when-unset: true # MAIL_USERNAME이 없으면 메일 대신 로그에 출력 (로컬 전용)
