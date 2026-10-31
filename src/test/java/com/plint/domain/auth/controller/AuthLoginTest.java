@@ -187,10 +187,27 @@ class AuthLoginTest {
     }
 
     @Test
-    void 이미_쓴_Refresh_Token이_다시_오면_모두_끊는다() throws Exception {
+    void 동시에_같은_토큰으로_재발급해도_로그인이_풀리지_않는다() throws Exception {
         verifiedUser();
         String oldRefresh = refreshCookie(login(EMAIL, PASSWORD).andReturn());
+        String first = refreshCookie(refresh(oldRefresh).andReturn());
+
+        // 다른 탭이 거의 같은 때 옛 토큰으로 요청 → 방금 바뀐 토큰을 그대로 받음
+        MvcResult second = refresh(oldRefresh)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isString())
+                .andReturn();
+        assertThat(refreshCookie(second)).isEqualTo(first);
+
+        refresh(first).andExpect(status().isOk());
+    }
+
+    @Test
+    void 유예_시간이_지난_뒤_이미_쓴_토큰이_오면_모두_끊는다() throws Exception {
+        User user = verifiedUser();
+        String oldRefresh = refreshCookie(login(EMAIL, PASSWORD).andReturn());
         String newRefresh = refreshCookie(refresh(oldRefresh).andReturn());
+        redisTemplate.delete("auth:refresh-prev:" + user.getId()); // 10초 유예가 지난 상태
 
         refresh(oldRefresh)
                 .andExpect(status().isUnauthorized())

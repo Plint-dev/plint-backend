@@ -168,7 +168,8 @@ public class AuthService {
 
     /**
      * Refresh Token을 새로 바꿔 줌 (한 번 쓴 Refresh Token은 다시 못 씀).
-     * 이미 바뀐 토큰이 다시 오면 탈취로 보고 그 회원의 토큰을 모두 끊어 다시 로그인하게 함
+     * 바꾼 직후 10초 안에 직전 토큰이 오면 동시 요청(탭 여러 개)으로 보고 방금 바꾼 토큰을 그대로 줌.
+     * 그 뒤에 이미 바뀐 토큰이 다시 오면 탈취로 보고 그 회원의 토큰을 모두 끊어 다시 로그인하게 함
      */
     @Transactional(readOnly = true)
     public LoginResult<TokenRefreshResponse> refresh(String refreshToken) {
@@ -180,13 +181,13 @@ public class AuthService {
             throw new BusinessException(ErrorCode.AUTH_401_REFRESH_EXPIRED);
         }
 
-        String newRefreshToken = jwtTokenProvider.createRefreshToken(userId);
-        if (!refreshTokenRepository.rotate(userId, refreshToken, newRefreshToken, refreshTokenValidity())) {
+        String issued = refreshTokenRepository.rotate(
+                userId, refreshToken, jwtTokenProvider.createRefreshToken(userId), refreshTokenValidity());
+        if (issued == null) {
             refreshTokenRepository.delete(userId);
             throw new BusinessException(ErrorCode.AUTH_401_REFRESH_EXPIRED);
         }
-        return new LoginResult<>(new TokenRefreshResponse(jwtTokenProvider.createAccessToken(userId)),
-                newRefreshToken);
+        return new LoginResult<>(new TokenRefreshResponse(jwtTokenProvider.createAccessToken(userId)), issued);
     }
 
     /**

@@ -15,16 +15,26 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 public class RefreshTokenRepository {
 
-    private static final String KEY = "auth:refresh:";
+    // 탭 여러 개가 같은 쿠키로 동시에 재발급해도 로그인이 풀리지 않게, 바꾼 직후 잠깐은 직전 토큰을 받아 줌
+    public static final Duration ROTATION_GRACE = Duration.ofSeconds(10);
 
-    // 저장된 토큰이 보낸 토큰과 같을 때만 새 토큰으로 바꿈. 동시에 같은 토큰으로 재발급하면 하나만 성공
-    private static final RedisScript<Long> ROTATE_SCRIPT = RedisScript.of("""
-            if redis.call('GET', KEYS[1]) == ARGV[1] then
+    private static final String KEY = "auth:refresh:";
+    private static final String PREVIOUS_KEY = "auth:refresh-prev:";
+
+    // 저장된 토큰과 같으면 새 토큰으로 바꾸고 직전 토큰을 잠깐 기억 → 새 토큰 반환.
+    // 방금 바뀐 직전 토큰이면(동시 요청) 지금 토큰을 그대로 반환. 그 외(재사용 · 로그아웃 후)는 nil
+    private static final RedisScript<String> ROTATE_SCRIPT = RedisScript.of("""
+            local current = redis.call('GET', KEYS[1])
+            if current == ARGV[1] then
                 redis.call('SET', KEYS[1], ARGV[2], 'PX', ARGV[3])
-                return 1
+                redis.call('SET', KEYS[2], ARGV[1], 'PX', ARGV[4])
+                return ARGV[2]
             end
-            return 0
-            """, Long.class);
+            if current and redis.call('GET', KEYS[2]) == ARGV[1] then
+                return current
+            end
+            return false
+            """, String.class);
 
     private final StringRedisTemplate redisTemplate;
 
@@ -33,15 +43,15 @@ public class RefreshTokenRepository {
     }
 
     /**
-     * @return 바꿨으면 true. 저장된 토큰과 다르면(이미 쓰였거나 로그아웃) false
+     * @return 이번 요청에 내려줄 Refresh Token (새로 바꾼 토큰, 또는 동시 요청이면 방금 바뀐 토큰).
+     *         쓸 수 없는 토큰이면 null
      */
-    public boolean rotate(Long userId, String oldToken, String newToken, Duration ttl) {
-        Long result = redisTemplate.execute(ROTATE_SCRIPT, List.of(KEY + userId),
-                oldToken, newToken, String.valueOf(ttl.toMillis()));
-        return result != null && result == 1;
+    public String rotate(Long userId, String oldToken, String newToken, Duration ttl) {
+        return redisTemplate.execute(ROTATE_SCRIPT, List.of(KEY + userId, PREVIOUS_KEY + userId),
+                oldToken, newToken, String.valueOf(ttl.toMillis()), String.valueOf(ROTATION_GRACE.toMillis()));
     }
 
     public void delete(Long userId) {
-        redisTemplate.delete(KEY + userId);
+        redisTemplate.delete(List.of(KEY + userId, PREVIOUS_KEY + userId));
     }
 }
