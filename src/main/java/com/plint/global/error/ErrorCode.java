@@ -24,6 +24,8 @@ public enum ErrorCode {
 
     // 인증
     AUTH_400_CODE_INVALID(HttpStatus.BAD_REQUEST, "인증 코드가 맞지 않습니다."),
+    AUTH_400_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "가입할 때 입력한 비밀번호와 다릅니다. 다시 가입해 주세요."),
+    AUTH_400_PASSWORD_TOO_LONG(HttpStatus.BAD_REQUEST, "비밀번호가 너무 깁니다."),
     AUTH_400_UNSUPPORTED_PURPOSE(HttpStatus.BAD_REQUEST, "아직 지원하지 않는 요청입니다."),
     AUTH_404_USER_NOT_FOUND(HttpStatus.NOT_FOUND, "가입하지 않은 이메일입니다."),
     AUTH_409_EMAIL_ALREADY_USED(HttpStatus.CONFLICT, "이미 가입한 이메일입니다."),

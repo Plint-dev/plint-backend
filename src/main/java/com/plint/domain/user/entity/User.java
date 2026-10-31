@@ -50,6 +50,14 @@ public class User extends BaseTimeEntity {
         return new User(email, passwordHash, name);
     }
 
+    /**
+     * 메일 인증 전에 같은 이메일로 다시 가입하면 이름 · 비밀번호를 새로 받은 값으로 바꿈
+     */
+    public void replaceUnverifiedSignup(String name, String passwordHash) {
+        this.name = name;
+        this.passwordHash = passwordHash;
+    }
+
     public boolean isEmailVerified() {
         return emailVerifiedAt != null;
     }

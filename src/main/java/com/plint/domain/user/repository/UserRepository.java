@@ -13,8 +13,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByEmail(String email);
 
-    boolean existsByEmail(String email);
-
     // 로그인 후 이동할 화면을 정할 때 사용. TeamMember 엔티티가 생기면 팀 쪽 리포지토리로 옮김
     @Query(value = "SELECT status FROM team_members WHERE user_id = :userId AND status <> 'REMOVED'",
             nativeQuery = true)

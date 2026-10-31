@@ -90,12 +90,44 @@ class AuthControllerTest {
     }
 
     @Test
-    void 대소문자만_다른_이메일도_중복_가입은_409() throws Exception {
+    void 인증을_마친_이메일로_다시_가입하면_409() throws Exception {
         signup(EMAIL, "plint1234");
+        sendCode(EMAIL, "SIGNUP");
+        verifyCode(EMAIL, sentCode());
 
         signup("SEOYUN@test.plint", "plint1234")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("AUTH_409_EMAIL_ALREADY_USED"));
+    }
+
+    @Test
+    void 인증_전_계정에_다시_가입하면_비밀번호를_덮어쓴다() throws Exception {
+        signup(EMAIL, "attacker1234");
+
+        signup("SEOYUN@test.plint", "plint5678")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.next").value("VERIFY_EMAIL"));
+
+        User user = userRepository.findByEmail(EMAIL).orElseThrow();
+        assertThat(passwordEncoder.matches("plint5678", user.getPasswordHash())).isTrue();
+    }
+
+    @Test
+    void 남이_먼저_가입해_둔_비밀번호와_다르면_인증할_수_없다() throws Exception {
+        signup(EMAIL, "attacker1234");
+        sendCode(EMAIL, "SIGNUP");
+
+        verifyCode(EMAIL, sentCode(), "plint5678")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("AUTH_400_PASSWORD_MISMATCH"));
+        assertThat(userRepository.findByEmail(EMAIL).orElseThrow().isEmailVerified()).isFalse();
+    }
+
+    @Test
+    void 비밀번호가_72바이트를_넘으면_400() throws Exception {
+        signup(EMAIL, "가".repeat(25) + "a1") // 27자지만 77바이트
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("AUTH_400_PASSWORD_TOO_LONG"));
     }
 
     @Test
@@ -242,11 +274,15 @@ class AuthControllerTest {
     }
 
     private ResultActions verifyCode(String email, String code) throws Exception {
+        return verifyCode(email, code, "plint1234");
+    }
+
+    private ResultActions verifyCode(String email, String code, String password) throws Exception {
         return mockMvc.perform(post("/api/v1/auth/email/verify")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"email": "%s", "code": "%s"}
-                        """.formatted(email, code)));
+                        {"email": "%s", "code": "%s", "password": "%s"}
+                        """.formatted(email, code, password)));
     }
 
     // 마지막으로 보낸 메일 본문에서 6자리 코드를 꺼냄
