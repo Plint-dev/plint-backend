@@ -101,7 +101,9 @@ public class AuthService {
     @Transactional
     public LoginResult verifyEmail(EmailVerifyRequest request) {
         String email = normalize(request.email());
-        emailCodeService.verify(email, request.code());
+        // 코드 확인 → 비밀번호 확인 → 코드 사용 순서. 비밀번호가 틀려도 코드는 남아 다시 가입한 뒤 그대로 쓸 수 있음
+        // 비밀번호를 코드보다 먼저 확인하면 코드 없이도 비밀번호를 맞춰 볼 수 있어 순서를 지킴
+        emailCodeService.check(email, request.code());
 
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AUTH_404_USER_NOT_FOUND));
@@ -109,6 +111,7 @@ public class AuthService {
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw new BusinessException(ErrorCode.AUTH_400_PASSWORD_MISMATCH);
         }
+        emailCodeService.consume(email, request.code());
         if (!user.isEmailVerified()) {
             user.verifyEmail(LocalDateTime.now());
         }

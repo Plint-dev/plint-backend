@@ -55,14 +55,23 @@ public class EmailCodeService {
     }
 
     /**
-     * 맞으면 코드를 지워 한 번만 쓰이게 함
+     * 코드가 맞는지 확인만 함. 다른 확인(비밀번호)이 끝나면 {@link #consume}으로 지움
      */
-    public void verify(String email, String code) {
-        switch (emailCodeRepository.verify(email, code, MAX_FAILED_COUNT)) {
+    public void check(String email, String code) {
+        switch (emailCodeRepository.check(email, code, MAX_FAILED_COUNT)) {
             case MATCHED -> {
             }
             case MISMATCHED -> throw new BusinessException(ErrorCode.AUTH_400_CODE_INVALID);
             case NOT_FOUND -> throw new BusinessException(ErrorCode.AUTH_410_CODE_EXPIRED);
+        }
+    }
+
+    /**
+     * 코드를 지워 한 번만 쓰이게 함. 동시 요청으로 이미 쓰였으면 만료로 처리
+     */
+    public void consume(String email, String code) {
+        if (!emailCodeRepository.consume(email, code)) {
+            throw new BusinessException(ErrorCode.AUTH_410_CODE_EXPIRED);
         }
     }
 

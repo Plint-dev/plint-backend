@@ -124,6 +124,21 @@ class AuthControllerTest {
     }
 
     @Test
+    void 비밀번호가_달라도_코드는_남아_다시_가입한_뒤_그대로_쓸_수_있다() throws Exception {
+        signup(EMAIL, "attacker1234");
+        sendCode(EMAIL, "SIGNUP");
+        String code = sentCode();
+        verifyCode(EMAIL, code, "plint5678")
+                .andExpect(jsonPath("$.code").value("AUTH_400_PASSWORD_MISMATCH"));
+
+        signup(EMAIL, "plint5678");
+
+        verifyCode(EMAIL, code, "plint5678")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isString());
+    }
+
+    @Test
     void 비밀번호가_72바이트를_넘으면_400() throws Exception {
         signup(EMAIL, "가".repeat(25) + "a1") // 27자지만 77바이트
                 .andExpect(status().isBadRequest())

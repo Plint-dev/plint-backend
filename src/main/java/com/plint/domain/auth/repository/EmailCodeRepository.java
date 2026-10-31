@@ -29,16 +29,23 @@ public class EmailCodeRepository {
             return 1
             """, Long.class);
 
-    // 동시 요청으로 횟수 제한을 넘지 못하게 확인 · 증가 · 삭제를 한 번에. 키가 없으면 새로 만들지 않음
-    private static final RedisScript<Long> VERIFY_SCRIPT = RedisScript.of("""
+    // 맞는지 확인만 하고 지우지 않음. 틀리면 횟수 증가 · 초과 시 삭제를 한 번에 (동시 요청으로 제한을 넘지 못하게)
+    // 키가 없으면 새로 만들지 않음
+    private static final RedisScript<Long> CHECK_SCRIPT = RedisScript.of("""
             if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end
-            if redis.call('HGET', KEYS[1], 'code') == ARGV[1] then
-                redis.call('DEL', KEYS[1])
-                return 0
-            end
+            if redis.call('HGET', KEYS[1], 'code') == ARGV[1] then return 0 end
             local failed = redis.call('HINCRBY', KEYS[1], 'failed', 1)
             if failed >= tonumber(ARGV[2]) then redis.call('DEL', KEYS[1]) end
             return failed
+            """, Long.class);
+
+    // 코드가 그대로일 때만 지움. 동시 요청 중 하나만 1을 받음
+    private static final RedisScript<Long> CONSUME_SCRIPT = RedisScript.of("""
+            if redis.call('HGET', KEYS[1], 'code') == ARGV[1] then
+                redis.call('DEL', KEYS[1])
+                return 1
+            end
+            return 0
             """, Long.class);
 
     private final StringRedisTemplate redisTemplate;
@@ -56,14 +63,22 @@ public class EmailCodeRepository {
     }
 
     /**
-     * @return {@link VerifyResult#MATCHED}면 코드는 지워짐. 틀린 횟수가 maxFailed에 닿아도 지워짐
+     * 맞아도 지우지 않음 (다른 확인을 마친 뒤 {@link #consume}). 틀린 횟수가 maxFailed에 닿으면 지워짐
      */
-    public VerifyResult verify(String email, String code, int maxFailed) {
-        Long result = redisTemplate.execute(VERIFY_SCRIPT, List.of(CODE_KEY + email), code, String.valueOf(maxFailed));
+    public CheckResult check(String email, String code, int maxFailed) {
+        Long result = redisTemplate.execute(CHECK_SCRIPT, List.of(CODE_KEY + email), code, String.valueOf(maxFailed));
         if (result == null || result < 0) {
-            return VerifyResult.NOT_FOUND;
+            return CheckResult.NOT_FOUND;
         }
-        return result == 0 ? VerifyResult.MATCHED : VerifyResult.MISMATCHED;
+        return result == 0 ? CheckResult.MATCHED : CheckResult.MISMATCHED;
+    }
+
+    /**
+     * @return 이 요청이 코드를 지웠으면 true (한 코드는 한 번만 쓰임)
+     */
+    public boolean consume(String email, String code) {
+        Long result = redisTemplate.execute(CONSUME_SCRIPT, List.of(CODE_KEY + email), code);
+        return result != null && result == 1;
     }
 
     // 메일 발송에 실패하면 바로 다시 요청할 수 있게 풀어 줌
@@ -71,7 +86,7 @@ public class EmailCodeRepository {
         redisTemplate.delete(List.of(CODE_KEY + email, COOLDOWN_KEY + email));
     }
 
-    public enum VerifyResult {
+    public enum CheckResult {
         MATCHED,
         MISMATCHED,
         NOT_FOUND // 만료 · 이미 사용 · 틀린 횟수 초과
