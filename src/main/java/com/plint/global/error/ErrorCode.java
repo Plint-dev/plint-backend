@@ -27,11 +27,16 @@ public enum ErrorCode {
     AUTH_400_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "가입할 때 입력한 비밀번호와 다릅니다. 다시 가입해 주세요."),
     AUTH_400_PASSWORD_TOO_LONG(HttpStatus.BAD_REQUEST, "비밀번호가 너무 깁니다."),
     AUTH_400_UNSUPPORTED_PURPOSE(HttpStatus.BAD_REQUEST, "아직 지원하지 않는 요청입니다."),
+    AUTH_401_LOGIN_FAILED(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호를 다시 확인해 주세요."),
+    AUTH_401_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "토큰이 만료되었습니다."),
+    AUTH_401_REFRESH_EXPIRED(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."),
+    AUTH_403_EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "메일 인증을 마친 뒤 로그인할 수 있습니다."),
     AUTH_404_USER_NOT_FOUND(HttpStatus.NOT_FOUND, "가입하지 않은 이메일입니다."),
     AUTH_409_EMAIL_ALREADY_USED(HttpStatus.CONFLICT, "이미 가입한 이메일입니다."),
     AUTH_409_EMAIL_ALREADY_VERIFIED(HttpStatus.CONFLICT, "이미 인증을 마친 이메일입니다."),
     AUTH_410_CODE_EXPIRED(HttpStatus.GONE, "인증 코드가 만료되었습니다. 코드를 다시 받아 주세요."),
     AUTH_429_TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "잠시 후 다시 시도해 주세요."),
+    AUTH_429_LOGIN_LOCKED(HttpStatus.TOO_MANY_REQUESTS, "로그인을 여러 번 실패했습니다. 10분 뒤 다시 시도해 주세요."),
     AUTH_503_MAIL_SEND_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.");
 
     // 도메인별 에러는 아래에 주석으로 구분해서 추가 (예: ISSUE_404_NOT_FOUND, ISSUE_409_ALREADY_DECIDED)

@@ -16,6 +16,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import com.plint.global.error.ErrorCode;
 import com.plint.global.response.ApiResponse;
+import com.plint.global.security.jwt.JwtAuthenticationFilter;
 
 /**
  * 시큐리티 필터 단계의 401 · 403은 @RestControllerAdvice까지 오지 않아 여기서 공통 응답으로 변환
@@ -29,7 +30,9 @@ public class SecurityErrorHandler implements AuthenticationEntryPoint, AccessDen
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response,
                          AuthenticationException authException) throws IOException {
-        write(response, ErrorCode.COMMON_401_UNAUTHORIZED);
+        // 토큰 만료면 프론트엔드가 재발급(AUTH-07)을 부를 수 있게 만료 코드로 응답
+        Object tokenError = request.getAttribute(JwtAuthenticationFilter.ERROR_ATTRIBUTE);
+        write(response, tokenError instanceof ErrorCode errorCode ? errorCode : ErrorCode.COMMON_401_UNAUTHORIZED);
     }
 
     @Override
