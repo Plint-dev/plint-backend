@@ -160,7 +160,7 @@ plint-backend/
 │   │
 │   └── test/java/com/plint/
 │
-├── compose.yaml                          # 로컬 PostgreSQL + pgvector
+├── compose.yaml                          # 로컬 PostgreSQL + pgvector · Redis
 ├── .env.example
 ├── build.gradle
 ├── settings.gradle
@@ -477,7 +477,9 @@ docker compose up -d
 | `DB_URL` | ✅ | PostgreSQL 주소 (`jdbc:postgresql://localhost:5432/plint`) |
 | `DB_USERNAME` | ✅ | DB 사용자 |
 | `DB_PASSWORD` | ✅ | DB 비밀번호 |
-| `JWT_SECRET` | ✅ | JWT 서명 키 |
+| `REDIS_HOST` | ✅ | Redis 주소 (인증 코드 · Refresh Token 저장) |
+| `REDIS_PORT` | | Redis 포트 (기본 `6379`) |
+| `JWT_SECRET` | ✅ | JWT 서명 키 (32바이트 이상) |
 | `GOOGLE_CLIENT_ID` | ✅ | Google OAuth2 클라이언트 ID |
 | `GOOGLE_CLIENT_SECRET` | ✅ | Google OAuth2 클라이언트 시크릿 |
 | `FRONTEND_URL` | ✅ | 로그인 후 리다이렉트 · CORS 허용 주소 |

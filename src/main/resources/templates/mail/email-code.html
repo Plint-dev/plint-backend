@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!-- 메일 앱 호환을 위해 표 레이아웃 + 인라인 스타일만 사용. 색 · 여백은 피그마 "와이어프레임_메일 형식" MAIL-01과 맞춤 -->
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Plint 이메일 인증 코드</title>
+</head>
+<body style="margin:0; padding:0; background-color:#f7f7f5;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f7f7f5; padding:32px 16px;">
+    <tr>
+        <td align="center">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                   style="max-width:480px; background-color:#ffffff; border-radius:8px; overflow:hidden;
+                          font-family:-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;">
+                <tr>
+                    <td style="background-color:#1f56d4; padding:20px 32px;">
+                        <span style="color:#ffffff; font-size:20px; font-weight:700; letter-spacing:0.5px;">Plint</span>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="padding:32px 32px 8px;">
+                        <p style="margin:0 0 8px; color:#1a1a19; font-size:18px; font-weight:700;">이메일 인증 코드예요</p>
+                        <p style="margin:0; color:#73726c; font-size:14px; line-height:1.6;">
+                            아래 코드를 Plint 인증 화면에 입력해 주세요.
+                        </p>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="padding:24px 32px;">
+                        <div style="background-color:#eef4ff; border-radius:8px; padding:20px 0; text-align:center;
+                                    color:#1f56d4; font-size:32px; font-weight:700; letter-spacing:8px;"
+                             th:text="${code}">000000</div>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="padding:0 32px 32px;">
+                        <p style="margin:0; color:#73726c; font-size:14px; line-height:1.6;">
+                            코드는 <strong th:text="${expiresInMinutes} + '분'" style="color:#1a1a19;">10분</strong> 동안만 쓸 수 있어요.<br>
+                            본인이 요청하지 않았다면 이 메일을 무시해 주세요.
+                        </p>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="border-top:1px solid #e4e2dd; padding:16px 32px; color:#73726c; font-size:12px;">
+                        © Plint · 발신 전용 메일이라 회신할 수 없어요.
+                    </td>
+                </tr>
+            </table>
+        </td>
+    </tr>
+</table>
+</body>
+</html>
