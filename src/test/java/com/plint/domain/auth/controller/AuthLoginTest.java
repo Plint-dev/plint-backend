@@ -229,8 +229,8 @@ class AuthLoginTest {
     void 다시_로그인하면_옛_세션_토큰은_유예를_받지_못한다() throws Exception {
         verifiedUser();
         String oldRefresh = refreshCookie(login(EMAIL, PASSWORD).andReturn());
-        refresh(oldRefresh); // oldRefresh가 직전 토큰으로 10초 기록됨
-        login(EMAIL, PASSWORD); // 새 세션
+        refresh(oldRefresh).andExpect(status().isOk()); // oldRefresh가 직전 토큰으로 10초 기록됨
+        login(EMAIL, PASSWORD).andExpect(status().isOk()); // 새 세션
 
         refresh(oldRefresh)
                 .andExpect(status().isUnauthorized())
