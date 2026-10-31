@@ -9,12 +9,20 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 import com.plint.global.security.SecurityErrorHandler;
+import com.plint.global.security.jwt.JwtAuthenticationFilter;
+import com.plint.global.security.jwt.JwtTokenProvider;
 
 @Configuration
 @RequiredArgsConstructor
 public class SecurityConfig {
+
+    // /api/v1/auth/** 중에서도 로그인한 회원만 부르는 경로
+    private static final String[] AUTH_REQUIRED_URLS = {
+            "/api/v1/auth/logout"
+    };
 
     private static final String[] PUBLIC_URLS = {
             "/api/v1/auth/**",
@@ -25,16 +33,20 @@ public class SecurityConfig {
     };
 
     private final SecurityErrorHandler securityErrorHandler;
+    private final JwtTokenProvider jwtTokenProvider;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        // JWT 사용 → 세션 · CSRF · 기본 로그인 화면 끔. JWT 필터는 global/security에 추가 예정
+        // JWT 사용 → 세션 · CSRF · 기본 로그인 화면 끔
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .addFilterBefore(new JwtAuthenticationFilter(jwtTokenProvider),
+                        UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(AUTH_REQUIRED_URLS).authenticated()
                         .requestMatchers(PUBLIC_URLS).permitAll()
                         .anyRequest().authenticated()
                 )

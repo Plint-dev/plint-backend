@@ -1,6 +1,7 @@
 package com.plint.domain.auth.service;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
@@ -18,14 +19,20 @@ import com.plint.domain.auth.dto.EmailCodeSendRequest;
 import com.plint.domain.auth.dto.EmailCodeSendResponse;
 import com.plint.domain.auth.dto.EmailVerifyRequest;
 import com.plint.domain.auth.dto.EmailVerifyResponse;
+import com.plint.domain.auth.dto.LoginRequest;
+import com.plint.domain.auth.dto.LoginResponse;
 import com.plint.domain.auth.dto.LoginResult;
 import com.plint.domain.auth.dto.NextStep;
 import com.plint.domain.auth.dto.SignupRequest;
 import com.plint.domain.auth.dto.SignupResponse;
+import com.plint.domain.auth.dto.TokenRefreshResponse;
 import com.plint.domain.auth.dto.UserSummaryResponse;
+import com.plint.domain.auth.repository.LoginAttemptRepository;
 import com.plint.domain.auth.repository.RefreshTokenRepository;
 import com.plint.domain.user.entity.User;
 import com.plint.domain.user.repository.UserRepository;
+import com.plint.domain.user.repository.UserTeamQueryRepository;
+import com.plint.domain.user.repository.UserTeamQueryRepository.TeamMembershipRow;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
 import com.plint.global.security.jwt.JwtTokenProvider;
@@ -42,6 +49,8 @@ public class AuthService {
     private final EmailCodeService emailCodeService;
     private final JwtTokenProvider jwtTokenProvider;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final LoginAttemptRepository loginAttemptRepository;
+    private final UserTeamQueryRepository userTeamQueryRepository;
 
     /**
      * 메일 인증 전 계정에 다시 가입하면 이름 · 비밀번호를 덮어씀.
@@ -99,7 +108,7 @@ public class AuthService {
      * 코드가 맞으면 메일 인증을 끝내고 바로 로그인 상태로 만듦
      */
     @Transactional
-    public LoginResult verifyEmail(EmailVerifyRequest request) {
+    public LoginResult<EmailVerifyResponse> verifyEmail(EmailVerifyRequest request) {
         String email = normalize(request.email());
         // 코드 확인 → 비밀번호 확인 → 코드 사용 순서. 비밀번호가 틀려도 코드는 남아 다시 가입한 뒤 그대로 쓸 수 있음
         // 비밀번호를 코드보다 먼저 확인하면 코드 없이도 비밀번호를 맞춰 볼 수 있어 순서를 지킴
@@ -117,25 +126,103 @@ public class AuthService {
         }
 
         String accessToken = jwtTokenProvider.createAccessToken(user.getId());
-        String refreshToken = jwtTokenProvider.createRefreshToken(user.getId());
-        refreshTokenRepository.save(user.getId(), refreshToken,
-                jwtTokenProvider.getProperties().refreshTokenValidity());
+        String refreshToken = issueRefreshToken(user.getId());
 
         EmailVerifyResponse response = new EmailVerifyResponse(
-                accessToken, UserSummaryResponse.from(user), resolveNextStep(user.getId()));
-        return new LoginResult(response, refreshToken);
+                accessToken, UserSummaryResponse.from(user), resolveDestination(user.getId()).next());
+        return new LoginResult<>(response, refreshToken);
+    }
+
+    /**
+     * 실패 이유(없는 이메일 · 틀린 비밀번호 · Google 전용 계정)는 구분해 알려 주지 않음.
+     * 같은 이메일로 10분 안에 5번 틀리면 비밀번호가 맞아도 잠금
+     */
+    @Transactional(readOnly = true)
+    public LoginResult<LoginResponse> login(LoginRequest request) {
+        String email = normalize(request.email());
+        if (loginAttemptRepository.isLocked(email)) {
+            throw new BusinessException(ErrorCode.AUTH_429_LOGIN_LOCKED);
+        }
+
+        User user = userRepository.findByEmail(email)
+                .filter(found -> found.getPasswordHash() != null
+                        && passwordEncoder.matches(request.password(), found.getPasswordHash()))
+                .orElse(null);
+        if (user == null) {
+            loginAttemptRepository.increaseFailed(email);
+            throw new BusinessException(ErrorCode.AUTH_401_LOGIN_FAILED);
+        }
+        loginAttemptRepository.reset(email);
+        // 비밀번호가 맞은 뒤에만 알려서 남의 가입 여부를 확인하는 데 쓰이지 않게
+        if (!user.isEmailVerified()) {
+            throw new BusinessException(ErrorCode.AUTH_403_EMAIL_NOT_VERIFIED);
+        }
+
+        String accessToken = jwtTokenProvider.createAccessToken(user.getId());
+        String refreshToken = issueRefreshToken(user.getId());
+        Destination destination = resolveDestination(user.getId());
+        LoginResponse response = new LoginResponse(accessToken, UserSummaryResponse.from(user),
+                destination.next(), destination.teamId(), destination.projectId());
+        return new LoginResult<>(response, refreshToken);
+    }
+
+    /**
+     * Refresh Token을 새로 바꿔 줌 (한 번 쓴 Refresh Token은 다시 못 씀).
+     * 바꾼 직후 10초 안에 직전 토큰이 오면 동시 요청(탭 여러 개)으로 보고 방금 바꾼 토큰을 그대로 줌.
+     * 그 뒤에 이미 바뀐 토큰이 다시 오면 탈취로 보고 그 회원의 토큰을 모두 끊어 다시 로그인하게 함
+     */
+    @Transactional(readOnly = true)
+    public LoginResult<TokenRefreshResponse> refresh(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            throw new BusinessException(ErrorCode.AUTH_401_REFRESH_EXPIRED);
+        }
+        Long userId = jwtTokenProvider.parseRefreshToken(refreshToken);
+        if (!userRepository.existsById(userId)) {
+            throw new BusinessException(ErrorCode.AUTH_401_REFRESH_EXPIRED);
+        }
+
+        String issued = refreshTokenRepository.rotate(
+                userId, refreshToken, jwtTokenProvider.createRefreshToken(userId), refreshTokenValidity());
+        if (issued == null) {
+            refreshTokenRepository.delete(userId);
+            throw new BusinessException(ErrorCode.AUTH_401_REFRESH_EXPIRED);
+        }
+        return new LoginResult<>(new TokenRefreshResponse(jwtTokenProvider.createAccessToken(userId)), issued);
+    }
+
+    /**
+     * Refresh Token을 무효로 함. 이미 발급한 Access Token은 만료(30분)까지 남으므로 프론트엔드가 버림
+     */
+    public void logout(Long userId) {
+        refreshTokenRepository.delete(userId);
+    }
+
+    private String issueRefreshToken(Long userId) {
+        String refreshToken = jwtTokenProvider.createRefreshToken(userId);
+        refreshTokenRepository.save(userId, refreshToken, refreshTokenValidity());
+        return refreshToken;
+    }
+
+    private Duration refreshTokenValidity() {
+        return jwtTokenProvider.getProperties().refreshTokenValidity();
     }
 
     // 소속 팀 상태로 다음 화면 결정. 팀 찾기 대기(WAITING_INVITE)는 팀 매칭 기능에서 추가
-    private NextStep resolveNextStep(Long userId) {
-        List<String> statuses = userRepository.findTeamMemberStatuses(userId);
-        if (statuses.contains("ACTIVE")) {
-            return NextStep.HOME;
+    private Destination resolveDestination(Long userId) {
+        List<TeamMembershipRow> memberships = userTeamQueryRepository.findMemberships(userId);
+        Optional<TeamMembershipRow> active = memberships.stream()
+                .filter(membership -> "ACTIVE".equals(membership.status()))
+                .findFirst();
+        if (active.isPresent()) {
+            Long teamId = active.get().teamId();
+            return new Destination(NextStep.HOME, teamId,
+                    userTeamQueryRepository.findLatestProjectId(teamId).orElse(null));
         }
-        if (statuses.contains("PENDING_APPROVAL")) {
-            return NextStep.PENDING_APPROVAL;
-        }
-        return NextStep.ONBOARDING;
+        return memberships.stream()
+                .filter(membership -> "PENDING_APPROVAL".equals(membership.status()))
+                .findFirst()
+                .map(pending -> new Destination(NextStep.PENDING_APPROVAL, pending.teamId(), null))
+                .orElse(new Destination(NextStep.ONBOARDING, null, null));
     }
 
     private boolean isConstraintViolation(Throwable e, String constraintName) {
@@ -151,5 +238,8 @@ public class AuthService {
     // 대소문자만 다른 이메일로 중복 가입되지 않게
     private String normalize(String email) {
         return email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private record Destination(NextStep next, Long teamId, Long projectId) {
     }
 }

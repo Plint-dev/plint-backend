@@ -25,4 +25,17 @@ public class RefreshTokenCookie {
                 .maxAge(properties.refreshTokenValidity())
                 .build();
     }
+
+    /**
+     * 로그아웃 · 재발급 실패 시 브라우저의 쿠키를 지움 (같은 이름 · 경로, 유효 시간 0)
+     */
+    public ResponseCookie delete() {
+        return ResponseCookie.from(NAME, "")
+                .httpOnly(true)
+                .secure(properties.cookieSecure())
+                .sameSite("Lax")
+                .path(PATH)
+                .maxAge(0)
+                .build();
+    }
 }

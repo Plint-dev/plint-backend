@@ -3,6 +3,7 @@ package com.plint.global.config;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -21,6 +22,7 @@ public class SwaggerConfig {
     private static final String BEARER_SCHEME = "bearerAuth";
     private static final String DOMAIN_PACKAGE = "com.plint.domain.";
     private static final String PUBLIC_PATH_PREFIX = "/api/v1/auth/";
+    private static final Set<String> AUTH_REQUIRED_PATHS = Set.of("/api/v1/auth/logout");
 
     // 도메인 패키지 → Swagger 태그. 순서대로 화면에 표시됨 (설명은 각 package-info와 맞춤)
     private static final Map<String, Tag> DOMAIN_TAGS = new LinkedHashMap<>();
@@ -85,7 +87,7 @@ public class SwaggerConfig {
                 return;
             }
             openApi.getPaths().forEach((path, pathItem) -> {
-                if (path.startsWith(PUBLIC_PATH_PREFIX)) {
+                if (path.startsWith(PUBLIC_PATH_PREFIX) && !AUTH_REQUIRED_PATHS.contains(path)) {
                     pathItem.readOperations().forEach(operation -> operation.setSecurity(List.of()));
                 }
             });
