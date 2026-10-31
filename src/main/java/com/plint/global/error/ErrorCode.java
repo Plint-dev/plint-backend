@@ -37,7 +37,12 @@ public enum ErrorCode {
     AUTH_410_CODE_EXPIRED(HttpStatus.GONE, "인증 코드가 만료되었습니다. 코드를 다시 받아 주세요."),
     AUTH_429_TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "잠시 후 다시 시도해 주세요."),
     AUTH_429_LOGIN_LOCKED(HttpStatus.TOO_MANY_REQUESTS, "로그인을 여러 번 실패했습니다. 10분 뒤 다시 시도해 주세요."),
-    AUTH_503_MAIL_SEND_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    AUTH_503_MAIL_SEND_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요."),
+
+    // 팀 · 프로젝트
+    TEAM_400_LOGO_UPLOAD_NOT_SUPPORTED(HttpStatus.BAD_REQUEST, "로고 업로드는 아직 지원하지 않습니다."),
+    TEAM_403_NOT_MEMBER(HttpStatus.FORBIDDEN, "이 팀의 멤버가 아닙니다."),
+    PROJECT_404_NOT_FOUND(HttpStatus.NOT_FOUND, "프로젝트를 찾을 수 없습니다.");
 
     // 도메인별 에러는 아래에 주석으로 구분해서 추가 (예: ISSUE_404_NOT_FOUND, ISSUE_409_ALREADY_DECIDED)
 

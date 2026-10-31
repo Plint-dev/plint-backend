@@ -57,7 +57,10 @@ class TeamPermissionTest {
         long removed = member("removed", "REMOVED", false, false);
 
         for (long userId : new long[]{outsider, pending, removed}) {
-            assertForbidden(() -> teamPermission.requireMember(userId, teamId));
+            assertThatThrownBy(() -> teamPermission.requireMember(userId, teamId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.TEAM_403_NOT_MEMBER);
         }
     }
 
@@ -103,7 +106,7 @@ class TeamPermissionTest {
         assertThatThrownBy(() -> teamPermission.requireProjectMember(userId, -1L))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
-                .isEqualTo(ErrorCode.COMMON_404_NOT_FOUND);
+                .isEqualTo(ErrorCode.PROJECT_404_NOT_FOUND);
     }
 
     private long user(String name) {
