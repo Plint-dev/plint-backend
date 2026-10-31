@@ -20,7 +20,17 @@ public enum ErrorCode {
     COMMON_403_FORBIDDEN(HttpStatus.FORBIDDEN, "권한이 없습니다."),
     COMMON_404_NOT_FOUND(HttpStatus.NOT_FOUND, "대상을 찾을 수 없습니다."),
     COMMON_405_METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 HTTP 메서드입니다."),
-    COMMON_500_INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다.");
+    COMMON_500_INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다."),
+
+    // 인증
+    AUTH_400_CODE_INVALID(HttpStatus.BAD_REQUEST, "인증 코드가 맞지 않습니다."),
+    AUTH_400_UNSUPPORTED_PURPOSE(HttpStatus.BAD_REQUEST, "아직 지원하지 않는 요청입니다."),
+    AUTH_404_USER_NOT_FOUND(HttpStatus.NOT_FOUND, "가입하지 않은 이메일입니다."),
+    AUTH_409_EMAIL_ALREADY_USED(HttpStatus.CONFLICT, "이미 가입한 이메일입니다."),
+    AUTH_409_EMAIL_ALREADY_VERIFIED(HttpStatus.CONFLICT, "이미 인증을 마친 이메일입니다."),
+    AUTH_410_CODE_EXPIRED(HttpStatus.GONE, "인증 코드가 만료되었습니다. 코드를 다시 받아 주세요."),
+    AUTH_429_TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "잠시 후 다시 시도해 주세요."),
+    AUTH_503_MAIL_SEND_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.");
 
     // 도메인별 에러는 아래에 주석으로 구분해서 추가 (예: ISSUE_404_NOT_FOUND, ISSUE_409_ALREADY_DECIDED)
 

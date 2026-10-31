@@ -1,0 +1,91 @@
+package com.plint.domain.auth.service;
+
+import java.security.SecureRandom;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.mail.MailException;
+import org.springframework.stereotype.Service;
+import org.thymeleaf.ITemplateEngine;
+import org.thymeleaf.context.Context;
+
+import com.plint.domain.auth.repository.EmailCodeRepository;
+import com.plint.global.error.BusinessException;
+import com.plint.global.error.ErrorCode;
+import com.plint.infra.mail.MailService;
+
+/**
+ * 6자리 인증 코드 발급 · 메일 발송 · 확인
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class EmailCodeService {
+
+    // 10분 안에 100만 가지 코드를 다 대입해 보지 못하게 틀린 횟수를 제한
+    static final int MAX_FAILED_COUNT = 5;
+
+    private static final String SUBJECT = "[Plint] 인증 코드 %s"; // 휴대폰 알림에서 바로 보이게 제목에 코드 포함
+    private static final String TEMPLATE = "mail/email-code";
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private final EmailCodeRepository emailCodeRepository;
+    private final MailService mailService;
+    private final ITemplateEngine templateEngine;
+
+    /**
+     * @return 코드 유효 시간(초)
+     */
+    public long send(String email) {
+        if (!emailCodeRepository.tryStartCooldown(email)) {
+            throw new BusinessException(ErrorCode.AUTH_429_TOO_MANY_REQUESTS);
+        }
+
+        String code = String.format("%06d", RANDOM.nextInt(1_000_000));
+        emailCodeRepository.save(email, code);
+
+        try {
+            mailService.send(email, SUBJECT.formatted(code), mailText(code), mailHtml(code));
+        } catch (MailException e) {
+            log.warn("인증 메일 발송 실패: to={}", email, e);
+            emailCodeRepository.deleteWithCooldown(email);
+            throw new BusinessException(ErrorCode.AUTH_503_MAIL_SEND_FAILED);
+        }
+        return EmailCodeRepository.CODE_TTL.toSeconds();
+    }
+
+    /**
+     * 맞으면 코드를 지워 한 번만 쓰이게 함
+     */
+    public void verify(String email, String code) {
+        String savedCode = emailCodeRepository.findCode(email)
+                .orElseThrow(() -> new BusinessException(ErrorCode.AUTH_410_CODE_EXPIRED));
+
+        if (!savedCode.equals(code)) {
+            if (emailCodeRepository.increaseFailedCount(email) >= MAX_FAILED_COUNT) {
+                emailCodeRepository.delete(email);
+            }
+            throw new BusinessException(ErrorCode.AUTH_400_CODE_INVALID);
+        }
+        emailCodeRepository.delete(email);
+    }
+
+    private String mailHtml(String code) {
+        Context context = new Context();
+        context.setVariable("code", code);
+        context.setVariable("expiresInMinutes", EmailCodeRepository.CODE_TTL.toMinutes());
+        return templateEngine.process(TEMPLATE, context);
+    }
+
+    // HTML을 못 보는 메일 앱용
+    private String mailText(String code) {
+        return """
+                Plint 이메일 인증 코드입니다.
+
+                인증 코드: %s
+
+                10분 안에 입력해 주세요.
+                본인이 요청하지 않았다면 이 메일을 무시해 주세요.
+                """.formatted(code);
+    }
+}
