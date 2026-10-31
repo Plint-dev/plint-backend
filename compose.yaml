@@ -13,7 +13,7 @@ services:
   redis:
     image: 'redis:7-alpine'
     ports:
-      - '6379:6379'
+      - '127.0.0.1:6379:6379' # 내 컴퓨터에서만 접속 (Redis는 기본 비밀번호 없음)
 
 volumes:
   postgres-data:

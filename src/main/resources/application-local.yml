@@ -19,7 +19,7 @@ spring:
         format_sql: true
 
 jwt:
-  secret: ${JWT_SECRET:local-only-jwt-secret-change-me-32bytes!!}
+  secret: ${JWT_SECRET} # .env에 32바이트 이상으로 설정 (기본값 없음)
   cookie-secure: false # 로컬은 http라 Secure 쿠키를 쓸 수 없음
 
 mail:
