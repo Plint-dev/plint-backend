@@ -72,6 +72,18 @@ public class DocumentVersion extends BaseCreatedTimeEntity {
         return version;
     }
 
+    public void startAnalyzing() {
+        this.status = DocumentVersionStatus.ANALYZING;
+    }
+
+    public void finishAnalyzing() {
+        this.status = DocumentVersionStatus.READY;
+    }
+
+    public void failAnalyzing() {
+        this.status = DocumentVersionStatus.FAILED;
+    }
+
     public void attachFile(String fileKey) {
         this.fileKey = fileKey;
     }
