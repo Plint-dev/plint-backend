@@ -23,6 +23,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import com.plint.domain.ai.service.AiJobRecovery;
 import com.plint.domain.user.entity.User;
 import com.plint.domain.user.repository.UserRepository;
 import com.plint.global.security.jwt.JwtTokenProvider;
@@ -54,6 +55,9 @@ class DocumentAnalyzeTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private AiJobRecovery aiJobRecovery;
 
     private User owner;
     private long teamId;
@@ -169,6 +173,23 @@ class DocumentAnalyzeTest {
         mockMvc.perform(post("/api/v1/versions/999999999/analyze").header(HttpHeaders.AUTHORIZATION, bearer(owner)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("DOC_404_VERSION_NOT_FOUND"));
+    }
+
+    @Test
+    void 서버가_켜질_때_멈춘_작업과_버전을_실패로_바꿔_다시_시작할_수_있다() throws Exception {
+        jdbcTemplate.update("UPDATE document_versions SET status = 'ANALYZING' WHERE document_version_id = ?", versionId);
+        long jobId = jdbcTemplate.queryForObject("""
+                INSERT INTO ai_jobs (project_id, kind, target_id, status, created_at)
+                VALUES (?, 'DOC_ANALYZE', ?, 'RUNNING', now()) RETURNING ai_job_id
+                """, Long.class, projectId, versionId);
+
+        aiJobRecovery.failInterruptedJobs();
+
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM ai_jobs WHERE ai_job_id = ?", String.class, jobId))
+                .isEqualTo("FAILED");
+        assertThat(versionStatus()).isEqualTo("FAILED");
+        long retried = data(analyze(owner, null).andExpect(status().isAccepted())).get("jobId").asLong();
+        assertThat(waitForJob(retried)).isEqualTo("DONE");
     }
 
     // 비동기 작업이 끝날 때까지 최대 5초 기다림
