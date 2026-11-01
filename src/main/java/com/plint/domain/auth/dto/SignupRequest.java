@@ -14,7 +14,6 @@ public record SignupRequest(
         @NotBlank
         @Size(min = PasswordPolicy.MIN_LENGTH, max = PasswordPolicy.MAX_LENGTH)
         @Pattern(regexp = PasswordPolicy.REGEX, message = PasswordPolicy.MESSAGE)
-        String password,
-        String inviteToken // 초대 링크 가입은 #13에서 처리
+        String password
 ) {
 }
