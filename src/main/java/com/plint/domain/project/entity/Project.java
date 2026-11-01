@@ -13,7 +13,7 @@ import lombok.NoArgsConstructor;
 import com.plint.global.entity.BaseCreatedTimeEntity;
 
 /**
- * 프로젝트. 기획서를 처음 올릴 때 만들어짐 (#16)
+ * 프로젝트. 기획서를 처음 올릴 때 만들어짐
  */
 @Getter
 @Entity
@@ -31,4 +31,9 @@ public class Project extends BaseCreatedTimeEntity {
 
     @Column(nullable = false)
     private String name;
+
+    public Project(Long teamId, String name) {
+        this.teamId = teamId;
+        this.name = name;
+    }
 }

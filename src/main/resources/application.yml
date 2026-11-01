@@ -14,6 +14,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 50MB # 기획서 PDF 한도
+      max-request-size: 51MB
   mail:
     host: smtp.gmail.com
     port: 587
@@ -46,3 +50,6 @@ oauth:
 
 frontend:
   url: ${FRONTEND_URL:http://localhost:3000} # Google 로그인 후 돌아갈 주소
+
+storage:
+  local-dir: ${STORAGE_LOCAL_DIR:./storage} # 업로드 파일 저장 폴더 (S3 준비 전 임시)

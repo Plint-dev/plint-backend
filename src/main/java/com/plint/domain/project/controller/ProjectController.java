@@ -4,12 +4,21 @@ import java.util.List;
 
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import com.plint.domain.document.dto.ProjectCreateResponse;
+import com.plint.domain.document.service.ProjectCreateService;
 import com.plint.domain.project.dto.HomeResponse;
 import com.plint.domain.project.dto.ProjectSummaryResponse;
 import com.plint.domain.project.service.ProjectService;
@@ -22,6 +31,19 @@ import com.plint.global.security.LoginUser;
 public class ProjectController {
 
     private final ProjectService projectService;
+    private final ProjectCreateService projectCreateService;
+
+    @Operation(summary = "프로젝트 만들기 · 첫 기획서 올리기 (DOC-01)",
+            description = "관리자 기획자만. form-data로 name과 file(PDF, 50MB 이하) 또는 text 중 하나")
+    @PostMapping(value = "/teams/{teamId}/projects", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<ProjectCreateResponse> create(@AuthenticationPrincipal LoginUser loginUser,
+                                                     @PathVariable Long teamId,
+                                                     @RequestParam String name,
+                                                     @RequestPart(required = false) MultipartFile file,
+                                                     @RequestParam(required = false) String text) {
+        return ApiResponse.success(projectCreateService.create(loginUser.id(), teamId, name, file, text));
+    }
 
     @Operation(summary = "프로젝트 목록 조회 (TEAM-19)", description = "최근에 만든 순, 각 프로젝트의 최신 기획서 버전")
     @GetMapping("/teams/{teamId}/projects")
