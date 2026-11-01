@@ -8,8 +8,11 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 
+import com.plint.domain.auth.dto.EmailCodePurpose;
+
 /**
- * 이메일 인증 코드 (Redis). 코드와 틀린 횟수를 한 해시에 두고 10분 뒤 자동 삭제
+ * 이메일 인증 코드 (Redis). 코드와 틀린 횟수를 한 해시에 두고 10분 뒤 자동 삭제.
+ * 가입용 코드로 비밀번호를 추가하지 못하게 용도마다 키를 나눔 (재전송 1분 제한은 함께 씀)
  */
 @Repository
 @RequiredArgsConstructor
@@ -19,6 +22,7 @@ public class EmailCodeRepository {
     public static final Duration RESEND_COOLDOWN = Duration.ofMinutes(1);
 
     private static final String CODE_KEY = "auth:email-code:";
+    private static final String ADD_PASSWORD_CODE_KEY = "auth:add-password-code:";
     private static final String COOLDOWN_KEY = "auth:email-cooldown:";
 
     // 새 코드로 바꾸면서 틀린 횟수도 0으로 (지우기 · 저장 · 만료를 한 번에)
@@ -58,15 +62,15 @@ public class EmailCodeRepository {
         return Boolean.TRUE.equals(started);
     }
 
-    public void save(String email, String code) {
-        redisTemplate.execute(SAVE_SCRIPT, List.of(CODE_KEY + email), code, String.valueOf(CODE_TTL.toMillis()));
+    public void save(EmailCodePurpose purpose, String email, String code) {
+        redisTemplate.execute(SAVE_SCRIPT, List.of(codeKey(purpose, email)), code, String.valueOf(CODE_TTL.toMillis()));
     }
 
     /**
      * 맞아도 지우지 않음 (다른 확인을 마친 뒤 {@link #consume}). 틀린 횟수가 maxFailed에 닿으면 지워짐
      */
-    public CheckResult check(String email, String code, int maxFailed) {
-        Long result = redisTemplate.execute(CHECK_SCRIPT, List.of(CODE_KEY + email), code, String.valueOf(maxFailed));
+    public CheckResult check(EmailCodePurpose purpose, String email, String code, int maxFailed) {
+        Long result = redisTemplate.execute(CHECK_SCRIPT, List.of(codeKey(purpose, email)), code, String.valueOf(maxFailed));
         if (result == null || result < 0) {
             return CheckResult.NOT_FOUND;
         }
@@ -76,14 +80,18 @@ public class EmailCodeRepository {
     /**
      * @return 이 요청이 코드를 지웠으면 true (한 코드는 한 번만 쓰임)
      */
-    public boolean consume(String email, String code) {
-        Long result = redisTemplate.execute(CONSUME_SCRIPT, List.of(CODE_KEY + email), code);
+    public boolean consume(EmailCodePurpose purpose, String email, String code) {
+        Long result = redisTemplate.execute(CONSUME_SCRIPT, List.of(codeKey(purpose, email)), code);
         return result != null && result == 1;
     }
 
     // 메일 발송에 실패하면 바로 다시 요청할 수 있게 풀어 줌
-    public void deleteWithCooldown(String email) {
-        redisTemplate.delete(List.of(CODE_KEY + email, COOLDOWN_KEY + email));
+    public void deleteWithCooldown(EmailCodePurpose purpose, String email) {
+        redisTemplate.delete(List.of(codeKey(purpose, email), COOLDOWN_KEY + email));
+    }
+
+    private String codeKey(EmailCodePurpose purpose, String email) {
+        return (purpose == EmailCodePurpose.ADD_PASSWORD ? ADD_PASSWORD_CODE_KEY : CODE_KEY) + email;
     }
 
     public enum CheckResult {

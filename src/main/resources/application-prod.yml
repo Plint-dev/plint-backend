@@ -21,3 +21,12 @@ springdoc:
 jwt:
   secret: ${JWT_SECRET}
   cookie-secure: true
+
+oauth:
+  google:
+    client-id: ${GOOGLE_CLIENT_ID}
+    client-secret: ${GOOGLE_CLIENT_SECRET}
+    redirect-uri: ${GOOGLE_REDIRECT_URI}
+
+frontend:
+  url: ${FRONTEND_URL}

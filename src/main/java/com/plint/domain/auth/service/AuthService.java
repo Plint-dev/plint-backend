@@ -1,6 +1,5 @@
 package com.plint.domain.auth.service;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -36,13 +35,14 @@ import com.plint.domain.user.repository.UserTeamQueryRepository.TeamMembershipRo
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
 import com.plint.global.security.jwt.JwtTokenProvider;
+import com.plint.infra.oauth.GoogleUser;
 
 @Service
 @RequiredArgsConstructor
 public class AuthService {
 
-    private static final int BCRYPT_MAX_BYTES = 72;
     private static final String EMAIL_UNIQUE_CONSTRAINT = "uq_users_email";
+    private static final int MAX_NAME_LENGTH = 50;
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -58,10 +58,7 @@ public class AuthService {
      */
     @Transactional
     public SignupResponse signup(SignupRequest request) {
-        // @Size는 글자 수 기준이라 한글 등은 BCrypt 한도(72바이트)를 넘을 수 있음
-        if (request.password().getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
-            throw new BusinessException(ErrorCode.AUTH_400_PASSWORD_TOO_LONG);
-        }
+        PasswordPolicy.validateBytes(request.password());
         String email = normalize(request.email());
         String name = request.name().trim();
         String passwordHash = passwordEncoder.encode(request.password());
@@ -88,41 +85,55 @@ public class AuthService {
         }
     }
 
-    // 메일 발송 중에 DB 연결을 붙잡지 않도록 트랜잭션 없이 실행
+    /**
+     * SIGNUP: 메일 인증 전 계정만. ADD_PASSWORD: 비밀번호가 없는(Google로만 가입한) 계정만.
+     * 메일 발송 중에 DB 연결을 붙잡지 않도록 트랜잭션 없이 실행
+     */
     public EmailCodeSendResponse sendEmailCode(EmailCodeSendRequest request) {
-        if (request.purpose() == EmailCodePurpose.ADD_PASSWORD) {
-            throw new BusinessException(ErrorCode.AUTH_400_UNSUPPORTED_PURPOSE);
-        }
-
         String email = normalize(request.email());
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AUTH_404_USER_NOT_FOUND));
-        if (user.isEmailVerified()) {
+        if (request.purpose() == EmailCodePurpose.SIGNUP && user.isEmailVerified()) {
             throw new BusinessException(ErrorCode.AUTH_409_EMAIL_ALREADY_VERIFIED);
         }
+        if (request.purpose() == EmailCodePurpose.ADD_PASSWORD && user.hasPassword()) {
+            throw new BusinessException(ErrorCode.AUTH_409_PASSWORD_ALREADY_SET);
+        }
 
-        return new EmailCodeSendResponse(emailCodeService.send(email));
+        return new EmailCodeSendResponse(emailCodeService.send(request.purpose(), email));
     }
 
     /**
-     * 코드가 맞으면 메일 인증을 끝내고 바로 로그인 상태로 만듦
+     * 코드가 맞으면 메일 인증(SIGNUP) 또는 비밀번호 추가(ADD_PASSWORD)를 끝내고 바로 로그인 상태로 만듦
      */
     @Transactional
     public LoginResult<EmailVerifyResponse> verifyEmail(EmailVerifyRequest request) {
         String email = normalize(request.email());
+        EmailCodePurpose purpose = request.purposeOrDefault();
+        if (purpose == EmailCodePurpose.ADD_PASSWORD) {
+            PasswordPolicy.validate(request.password());
+        }
         // 코드 확인 → 비밀번호 확인 → 코드 사용 순서. 비밀번호가 틀려도 코드는 남아 다시 가입한 뒤 그대로 쓸 수 있음
         // 비밀번호를 코드보다 먼저 확인하면 코드 없이도 비밀번호를 맞춰 볼 수 있어 순서를 지킴
-        emailCodeService.check(email, request.code());
+        emailCodeService.check(purpose, email, request.code());
 
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AUTH_404_USER_NOT_FOUND));
-        // 코드는 메일 주인만 받으니, 비밀번호까지 맞아야 가입한 본인이 인증한 것으로 봄
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            throw new BusinessException(ErrorCode.AUTH_400_PASSWORD_MISMATCH);
-        }
-        emailCodeService.consume(email, request.code());
-        if (!user.isEmailVerified()) {
-            user.verifyEmail(LocalDateTime.now());
+        if (purpose == EmailCodePurpose.SIGNUP) {
+            // 코드는 메일 주인만 받으니, 비밀번호까지 맞아야 가입한 본인이 인증한 것으로 봄
+            if (!user.hasPassword() || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+                throw new BusinessException(ErrorCode.AUTH_400_PASSWORD_MISMATCH);
+            }
+            emailCodeService.consume(purpose, email, request.code());
+            if (!user.isEmailVerified()) {
+                user.verifyEmail(LocalDateTime.now());
+            }
+        } else {
+            if (user.hasPassword()) {
+                throw new BusinessException(ErrorCode.AUTH_409_PASSWORD_ALREADY_SET);
+            }
+            emailCodeService.consume(purpose, email, request.code());
+            user.addPassword(passwordEncoder.encode(request.password()));
         }
 
         String accessToken = jwtTokenProvider.createAccessToken(user.getId());
@@ -164,6 +175,18 @@ public class AuthService {
         LoginResponse response = new LoginResponse(accessToken, UserSummaryResponse.from(user),
                 destination.next(), destination.teamId(), destination.projectId());
         return new LoginResult<>(response, refreshToken);
+    }
+
+    /**
+     * Google 계정으로 로그인. 처음이면 가입, 같은 이메일 계정이 있으면 Google 계정을 연결
+     *
+     * @return 다음 화면과 Refresh Token (Access Token은 프론트엔드가 재발급(AUTH-07)으로 받음)
+     */
+    @Transactional
+    public LoginResult<NextStep> loginWithGoogle(GoogleUser googleUser) {
+        User user = userRepository.findByGoogleSub(googleUser.sub())
+                .orElseGet(() -> linkOrCreateGoogleUser(googleUser));
+        return new LoginResult<>(resolveDestination(user.getId()).next(), issueRefreshToken(user.getId()));
     }
 
     /**
@@ -223,6 +246,43 @@ public class AuthService {
                 .findFirst()
                 .map(pending -> new Destination(NextStep.PENDING_APPROVAL, pending.teamId(), null))
                 .orElse(new Destination(NextStep.ONBOARDING, null, null));
+    }
+
+    private User linkOrCreateGoogleUser(GoogleUser googleUser) {
+        // Google이 메일 주인임을 확인한 경우만 우리 계정과 이어 줌
+        if (!googleUser.emailVerified() || googleUser.email() == null) {
+            throw new BusinessException(ErrorCode.AUTH_401_OAUTH_FAILED);
+        }
+        String email = normalize(googleUser.email());
+        LocalDateTime now = LocalDateTime.now();
+
+        Optional<User> existing = userRepository.findByEmail(email);
+        if (existing.isPresent()) {
+            User user = existing.get();
+            // 이미 다른 Google 계정과 연결된 이메일
+            if (user.getGoogleSub() != null) {
+                throw new BusinessException(ErrorCode.AUTH_401_OAUTH_FAILED);
+            }
+            user.linkGoogle(googleUser.sub(), now);
+            return user;
+        }
+
+        try {
+            return userRepository.saveAndFlush(
+                    User.createWithGoogle(email, googleName(googleUser.name(), email), googleUser.sub(), now));
+        } catch (DataIntegrityViolationException e) {
+            // 같은 계정으로 동시에 처음 로그인한 경우. 다시 로그인하면 됨
+            throw new BusinessException(ErrorCode.AUTH_401_OAUTH_FAILED);
+        }
+    }
+
+    // Google 이름이 없으면 이메일 앞부분. 회원 이름은 50자까지
+    private String googleName(String name, String email) {
+        String value = name == null || name.isBlank() ? email.substring(0, email.indexOf('@')) : name.trim();
+        if (value.codePointCount(0, value.length()) <= MAX_NAME_LENGTH) {
+            return value;
+        }
+        return value.substring(0, value.offsetByCodePoints(0, MAX_NAME_LENGTH));
     }
 
     private boolean isConstraintViolation(Throwable e, String constraintName) {

@@ -5,5 +5,5 @@ package com.plint.domain.auth.dto;
  */
 public enum EmailCodePurpose {
     SIGNUP,
-    ADD_PASSWORD // Google 계정에 비밀번호 추가 (#12에서 처리)
+    ADD_PASSWORD // Google 계정에 비밀번호 추가
 }
