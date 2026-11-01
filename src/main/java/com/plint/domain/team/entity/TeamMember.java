@@ -26,6 +26,7 @@ import org.hibernate.type.SqlTypes;
 
 import com.plint.global.auth.Field;
 import com.plint.global.auth.Job;
+import com.plint.global.auth.TeamRole;
 import com.plint.global.entity.BaseCreatedTimeEntity;
 
 /**
@@ -115,8 +116,55 @@ public class TeamMember extends BaseCreatedTimeEntity {
         this.joinedAt = now;
     }
 
+    /**
+     * 내보내기 · 나가기 · 승인 거절. 다시 들어오면 제안자로 시작
+     */
     public void remove() {
         this.status = TeamMemberStatus.REMOVED;
+        this.isAdmin = false;
+        this.isOwner = false;
+    }
+
+    public void grantAdmin() {
+        this.isAdmin = true;
+    }
+
+    public void revokeAdmin() {
+        this.isAdmin = false;
+    }
+
+    /**
+     * 대표를 넘겨받음 (관리자만 받을 수 있음)
+     */
+    public void becomeOwner() {
+        this.isOwner = true;
+    }
+
+    /**
+     * 대표를 넘기고 일반 관리자로 남음
+     */
+    public void stepDownOwner() {
+        this.isOwner = false;
+    }
+
+    public void changeJobs(Collection<Job> jobs) {
+        this.jobs.clear();
+        this.jobs.addAll(jobs);
+    }
+
+    public void changeFields(Collection<Field> fields) {
+        this.fields = fields.stream().distinct().map(Enum::name).toList();
+    }
+
+    public List<Field> fieldList() {
+        return fields == null ? List.of() : fields.stream().map(Field::valueOf).toList();
+    }
+
+    public TeamRole role() {
+        if (isOwner) {
+            return TeamRole.OWNER;
+        }
+        return isAdmin ? TeamRole.ADMIN : TeamRole.PROPOSER;
     }
 
     public boolean isJoinedOrPending() {

@@ -1,5 +1,6 @@
 package com.plint.domain.team.repository;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -14,4 +15,6 @@ public interface TeamMemberRepository extends JpaRepository<TeamMember, Long> {
     Optional<TeamMember> findByTeamIdAndUserId(Long teamId, Long userId);
 
     Optional<TeamMember> findByTeamIdAndIsOwnerTrue(Long teamId);
+
+    List<TeamMember> findByTeamIdAndStatus(Long teamId, TeamMemberStatus status);
 }

@@ -44,7 +44,12 @@ public enum ErrorCode {
     // 팀 · 프로젝트
     TEAM_400_LOGO_UPLOAD_NOT_SUPPORTED(HttpStatus.BAD_REQUEST, "로고 업로드는 아직 지원하지 않습니다."),
     TEAM_403_NOT_MEMBER(HttpStatus.FORBIDDEN, "이 팀의 멤버가 아닙니다."),
+    TEAM_404_MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "멤버를 찾을 수 없습니다."),
     TEAM_409_ALREADY_MEMBER(HttpStatus.CONFLICT, "이미 팀 멤버입니다."),
+    TEAM_409_LAST_JOB_ADMIN(HttpStatus.CONFLICT, "기획 · 개발 직무에는 관리자가 1명 이상 있어야 합니다."),
+    TEAM_409_CANNOT_REVOKE_OWNER(HttpStatus.CONFLICT, "대표 관리자는 대표를 넘긴 뒤 해제할 수 있습니다."),
+    TEAM_409_TARGET_NOT_ADMIN(HttpStatus.CONFLICT, "관리자에게만 대표를 넘길 수 있습니다."),
+    TEAM_409_OWNER_MUST_TRANSFER(HttpStatus.CONFLICT, "대표를 다른 관리자에게 넘긴 뒤 나갈 수 있습니다."),
     INVITE_403_EMAIL_MISMATCH(HttpStatus.FORBIDDEN, "초대받은 이메일로 로그인해 주세요."),
     INVITE_404_NOT_FOUND(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."),
     INVITE_409_PENDING(HttpStatus.CONFLICT, "이미 초대 중인 이메일입니다."),
