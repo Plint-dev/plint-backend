@@ -129,8 +129,9 @@ public class MemberService {
     @Transactional
     public OwnerTransferResponse transferOwner(Long userId, Long teamId, Long memberId) {
         List<TeamMember> members = lockForOwner(userId, teamId);
-        TeamMember me = members.stream().filter(TeamMember::isOwner).findFirst()
-                .orElseThrow(() -> new BusinessException(ErrorCode.COMMON_403_FORBIDDEN));
+        TeamMember me = members.stream().filter(member -> member.isOwner() && member.getUserId().equals(userId))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.COMMON_403_FORBIDDEN, "대표 관리자만 할 수 있습니다."));
         TeamMember target = findActive(members, memberId);
         if (target.getId().equals(me.getId())) {
             throw new BusinessException(ErrorCode.COMMON_400_VALIDATION, "이미 대표 관리자입니다.");
@@ -173,10 +174,12 @@ public class MemberService {
         return new MemberRemoveResponse(target.getId(), issues, tasks);
     }
 
-    // 대표 확인 후 팀을 잠그고 활동 중인 멤버를 읽음 (규칙 확인과 변경 사이에 다른 변경이 끼지 않게)
+    // 팀을 잠그고 활동 중인 멤버를 읽음 (규칙 확인과 변경 사이에 다른 변경이 끼지 않게).
+    // 잠금을 기다리는 사이 대표가 바뀔 수 있어 잠근 뒤에 대표인지 다시 확인 (앞의 확인은 팀 밖 사람이 잠그지 못하게)
     private List<TeamMember> lockForOwner(Long userId, Long teamId) {
         teamPermission.requireOwner(userId, teamId);
         teamRepository.findByIdForUpdate(teamId);
+        teamPermission.requireOwner(userId, teamId);
         return activeMembers(teamId);
     }
 

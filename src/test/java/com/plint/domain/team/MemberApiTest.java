@@ -12,7 +12,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -204,6 +210,35 @@ class MemberApiTest {
                 .andExpect(jsonPath("$.data[1].role").value("ADMIN"));
         list(owner).andExpect(jsonPath("$.data[0].actions").doesNotExist());
         action(owner, put(memberUrl(adminId) + "/admin")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void 대표가_동시에_두_명에게_위임해도_한_번만_넘어간다() throws Exception {
+        long firstId = addMember(user("first", "첫째"), true, "PLANNER");
+        long secondId = addMember(user("second", "둘째"), true, "PLANNER");
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Integer>> results = new ArrayList<>();
+            for (long targetId : List.of(firstId, secondId)) {
+                results.add(executor.submit(() -> {
+                    start.await();
+                    return perform(owner, post("/api/v1/teams/" + teamId + "/owner"), "{\"memberId\": " + targetId + "}")
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            List<Integer> statuses = new ArrayList<>();
+            for (Future<Integer> result : results) {
+                statuses.add(result.get(10, TimeUnit.SECONDS));
+            }
+            // 먼저 넘긴 쪽만 성공하고, 나중 요청은 이미 대표가 아니라서 403
+            assertThat(statuses).containsExactlyInAnyOrder(200, 403);
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM team_members WHERE team_id = ? AND is_owner",
+                Long.class, teamId)).isEqualTo(1);
     }
 
     @Test
