@@ -21,6 +21,7 @@ import com.plint.domain.auth.dto.EmailCodeSendResponse;
 import com.plint.domain.auth.dto.EmailVerifyRequest;
 import com.plint.domain.auth.dto.EmailVerifyResponse;
 import com.plint.domain.auth.dto.GoogleAuthorizeResponse;
+import com.plint.domain.auth.dto.GoogleAuthorizeResult;
 import com.plint.domain.auth.dto.GoogleCallbackResult;
 import com.plint.domain.auth.dto.LoginRequest;
 import com.plint.domain.auth.dto.LoginResponse;
@@ -29,9 +30,11 @@ import com.plint.domain.auth.dto.SignupRequest;
 import com.plint.domain.auth.dto.SignupResponse;
 import com.plint.domain.auth.dto.TokenRefreshResponse;
 import com.plint.domain.auth.service.AuthService;
+import com.plint.domain.auth.repository.OAuthStateRepository;
 import com.plint.domain.auth.service.GoogleLoginService;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
+import com.plint.global.security.jwt.OAuthStateCookie;
 import com.plint.global.security.jwt.RefreshTokenCookie;
 
 @RestController
@@ -42,6 +45,7 @@ public class AuthController {
     private final AuthService authService;
     private final GoogleLoginService googleLoginService;
     private final RefreshTokenCookie refreshTokenCookie;
+    private final OAuthStateCookie oAuthStateCookie;
 
     @Operation(summary = "이메일 인증 코드 보내기 (AUTH-01)")
     @PostMapping("/email/code")
@@ -69,12 +73,17 @@ public class AuthController {
         return withRefreshCookie(authService.login(request));
     }
 
-    @Operation(summary = "Google 로그인 주소 받기 (AUTH-05)", description = "받은 authorizeUrl로 브라우저를 이동")
+    @Operation(summary = "Google 로그인 주소 받기 (AUTH-05)",
+            description = "받은 authorizeUrl로 브라우저를 이동. state 쿠키가 내려가니 credentials를 포함해 호출")
     @GetMapping("/oauth2/google/authorize")
-    public ApiResponse<GoogleAuthorizeResponse> googleAuthorize(
+    public ResponseEntity<ApiResponse<GoogleAuthorizeResponse>> googleAuthorize(
             @RequestParam(required = false) String inviteToken,
             @RequestParam(required = false) String redirect) {
-        return ApiResponse.success(googleLoginService.authorize(inviteToken, redirect));
+        GoogleAuthorizeResult result = googleLoginService.authorize(inviteToken, redirect);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE,
+                        oAuthStateCookie.create(result.state(), OAuthStateRepository.STATE_TTL).toString())
+                .body(ApiResponse.success(result.response()));
     }
 
     @Operation(summary = "Google 로그인 콜백 (AUTH-06)",
@@ -83,10 +92,12 @@ public class AuthController {
     public ResponseEntity<Void> googleCallback(
             @RequestParam(required = false) String code,
             @RequestParam(required = false) String state,
-            @RequestParam(required = false) String error) {
-        GoogleCallbackResult result = googleLoginService.callback(code, state, error);
+            @RequestParam(required = false) String error,
+            @CookieValue(name = OAuthStateCookie.NAME, required = false) String cookieState) {
+        GoogleCallbackResult result = googleLoginService.callback(code, state, cookieState, error);
         ResponseEntity.HeadersBuilder<?> response = ResponseEntity.status(HttpStatus.FOUND)
-                .header(HttpHeaders.LOCATION, result.redirectUrl());
+                .header(HttpHeaders.LOCATION, result.redirectUrl())
+                .header(HttpHeaders.SET_COOKIE, oAuthStateCookie.delete().toString());
         if (result.refreshToken() != null) {
             response.header(HttpHeaders.SET_COOKIE, refreshTokenCookie.create(result.refreshToken()).toString());
         }

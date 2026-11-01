@@ -32,6 +32,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.ObjectMapper;
 
@@ -39,6 +40,7 @@ import com.plint.domain.user.entity.User;
 import com.plint.domain.user.repository.UserRepository;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
+import com.plint.global.security.jwt.OAuthStateCookie;
 import com.plint.global.security.jwt.RefreshTokenCookie;
 import com.plint.infra.oauth.GoogleOAuthClient;
 import com.plint.infra.oauth.GoogleUser;
@@ -75,6 +77,9 @@ class GoogleLoginTest {
     @Value("${frontend.url}")
     private String frontendUrl;
 
+    // 마지막으로 받은 state 쿠키 (로그인을 시작한 브라우저)
+    private Cookie stateCookie;
+
     @BeforeEach
     @AfterEach
     void cleanUp() {
@@ -95,6 +100,36 @@ class GoogleLoginTest {
         assertThat(params.getFirst("state")).isNotBlank();
         assertThat(params.getFirst("nonce")).isNotBlank();
         assertThat(redisTemplate.hasKey("auth:oauth-state:" + params.getFirst("state"))).isTrue();
+        assertThat(stateCookie).isNotNull();
+        assertThat(stateCookie.getValue()).isEqualTo(params.getFirst("state"));
+        assertThat(stateCookie.isHttpOnly()).isTrue();
+    }
+
+    @Test
+    void 로그인을_시작한_브라우저가_아니면_state가_맞아도_실패() throws Exception {
+        // 공격자가 자기 계정으로 받은 콜백 주소를 피해자 브라우저(쿠키 없음)가 여는 경우
+        String state = stateOf(authorize(null));
+        googleReturns(new GoogleUser("sub-1", EMAIL, true, "김지우"));
+
+        callback(state, null)
+                .andExpect(header().string(HttpHeaders.LOCATION, frontendUrl + "/login?error=AUTH_400_INVALID_STATE"))
+                .andExpect(noRefreshCookie());
+        callback(state, new Cookie(OAuthStateCookie.NAME, "other-state"))
+                .andExpect(header().string(HttpHeaders.LOCATION, frontendUrl + "/login?error=AUTH_400_INVALID_STATE"));
+        assertThat(userRepository.findByEmail(EMAIL)).isEmpty();
+        verify(googleOAuthClient, never()).fetchUser(anyString(), anyString());
+    }
+
+    @Test
+    void 콜백이_끝나면_state_쿠키를_지운다() throws Exception {
+        String state = stateOf(authorize(null));
+        googleReturns(new GoogleUser("sub-1", EMAIL, true, "김지우"));
+
+        MvcResult result = callback(state).andReturn();
+
+        Cookie deleted = result.getResponse().getCookie(OAuthStateCookie.NAME);
+        assertThat(deleted).isNotNull();
+        assertThat(deleted.getMaxAge()).isZero();
     }
 
     @Test
@@ -186,10 +221,10 @@ class GoogleLoginTest {
 
     @Test
     void 저장하지_않은_state면_로그인_화면으로_보낸다() throws Exception {
-        callback("unknown-state")
+        callback("unknown-state", new Cookie(OAuthStateCookie.NAME, "unknown-state"))
                 .andExpect(status().isFound())
                 .andExpect(header().string(HttpHeaders.LOCATION, frontendUrl + "/login?error=AUTH_400_INVALID_STATE"))
-                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+                .andExpect(noRefreshCookie());
         verify(googleOAuthClient, never()).fetchUser(anyString(), anyString());
     }
 
@@ -209,7 +244,8 @@ class GoogleLoginTest {
 
         mockMvc.perform(get("/api/v1/auth/oauth2/google/callback")
                         .param("state", state)
-                        .param("error", "access_denied"))
+                        .param("error", "access_denied")
+                        .cookie(stateCookie))
                 .andExpect(status().isFound())
                 .andExpect(header().string(HttpHeaders.LOCATION, frontendUrl + "/login?error=AUTH_401_OAUTH_FAILED"));
         verify(googleOAuthClient, never()).fetchUser(anyString(), anyString());
@@ -223,7 +259,7 @@ class GoogleLoginTest {
 
         callback(state)
                 .andExpect(header().string(HttpHeaders.LOCATION, frontendUrl + "/login?error=AUTH_401_OAUTH_FAILED"))
-                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+                .andExpect(noRefreshCookie());
     }
 
     @Test
@@ -252,11 +288,13 @@ class GoogleLoginTest {
         if (redirect != null) {
             request.param("redirect", redirect);
         }
-        String body = mockMvc.perform(request)
+        MvcResult result = mockMvc.perform(request)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("COMMON_200_OK"))
-                .andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(body).path("data").path("authorizeUrl").asString();
+                .andReturn();
+        stateCookie = result.getResponse().getCookie(OAuthStateCookie.NAME);
+        return objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("data").path("authorizeUrl").asString();
     }
 
     private String stateOf(String authorizeUrl) {
@@ -268,8 +306,20 @@ class GoogleLoginTest {
     }
 
     private ResultActions callback(String state) throws Exception {
-        return mockMvc.perform(get("/api/v1/auth/oauth2/google/callback")
+        return callback(state, stateCookie);
+    }
+
+    private ResultActions callback(String state, Cookie cookie) throws Exception {
+        var request = get("/api/v1/auth/oauth2/google/callback")
                 .param("code", CODE)
-                .param("state", state));
+                .param("state", state);
+        if (cookie != null) {
+            request.cookie(cookie);
+        }
+        return mockMvc.perform(request);
+    }
+
+    private ResultMatcher noRefreshCookie() {
+        return result -> assertThat(result.getResponse().getCookie(RefreshTokenCookie.NAME)).isNull();
     }
 }

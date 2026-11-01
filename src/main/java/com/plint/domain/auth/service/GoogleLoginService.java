@@ -1,5 +1,7 @@
 package com.plint.domain.auth.service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
 
@@ -9,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import com.plint.domain.auth.dto.GoogleAuthorizeResponse;
+import com.plint.domain.auth.dto.GoogleAuthorizeResult;
 import com.plint.domain.auth.dto.GoogleCallbackResult;
 import com.plint.domain.auth.dto.LoginResult;
 import com.plint.domain.auth.dto.NextStep;
@@ -43,20 +46,27 @@ public class GoogleLoginService {
         this.frontendUrl = frontendUrl;
     }
 
-    public GoogleAuthorizeResponse authorize(String inviteToken, String redirect) {
+    /**
+     * state는 Redis와 브라우저 쿠키 양쪽에 남김. 콜백에서 둘 다 맞아야 이 브라우저가 시작한 로그인으로 봄
+     */
+    public GoogleAuthorizeResult authorize(String inviteToken, String redirect) {
         String state = randomToken();
         String nonce = randomToken();
         oAuthStateRepository.save(state, new OAuthState(nonce, safeRedirect(redirect), inviteToken));
-        return new GoogleAuthorizeResponse(googleOAuthClient.authorizeUrl(state, nonce));
+        return new GoogleAuthorizeResult(new GoogleAuthorizeResponse(googleOAuthClient.authorizeUrl(state, nonce)), state);
     }
 
     /**
      * 브라우저가 Google에서 돌아온 요청이라 실패해도 JSON 대신 프론트엔드 로그인 화면으로 보냄
      *
+     * @param cookieState 로그인을 시작한 브라우저의 state 쿠키
      * @param error 사용자가 Google 로그인을 취소하면 Google이 채워 보냄
      */
-    public GoogleCallbackResult callback(String code, String state, String error) {
-        OAuthState saved = state == null ? null : oAuthStateRepository.consume(state);
+    public GoogleCallbackResult callback(String code, String state, String cookieState, String error) {
+        if (!sameState(state, cookieState)) {
+            return failure(ErrorCode.AUTH_400_INVALID_STATE);
+        }
+        OAuthState saved = oAuthStateRepository.consume(state);
         if (saved == null) {
             return failure(ErrorCode.AUTH_400_INVALID_STATE);
         }
@@ -86,6 +96,13 @@ public class GoogleLoginService {
                 .build()
                 .toUriString();
         return new GoogleCallbackResult(redirectUrl, null);
+    }
+
+    private boolean sameState(String state, String cookieState) {
+        if (state == null || cookieState == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(state.getBytes(StandardCharsets.UTF_8), cookieState.getBytes(StandardCharsets.UTF_8));
     }
 
     // 다른 사이트로 보내지 못하게 프론트엔드 안의 경로("/..."로 시작)만 받음
