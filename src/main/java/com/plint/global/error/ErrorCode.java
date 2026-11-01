@@ -20,6 +20,7 @@ public enum ErrorCode {
     COMMON_403_FORBIDDEN(HttpStatus.FORBIDDEN, "권한이 없습니다."),
     COMMON_404_NOT_FOUND(HttpStatus.NOT_FOUND, "대상을 찾을 수 없습니다."),
     COMMON_405_METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 HTTP 메서드입니다."),
+    COMMON_415_UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식(Content-Type)입니다."),
     COMMON_500_INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다."),
 
     // 인증

@@ -29,7 +29,8 @@ public final class EditorContent {
 
     private static void addLines(String text, List<Map<String, Object>> blocks) {
         for (String line : text.split("\\R")) {
-            String trimmed = line.strip();
+            // NUL 문자는 PostgreSQL jsonb에 저장할 수 없어 뺌 (PDF에서 가끔 섞여 나옴)
+            String trimmed = line.replace("\0", "").strip();
             if (!trimmed.isEmpty()) {
                 blocks.add(Map.of("type", "paragraph",
                         "content", List.of(Map.of("type", "text", "text", trimmed))));

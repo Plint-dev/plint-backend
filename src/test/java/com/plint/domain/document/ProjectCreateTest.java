@@ -129,6 +129,25 @@ class ProjectCreateTest {
     }
 
     @Test
+    void 글에_섞인_NUL_문자는_빼고_저장한다() throws Exception {
+        long versionId = data(create(owner, "앱", null, "결제\u0000 취소")
+                .andExpect(status().isCreated())).get("versionId").asLong();
+
+        assertThat(jdbcTemplate.queryForObject("SELECT content::text FROM document_versions WHERE document_version_id = ?",
+                String.class, versionId)).contains("결제 취소");
+    }
+
+    @Test
+    void multipart가_아닌_요청은_415() throws Exception {
+        mockMvc.perform(post("/api/v1/teams/" + teamId + "/projects")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"앱\"}"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("COMMON_415_UNSUPPORTED_MEDIA_TYPE"));
+    }
+
+    @Test
     void 파일과_글을_둘_다_보내거나_둘_다_없으면_400() throws Exception {
         create(owner, "앱", pdf("text"), "글")
                 .andExpect(status().isBadRequest())
