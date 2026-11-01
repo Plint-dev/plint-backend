@@ -58,7 +58,11 @@ public enum ErrorCode {
     INVITE_410_EXPIRED(HttpStatus.GONE, "만료된 초대 링크입니다."),
     INVITE_429_TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "1시간 뒤에 다시 보낼 수 있습니다."),
     INVITE_503_MAIL_SEND_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "초대 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요."),
-    PROJECT_404_NOT_FOUND(HttpStatus.NOT_FOUND, "프로젝트를 찾을 수 없습니다.");
+    PROJECT_404_NOT_FOUND(HttpStatus.NOT_FOUND, "프로젝트를 찾을 수 없습니다."),
+    FILE_413_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "50MB 이하 파일만 올릴 수 있습니다."),
+    FILE_415_NOT_PDF(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "PDF 파일만 올릴 수 있습니다."),
+    DOC_422_PDF_NO_TEXT(HttpStatus.UNPROCESSABLE_CONTENT, "글자를 읽을 수 없는 PDF입니다. 스캔본은 올릴 수 없습니다."),
+    DOC_422_PDF_ENCRYPTED(HttpStatus.UNPROCESSABLE_CONTENT, "암호가 걸린 PDF입니다. 암호를 풀고 다시 올려 주세요.");
 
     // 도메인별 에러는 아래에 주석으로 구분해서 추가 (예: ISSUE_404_NOT_FOUND, ISSUE_409_ALREADY_DECIDED)
 
