@@ -1,6 +1,9 @@
 package com.plint.domain.team.entity;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 import java.util.EnumSet;
 import java.util.Set;
 
@@ -18,12 +21,15 @@ import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
+import com.plint.global.auth.Field;
 import com.plint.global.auth.Job;
 import com.plint.global.entity.BaseCreatedTimeEntity;
 
 /**
- * 팀 멤버. 팀 · 회원은 ID로만 참조. 분야(fields)는 멤버 관리 기능(#14)에서 매핑
+ * 팀 멤버. 팀 · 회원은 ID로만 참조
  */
 @Getter
 @Entity
@@ -54,6 +60,9 @@ public class TeamMember extends BaseCreatedTimeEntity {
 
     private LocalDateTime joinedAt;
 
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    private List<String> fields = new ArrayList<>();
+
     @ElementCollection
     @CollectionTable(name = "team_member_jobs", joinColumns = @JoinColumn(name = "team_member_id"))
     @Enumerated(EnumType.STRING)
@@ -73,5 +82,44 @@ public class TeamMember extends BaseCreatedTimeEntity {
         member.joinedAt = joinedAt;
         member.jobs.addAll(jobs);
         return member;
+    }
+
+    /**
+     * 초대를 수락한 사람 → 대표가 승인할 때까지 승인 대기
+     */
+    public static TeamMember pending(Long teamId, Long userId, Collection<Job> jobs, Collection<Field> fields) {
+        TeamMember member = new TeamMember();
+        member.teamId = teamId;
+        member.userId = userId;
+        member.status = TeamMemberStatus.PENDING_APPROVAL;
+        member.jobs.addAll(jobs);
+        member.fields = fields.stream().map(Enum::name).toList();
+        return member;
+    }
+
+    /**
+     * 내보낸 뒤 다시 초대를 수락한 경우 (팀 · 회원 조합은 한 줄만 둘 수 있어 기존 줄을 다시 씀)
+     */
+    public void rejoinPending(Collection<Job> jobs, Collection<Field> fields) {
+        this.status = TeamMemberStatus.PENDING_APPROVAL;
+        this.isAdmin = false;
+        this.isOwner = false;
+        this.joinedAt = null;
+        this.jobs.clear();
+        this.jobs.addAll(jobs);
+        this.fields = fields.stream().map(Enum::name).toList();
+    }
+
+    public void approve(LocalDateTime now) {
+        this.status = TeamMemberStatus.ACTIVE;
+        this.joinedAt = now;
+    }
+
+    public void remove() {
+        this.status = TeamMemberStatus.REMOVED;
+    }
+
+    public boolean isJoinedOrPending() {
+        return status != TeamMemberStatus.REMOVED;
     }
 }

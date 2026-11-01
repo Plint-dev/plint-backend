@@ -23,6 +23,7 @@ public class SwaggerConfig {
     private static final String DOMAIN_PACKAGE = "com.plint.domain.";
     private static final String PUBLIC_PATH_PREFIX = "/api/v1/auth/";
     private static final Set<String> AUTH_REQUIRED_PATHS = Set.of("/api/v1/auth/logout");
+    private static final String PUBLIC_GET_PATH = "/api/v1/invites/{token}";
 
     // 도메인 패키지 → Swagger 태그. 순서대로 화면에 표시됨 (설명은 각 package-info와 맞춤)
     private static final Map<String, Tag> DOMAIN_TAGS = new LinkedHashMap<>();
@@ -89,6 +90,9 @@ public class SwaggerConfig {
             openApi.getPaths().forEach((path, pathItem) -> {
                 if (path.startsWith(PUBLIC_PATH_PREFIX) && !AUTH_REQUIRED_PATHS.contains(path)) {
                     pathItem.readOperations().forEach(operation -> operation.setSecurity(List.of()));
+                }
+                if (path.equals(PUBLIC_GET_PATH) && pathItem.getGet() != null) {
+                    pathItem.getGet().setSecurity(List.of());
                 }
             });
         };

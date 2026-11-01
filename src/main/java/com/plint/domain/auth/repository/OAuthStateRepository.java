@@ -37,7 +37,7 @@ public class OAuthStateRepository {
     public record OAuthState(
             String nonce,
             String redirect, // 로그인 후 돌아갈 프론트엔드 경로
-            String inviteToken // 초대 링크로 들어온 경우 (#13에서 처리)
+            String inviteToken // 초대 링크로 들어온 경우 로그인 뒤 프론트엔드로 돌려줌
     ) {
     }
 }
