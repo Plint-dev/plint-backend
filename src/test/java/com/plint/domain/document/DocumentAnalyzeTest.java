@@ -178,9 +178,10 @@ class DocumentAnalyzeTest {
     @Test
     void 서버가_켜질_때_멈춘_작업과_버전을_실패로_바꿔_다시_시작할_수_있다() throws Exception {
         jdbcTemplate.update("UPDATE document_versions SET status = 'ANALYZING' WHERE document_version_id = ?", versionId);
+        // 서버가 켜지기 전에 만든 작업
         long jobId = jdbcTemplate.queryForObject("""
                 INSERT INTO ai_jobs (project_id, kind, target_id, status, created_at)
-                VALUES (?, 'DOC_ANALYZE', ?, 'RUNNING', now()) RETURNING ai_job_id
+                VALUES (?, 'DOC_ANALYZE', ?, 'RUNNING', '2000-01-01') RETURNING ai_job_id
                 """, Long.class, projectId, versionId);
 
         aiJobRecovery.failInterruptedJobs();
@@ -190,6 +191,19 @@ class DocumentAnalyzeTest {
         assertThat(versionStatus()).isEqualTo("FAILED");
         long retried = data(analyze(owner, null).andExpect(status().isAccepted())).get("jobId").asLong();
         assertThat(waitForJob(retried)).isEqualTo("DONE");
+    }
+
+    @Test
+    void 서버가_켜진_뒤에_만든_작업은_정리하지_않는다() {
+        long jobId = jdbcTemplate.queryForObject("""
+                INSERT INTO ai_jobs (project_id, kind, target_id, status, created_at)
+                VALUES (?, 'DOC_ANALYZE', ?, 'RUNNING', now()) RETURNING ai_job_id
+                """, Long.class, projectId, versionId);
+
+        aiJobRecovery.failInterruptedJobs();
+
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM ai_jobs WHERE ai_job_id = ?", String.class, jobId))
+                .isEqualTo("RUNNING");
     }
 
     // 비동기 작업이 끝날 때까지 최대 5초 기다림
