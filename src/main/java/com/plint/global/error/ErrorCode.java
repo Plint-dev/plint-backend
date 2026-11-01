@@ -44,6 +44,15 @@ public enum ErrorCode {
     // 팀 · 프로젝트
     TEAM_400_LOGO_UPLOAD_NOT_SUPPORTED(HttpStatus.BAD_REQUEST, "로고 업로드는 아직 지원하지 않습니다."),
     TEAM_403_NOT_MEMBER(HttpStatus.FORBIDDEN, "이 팀의 멤버가 아닙니다."),
+    TEAM_409_ALREADY_MEMBER(HttpStatus.CONFLICT, "이미 팀 멤버입니다."),
+    INVITE_403_EMAIL_MISMATCH(HttpStatus.FORBIDDEN, "초대받은 이메일로 로그인해 주세요."),
+    INVITE_404_NOT_FOUND(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."),
+    INVITE_409_PENDING(HttpStatus.CONFLICT, "이미 초대 중인 이메일입니다."),
+    INVITE_409_ALREADY_ACCEPTED(HttpStatus.CONFLICT, "이미 수락한 초대입니다."),
+    INVITE_409_NOT_ACCEPTED(HttpStatus.CONFLICT, "아직 초대를 수락하지 않았습니다."),
+    INVITE_410_EXPIRED(HttpStatus.GONE, "만료된 초대 링크입니다."),
+    INVITE_429_TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "1시간 뒤에 다시 보낼 수 있습니다."),
+    INVITE_503_MAIL_SEND_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "초대 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요."),
     PROJECT_404_NOT_FOUND(HttpStatus.NOT_FOUND, "프로젝트를 찾을 수 없습니다.");
 
     // 도메인별 에러는 아래에 주석으로 구분해서 추가 (예: ISSUE_404_NOT_FOUND, ISSUE_409_ALREADY_DECIDED)

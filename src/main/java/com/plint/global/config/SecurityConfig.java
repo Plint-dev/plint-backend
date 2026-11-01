@@ -3,6 +3,7 @@ package com.plint.global.config;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -32,6 +33,9 @@ public class SecurityConfig {
             "/error"
     };
 
+    // 로그인 전에 보는 초대 링크 정보 (수락 · 승인 요청은 로그인 필요)
+    private static final String PUBLIC_GET_URL = "/api/v1/invites/*";
+
     private final SecurityErrorHandler securityErrorHandler;
     private final JwtTokenProvider jwtTokenProvider;
 
@@ -48,6 +52,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(AUTH_REQUIRED_URLS).authenticated()
                         .requestMatchers(PUBLIC_URLS).permitAll()
+                        .requestMatchers(HttpMethod.GET, PUBLIC_GET_URL).permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(exception -> exception
