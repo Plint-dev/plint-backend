@@ -15,7 +15,18 @@ class UsageTally {
     static final double HAIKU_CACHE_WRITE = HAIKU_INPUT * 1.25; // 5분 캐시
     static final double EMBEDDING = 0.02;
 
+    // 샘플 생성 · 문서별 측정을 모두 합친 이번 실행 전체 비용 (예산 확인용)
+    private static double runTotalUsd;
+
     private final Map<String, Stage> stages = new LinkedHashMap<>();
+
+    static synchronized double runTotalCostUsd() {
+        return runTotalUsd;
+    }
+
+    private static synchronized void addToRun(double usd) {
+        runTotalUsd += usd;
+    }
 
     synchronized void addClaude(String stage, long input, long output, long cacheRead, long cacheWrite, long elapsedMs) {
         Stage s = stages.computeIfAbsent(stage, Stage::new);
@@ -25,6 +36,8 @@ class UsageTally {
         s.cacheRead += cacheRead;
         s.cacheWrite += cacheWrite;
         s.maxCallMs = Math.max(s.maxCallMs, elapsedMs);
+        addToRun((input * HAIKU_INPUT + output * HAIKU_OUTPUT + cacheRead * HAIKU_CACHE_READ
+                + cacheWrite * HAIKU_CACHE_WRITE) / 1_000_000);
     }
 
     synchronized void addEmbedding(String stage, long tokens, long elapsedMs) {
@@ -32,6 +45,7 @@ class UsageTally {
         s.calls++;
         s.embeddingTokens += tokens;
         s.maxCallMs = Math.max(s.maxCallMs, elapsedMs);
+        addToRun(tokens * EMBEDDING / 1_000_000);
     }
 
     synchronized void addFailure(String stage) {

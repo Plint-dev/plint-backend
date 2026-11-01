@@ -116,6 +116,13 @@ class AiTokenUsageTest {
         if (!thinking) {
             started = System.currentTimeMillis();
             List<Conflict> opened = conflicts.subList(0, Math.min(PERSPECTIVE_ISSUES, conflicts.size()));
+            // 충돌을 하나도 못 찾아도 ②③ 비용은 재야 해서 심어 둔 충돌로 대신 측정
+            if (opened.isEmpty()) {
+                opened = outline.plantedConflicts().stream().limit(PERSPECTIVE_ISSUES)
+                        .map(planted -> new Conflict(planted, "", "CONTRADICTION", "HIGH", "심어 둔 충돌 (탐지 실패로 대신 측정)"))
+                        .toList();
+                report.append("> ").append(label).append(": 충돌을 찾지 못해 ②③은 심어 둔 충돌로 대신 측정\n\n");
+            }
             List<String> perspectives = runParallel(opened.stream().<Callable<String>>map(c -> () ->
                     ai.ask("②관점·선택지", Prompts.PERSPECTIVES, c.asIssue(), true, 6000)).toList());
             tally.setWallMs("②관점·선택지", (System.currentTimeMillis() - started));

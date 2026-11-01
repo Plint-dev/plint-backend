@@ -57,9 +57,7 @@ class AiClients {
      * @param thinking false면 생각 끔 + effort low (단순 추출 · 판정용)
      */
     String ask(String stage, String system, String user, boolean thinking, long maxTokens) {
-        if (tally.totalCostUsd() > BUDGET_USD) {
-            throw new IllegalStateException("측정 예산 $" + BUDGET_USD + " 초과, 중단");
-        }
+        checkBudget();
         MessageCreateParams.Builder params = MessageCreateParams.builder()
                 .model(MODEL)
                 .maxTokens(maxTokens)
@@ -99,6 +97,7 @@ class AiClients {
      * 한 번에 여러 문장을 임베딩
      */
     List<float[]> embed(String stage, List<String> texts) {
+        checkBudget();
         try {
             String body = objectMapper.writeValueAsString(Map.of("model", EMBEDDING_MODEL, "input", texts));
             HttpRequest request = HttpRequest.newBuilder(URI.create("https://api.openai.com/v1/embeddings"))
@@ -128,6 +127,13 @@ class AiClients {
             return vectors;
         } catch (IOException | InterruptedException e) {
             throw new IllegalStateException("임베딩 호출 실패", e);
+        }
+    }
+
+    // 문서마다 tally가 따로라 실행 전체 합계로 확인
+    private static void checkBudget() {
+        if (UsageTally.runTotalCostUsd() > BUDGET_USD) {
+            throw new IllegalStateException("측정 예산 $" + BUDGET_USD + " 초과, 중단");
         }
     }
 
