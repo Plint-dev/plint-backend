@@ -54,6 +54,11 @@ tasks.named('test') {
 	}
 }
 
+// 테스트는 main()을 거치지 않아 앱과 같은 시간대(PlintApplication)를 여기서 맞춤
+tasks.withType(Test).configureEach {
+	systemProperty 'user.timezone', 'Asia/Seoul'
+}
+
 // AI 토큰 사용량 측정: ./gradlew aiCostTest (.env의 ANTHROPIC_API_KEY · OPENAI_API_KEY 사용)
 tasks.register('aiCostTest', Test) {
 	description = 'AI 토큰 사용량 측정 (실제 API 호출, 수동 실행)'
