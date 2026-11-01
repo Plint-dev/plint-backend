@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDateTime;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -188,13 +189,54 @@ class AuthControllerTest {
     }
 
     @Test
-    void 비밀번호_추가_목적은_아직_지원하지_않는다() throws Exception {
+    void 비밀번호가_있는_계정은_비밀번호_추가_코드를_받을_수_없다() throws Exception {
         signup(EMAIL, "plint1234");
 
         sendCode(EMAIL, "ADD_PASSWORD")
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("AUTH_400_UNSUPPORTED_PURPOSE"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AUTH_409_PASSWORD_ALREADY_SET"));
         verify(mailService, never()).send(anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void Google_계정에_비밀번호를_추가하면_이메일로도_로그인할_수_있다() throws Exception {
+        saveGoogleUser();
+        sendCode(EMAIL, "ADD_PASSWORD").andExpect(status().isOk());
+
+        verifyCode(EMAIL, sentCode(), "newpass12", "ADD_PASSWORD")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isString())
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("refreshToken=")));
+
+        User user = userRepository.findByEmail(EMAIL).orElseThrow();
+        assertThat(passwordEncoder.matches("newpass12", user.getPasswordHash())).isTrue();
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "%s", "password": "newpass12"}
+                                """.formatted(EMAIL)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void 비밀번호_추가_코드로는_가입_인증을_할_수_없다() throws Exception {
+        saveGoogleUser();
+        sendCode(EMAIL, "ADD_PASSWORD");
+
+        verifyCode(EMAIL, sentCode(), "newpass12", "SIGNUP")
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.code").value("AUTH_410_CODE_EXPIRED"));
+    }
+
+    @Test
+    void 추가할_비밀번호가_규칙에_맞지_않으면_400() throws Exception {
+        saveGoogleUser();
+        sendCode(EMAIL, "ADD_PASSWORD");
+
+        verifyCode(EMAIL, sentCode(), "onlyletters", "ADD_PASSWORD")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_400_VALIDATION"));
+        assertThat(userRepository.findByEmail(EMAIL).orElseThrow().hasPassword()).isFalse();
     }
 
     @Test
@@ -293,11 +335,20 @@ class AuthControllerTest {
     }
 
     private ResultActions verifyCode(String email, String code, String password) throws Exception {
+        return verifyCode(email, code, password, "SIGNUP");
+    }
+
+    private ResultActions verifyCode(String email, String code, String password, String purpose) throws Exception {
         return mockMvc.perform(post("/api/v1/auth/email/verify")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"email": "%s", "code": "%s", "password": "%s"}
-                        """.formatted(email, code, password)));
+                        {"email": "%s", "code": "%s", "password": "%s", "purpose": "%s"}
+                        """.formatted(email, code, password, purpose)));
+    }
+
+    // 비밀번호 없이 Google로만 가입한 계정
+    private void saveGoogleUser() {
+        userRepository.save(User.createWithGoogle(EMAIL, "한서윤", "google-sub-1", LocalDateTime.now()));
     }
 
     // 마지막으로 보낸 메일 본문에서 6자리 코드를 꺼냄
