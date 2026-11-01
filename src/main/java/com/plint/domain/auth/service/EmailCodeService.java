@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.thymeleaf.ITemplateEngine;
 import org.thymeleaf.context.Context;
 
+import com.plint.domain.auth.dto.EmailCodePurpose;
 import com.plint.domain.auth.repository.EmailCodeRepository;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
@@ -36,19 +37,19 @@ public class EmailCodeService {
     /**
      * @return 코드 유효 시간(초)
      */
-    public long send(String email) {
+    public long send(EmailCodePurpose purpose, String email) {
         if (!emailCodeRepository.tryStartCooldown(email)) {
             throw new BusinessException(ErrorCode.AUTH_429_TOO_MANY_REQUESTS);
         }
 
         String code = String.format("%06d", RANDOM.nextInt(1_000_000));
-        emailCodeRepository.save(email, code);
+        emailCodeRepository.save(purpose, email, code);
 
         try {
             mailService.send(email, SUBJECT.formatted(code), mailText(code), mailHtml(code));
         } catch (MailException e) {
             log.warn("인증 메일 발송 실패: to={}", email, e);
-            emailCodeRepository.deleteWithCooldown(email);
+            emailCodeRepository.deleteWithCooldown(purpose, email);
             throw new BusinessException(ErrorCode.AUTH_503_MAIL_SEND_FAILED);
         }
         return EmailCodeRepository.CODE_TTL.toSeconds();
@@ -57,8 +58,8 @@ public class EmailCodeService {
     /**
      * 코드가 맞는지 확인만 함. 다른 확인(비밀번호)이 끝나면 {@link #consume}으로 지움
      */
-    public void check(String email, String code) {
-        switch (emailCodeRepository.check(email, code, MAX_FAILED_COUNT)) {
+    public void check(EmailCodePurpose purpose, String email, String code) {
+        switch (emailCodeRepository.check(purpose, email, code, MAX_FAILED_COUNT)) {
             case MATCHED -> {
             }
             case MISMATCHED -> throw new BusinessException(ErrorCode.AUTH_400_CODE_INVALID);
@@ -69,8 +70,8 @@ public class EmailCodeService {
     /**
      * 코드를 지워 한 번만 쓰이게 함. 동시 요청으로 이미 쓰였으면 만료로 처리
      */
-    public void consume(String email, String code) {
-        if (!emailCodeRepository.consume(email, code)) {
+    public void consume(EmailCodePurpose purpose, String email, String code) {
+        if (!emailCodeRepository.consume(purpose, email, code)) {
             throw new BusinessException(ErrorCode.AUTH_410_CODE_EXPIRED);
         }
     }

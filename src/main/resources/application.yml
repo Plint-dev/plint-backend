@@ -37,3 +37,12 @@ springdoc:
 jwt:
   access-token-validity: 30m
   refresh-token-validity: 14d
+
+oauth:
+  google:
+    client-id: ${GOOGLE_CLIENT_ID:}
+    client-secret: ${GOOGLE_CLIENT_SECRET:}
+    redirect-uri: ${GOOGLE_REDIRECT_URI:http://localhost:8080/api/v1/auth/oauth2/google/callback}
+
+frontend:
+  url: ${FRONTEND_URL:http://localhost:3000} # Google 로그인 후 돌아갈 주소
