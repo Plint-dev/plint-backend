@@ -63,3 +63,7 @@ ai:
     embedding-model: text-embedding-3-small
   extract:
     concurrency: 4 # 요구사항 추출 때 동시에 부르는 조각 수
+  conflict: # 충돌 후보 쌍 기준 (10.4에서 튜닝)
+    neighbors: 3 # 요구사항마다 가장 비슷한 몇 개와 비교할지
+    min-similarity: 0.55 # 코사인 유사도가 이 값 이상인 쌍만
+    max-pairs: 120 # 버전마다 판정할 최대 쌍 수 (유사도 높은 순)
