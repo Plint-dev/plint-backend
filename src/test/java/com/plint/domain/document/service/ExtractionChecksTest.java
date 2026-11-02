@@ -70,6 +70,31 @@ class ExtractionChecksTest {
                 .isInstanceOf(BusinessException.class);
     }
 
+    @Test
+    void 처리_목록에_null이_있으면_400() {
+        List<Change> changes = new java.util.ArrayList<>();
+        changes.add(null);
+
+        assertThatThrownBy(() -> ExtractionChecks.apply(STORED, null, changes, objectMapper))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void 글_안의_NUL_문자만_빼고_역슬래시_u0000_글자는_그대로_둔다() {
+        JsonNode edited = objectMapper.createObjectNode()
+                .put("type", "doc")
+                .set("content", objectMapper.createArrayNode().add(objectMapper.createObjectNode()
+                        .put("type", "paragraph")
+                        .set("content", objectMapper.createArrayNode().add(objectMapper.createObjectNode()
+                                .put("type", "text")
+                                .put("text", "널\0문자, 글자로 쓴 \\u0000")))));
+
+        String content = ExtractionChecks.apply(STORED, edited, List.of(), objectMapper);
+
+        String text = objectMapper.readTree(content).path("content").get(0).path("content").get(0).path("text").asString();
+        assertThat(text).isEqualTo("널문자, 글자로 쓴 \\u0000");
+    }
+
     private List<String> statuses(String content) {
         return objectMapper.readTree(content).path("attrs").path("extractionChecks").valueStream()
                 .map(check -> check.path("status").asString())

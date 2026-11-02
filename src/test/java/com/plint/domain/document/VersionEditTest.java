@@ -21,6 +21,7 @@ import java.util.List;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.AfterEach;
@@ -147,6 +148,21 @@ class VersionEditTest {
         assertThat(lines).hasSize(10);
         assertThat(lines.subList(0, 5)).allSatisfy(line -> assertThat(line).startsWith("Left column"));
         assertThat(lines.subList(5, 10)).allSatisfy(line -> assertThat(line).startsWith("Right column"));
+    }
+
+    @Test
+    void 보이는_영역이_페이지보다_좁아도_보이는_영역_기준으로_2단을_찾는다() throws Exception {
+        List<Text> texts = new ArrayList<>();
+        for (int i = 1; i <= 5; i++) {
+            texts.add(new Text(50, 720 - i * 20, "Left column line " + i + " text"));
+            texts.add(new Text(330, 720 - i * 20, "Right column line " + i + " text"));
+        }
+        // 페이지(MediaBox)는 두 배로 넓고 보이는 영역(CropBox)만 보통 크기
+        PDRectangle media = new PDRectangle(PDRectangle.LETTER.getWidth() * 2, PDRectangle.LETTER.getHeight());
+
+        create(pdf(texts, media, PDRectangle.LETTER))
+                .andExpect(jsonPath("$.data.status").value("CHECKING"))
+                .andExpect(jsonPath("$.data.extractionChecks").value(1));
     }
 
     @Test
@@ -321,8 +337,13 @@ class VersionEditTest {
     }
 
     private MockMultipartFile pdf(List<Text> texts) throws Exception {
+        return pdf(texts, PDRectangle.LETTER, PDRectangle.LETTER);
+    }
+
+    private MockMultipartFile pdf(List<Text> texts, PDRectangle mediaBox, PDRectangle cropBox) throws Exception {
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            PDPage page = new PDPage();
+            PDPage page = new PDPage(mediaBox);
+            page.setCropBox(cropBox);
             document.addPage(page);
             try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
                 for (Text text : texts) {
