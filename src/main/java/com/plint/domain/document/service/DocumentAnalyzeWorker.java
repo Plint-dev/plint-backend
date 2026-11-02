@@ -23,9 +23,11 @@ import com.plint.domain.requirement.repository.RequirementWriteRepository;
 import com.plint.domain.requirement.service.RequirementExtractor;
 import com.plint.domain.requirement.service.RequirementExtractor.Extracted;
 import com.plint.global.config.AsyncConfig;
+import com.plint.infra.ai.OpenAiEmbeddingClient;
 
 /**
- * 기획서 분석 작업 실행 (① 업로드 직후): 나누기(섹션 → 조각 → 문장) → 요구사항 추출(분야 · 우선순위 추천).
+ * 기획서 분석 작업 실행 (① 업로드 직후): 나누기(섹션 → 조각 → 문장) → 요구사항 추출(분야 · 우선순위 추천)
+ * → 요구사항 임베딩.
  * 충돌 탐지(#23)는 이 뒤에 이어 붙임. AI 호출 동안은 트랜잭션을 잡지 않음
  */
 @Slf4j
@@ -35,6 +37,7 @@ public class DocumentAnalyzeWorker {
 
     private static final String SEGMENT_FAILED = "기획서를 나누는 중 문제가 생겼습니다. 다시 시도해 주세요.";
     private static final String EXTRACT_FAILED = "요구사항을 뽑는 중 문제가 생겼습니다. 다시 시도해 주세요.";
+    private static final String EMBED_FAILED = "요구사항을 비교할 준비를 하는 중 문제가 생겼습니다. 다시 시도해 주세요.";
 
     private final AiJobRepository aiJobRepository;
     private final DocumentVersionRepository documentVersionRepository;
@@ -42,6 +45,7 @@ public class DocumentAnalyzeWorker {
     private final ProjectRepository projectRepository;
     private final RequirementExtractor requirementExtractor;
     private final RequirementWriteRepository requirementWriteRepository;
+    private final OpenAiEmbeddingClient embeddingClient;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
 
@@ -62,9 +66,12 @@ public class DocumentAnalyzeWorker {
             List<Extracted> requirements = requirementExtractor.extract(
                     documentChunkRepository.findWithSentences(versionId), segmenting.documentTitle());
 
+            failedMessage = EMBED_FAILED;
+            List<float[]> embeddings = embeddingClient.embed(requirements.stream().map(Extracted::text).toList());
+
             transactionTemplate.executeWithoutResult(status -> {
                 AiJob job = job(jobId);
-                requirementWriteRepository.replaceAiExtracted(job.getProjectId(), versionId, requirements);
+                requirementWriteRepository.replaceAiExtracted(job.getProjectId(), versionId, requirements, embeddings);
                 version(job).finishAnalyzing();
                 job.finish(LocalDateTime.now());
             });
