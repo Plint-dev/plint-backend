@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -104,6 +105,8 @@ class DocumentAnalyzeTest {
 
         when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong())).thenReturn("{\"requirements\": []}");
         when(claudeClient.askJson(anyString(), contains("[2] "), anyMap(), anyLong())).thenReturn(ORDER_ANSWER);
+        // 충돌 판정 (쌍 묶음) — 위의 추출 응답보다 나중에 둬야 이 답이 쓰임
+        when(claudeClient.askJson(anyString(), contains("[쌍 1]"), anyMap(), anyLong())).thenReturn(JUDGE_ANSWER);
         when(embeddingClient.embed(anyList())).thenAnswer(invocation -> {
             List<String> texts = invocation.getArgument(0);
             return texts.stream().map(text -> {
@@ -113,6 +116,11 @@ class DocumentAnalyzeTest {
             }).toList();
         });
     }
+
+    private static final String JUDGE_ANSWER = """
+            {"judgments": [{"pair": 1, "type": "AMBIGUOUS", "severity": "MEDIUM",
+              "reason": "2시간이 지난 뒤 취소 버튼만 숨기는지, 취소 자체를 막는지 불분명하다.", "sentences": [2, 3, 99]}]}
+            """;
 
     private static final String ORDER_ANSWER = """
             {"requirements": [
@@ -168,7 +176,7 @@ class DocumentAnalyzeTest {
         assertThat(waitForJob(data(analyze(owner, null)).get("jobId").asLong())).isEqualTo("DONE");
 
         // 문장이 있는 조각마다 1번, 문장 앞에 번호를 붙여 보냄
-        verify(claudeClient, times(2)).askJson(anyString(), anyString(), anyMap(), anyLong());
+        verify(claudeClient, times(2)).askJson(anyString(), startsWith("섹션: "), anyMap(), anyLong());
         verify(claudeClient).askJson(anyString(), contains("[1] 반찬 픽업 예약 앱이다."), anyMap(), anyLong());
 
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
@@ -213,6 +221,36 @@ class DocumentAnalyzeTest {
         // 두 요구사항의 임베딩이 같은 방향이라 충돌 후보 쌍 하나
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM conflict_candidates WHERE document_version_id = ?", Integer.class, versionId)).isEqualTo(1);
+    }
+
+    @Test
+    void 충돌_후보_쌍을_판정해_유형_심각도_근거를_저장한다() throws Exception {
+        assertThat(waitForJob(data(analyze(owner, null)).get("jobId").asLong())).isEqualTo("DONE");
+
+        // 판정에는 두 요구사항과 근거 원문 문장을 번호와 함께 보냄
+        verify(claudeClient).askJson(anyString(), contains("[쌍 1]"), anyMap(), anyLong());
+        Map<String, Object> judged = jdbcTemplate.queryForMap("""
+                SELECT verdict, severity, reason, array_to_string(evidence_sentences, ',') AS sentences, judged_at
+                FROM conflict_candidates WHERE document_version_id = ?
+                """, versionId);
+        assertThat(judged).containsEntry("verdict", "AMBIGUOUS").containsEntry("severity", "MEDIUM")
+                .containsEntry("reason", "2시간이 지난 뒤 취소 버튼만 숨기는지, 취소 자체를 막는지 불분명하다.")
+                // 원문에 없는 99번은 버림
+                .containsEntry("sentences", "2,3");
+        assertThat(judged.get("judged_at")).isNotNull();
+    }
+
+    @Test
+    void 충돌_판정_호출이_실패하면_작업을_실패로_둔다() throws Exception {
+        when(claudeClient.askJson(anyString(), contains("[쌍 1]"), anyMap(), anyLong()))
+                .thenThrow(new AiCallException("AI 답이 끝까지 오지 않음"));
+
+        long jobId = data(analyze(owner, null)).get("jobId").asLong();
+
+        assertThat(waitForJob(jobId)).isEqualTo("FAILED");
+        assertThat(versionStatus()).isEqualTo("FAILED");
+        assertThat(jdbcTemplate.queryForObject("SELECT error_message FROM ai_jobs WHERE ai_job_id = ?", String.class, jobId))
+                .isEqualTo("충돌을 판정하는 중 문제가 생겼습니다. 다시 시도해 주세요.");
     }
 
     @Test
