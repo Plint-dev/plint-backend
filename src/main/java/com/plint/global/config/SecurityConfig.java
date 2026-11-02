@@ -33,8 +33,9 @@ public class SecurityConfig {
             "/error"
     };
 
-    // 로그인 전에 보는 초대 링크 정보 (수락 · 승인 요청은 로그인 필요)
-    private static final String PUBLIC_GET_URL = "/api/v1/invites/*";
+    // 로그인 전에 보는 초대 링크 정보 (수락 · 승인 요청은 로그인 필요),
+    // 서명한 임시 파일 링크 (서명 · 만료는 LocalFileController가 확인)
+    private static final String[] PUBLIC_GET_URLS = {"/api/v1/invites/*", "/api/v1/files"};
 
     private final SecurityErrorHandler securityErrorHandler;
     private final JwtTokenProvider jwtTokenProvider;
@@ -52,7 +53,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(AUTH_REQUIRED_URLS).authenticated()
                         .requestMatchers(PUBLIC_URLS).permitAll()
-                        .requestMatchers(HttpMethod.GET, PUBLIC_GET_URL).permitAll()
+                        .requestMatchers(HttpMethod.GET, PUBLIC_GET_URLS).permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(exception -> exception
