@@ -45,7 +45,7 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 	testCompileOnly 'org.projectlombok:lombok'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-	testImplementation 'com.anthropic:anthropic-java:3.2.0' // 토큰 사용량 측정용. AI 기능 만들 때 implementation으로 옮김
+	implementation 'com.anthropic:anthropic-java:3.2.0' // Claude 호출 (요구사항 추출 등)
 	testAnnotationProcessor 'org.projectlombok:lombok'
 }
 
