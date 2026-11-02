@@ -67,3 +67,5 @@ ai:
     neighbors: 3 # 요구사항마다 가장 비슷한 몇 개와 비교할지
     min-similarity: 0.55 # 코사인 유사도가 이 값 이상인 쌍만
     max-pairs: 120 # 버전마다 판정할 최대 쌍 수 (유사도 높은 순)
+    judge-batch-size: 10 # LLM 판정 한 번에 묶어 보내는 쌍 수
+    judge-concurrency: 4 # 동시에 보내는 판정 요청 수

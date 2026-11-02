@@ -20,7 +20,9 @@ import com.plint.domain.document.service.DocumentAnalyzeService.DocumentAnalyzeR
 import com.plint.domain.document.service.DocumentSegmenter.Segmented;
 import com.plint.domain.project.repository.ProjectRepository;
 import com.plint.domain.requirement.repository.ConflictCandidateRepository;
+import com.plint.domain.requirement.repository.ConflictCandidateRepository.Judgment;
 import com.plint.domain.requirement.repository.RequirementWriteRepository;
+import com.plint.domain.requirement.service.ConflictJudge;
 import com.plint.domain.requirement.service.RequirementExtractor;
 import com.plint.domain.requirement.service.RequirementExtractor.Extracted;
 import com.plint.global.config.AsyncConfig;
@@ -28,7 +30,7 @@ import com.plint.infra.ai.OpenAiEmbeddingClient;
 
 /**
  * 기획서 분석 작업 실행 (① 업로드 직후): 나누기(섹션 → 조각 → 문장) → 요구사항 추출(분야 · 우선순위 추천)
- * → 요구사항 임베딩 → 충돌 후보 쌍 찾기.
+ * → 요구사항 임베딩 → 충돌 후보 쌍 찾기 → 충돌 판정 (유형 · 심각도 · 근거).
  * 충돌 탐지(#23)는 이 뒤에 이어 붙임. AI 호출 동안은 트랜잭션을 잡지 않음
  */
 @Slf4j
@@ -40,6 +42,7 @@ public class DocumentAnalyzeWorker {
     private static final String EXTRACT_FAILED = "요구사항을 뽑는 중 문제가 생겼습니다. 다시 시도해 주세요.";
     private static final String EMBED_FAILED = "요구사항을 비교할 준비를 하는 중 문제가 생겼습니다. 다시 시도해 주세요.";
     private static final String CANDIDATE_FAILED = "충돌 후보를 찾는 중 문제가 생겼습니다. 다시 시도해 주세요.";
+    private static final String JUDGE_FAILED = "충돌을 판정하는 중 문제가 생겼습니다. 다시 시도해 주세요.";
 
     private final AiJobRepository aiJobRepository;
     private final DocumentVersionRepository documentVersionRepository;
@@ -49,6 +52,7 @@ public class DocumentAnalyzeWorker {
     private final RequirementWriteRepository requirementWriteRepository;
     private final OpenAiEmbeddingClient embeddingClient;
     private final ConflictCandidateRepository conflictCandidateRepository;
+    private final ConflictJudge conflictJudge;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
 
@@ -76,9 +80,16 @@ public class DocumentAnalyzeWorker {
                     job(jobId).getProjectId(), versionId, requirements, embeddings));
 
             failedMessage = CANDIDATE_FAILED;
+            Integer candidates = transactionTemplate.execute(status -> conflictCandidateRepository.replace(versionId));
+
+            failedMessage = JUDGE_FAILED;
+            List<Judgment> judgments = conflictJudge.judge(conflictCandidateRepository.findPairs(versionId));
+            long conflicts = judgments.stream().filter(judgment -> !"NONE".equals(judgment.verdict())).count();
+            log.info("충돌 판정: versionId={} requirements={} candidates={} judged={} conflicts={}",
+                    versionId, requirements.size(), candidates, judgments.size(), conflicts);
+
             transactionTemplate.executeWithoutResult(status -> {
-                int candidates = conflictCandidateRepository.replace(versionId);
-                log.info("충돌 후보 쌍: versionId={} requirements={} candidates={}", versionId, requirements.size(), candidates);
+                conflictCandidateRepository.saveJudgments(judgments);
                 AiJob job = job(jobId);
                 version(job).finishAnalyzing();
                 job.finish(LocalDateTime.now());

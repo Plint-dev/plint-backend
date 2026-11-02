@@ -1,14 +1,19 @@
 package com.plint.domain.requirement.repository;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import com.plint.domain.document.repository.DocumentChunkRepository.StoredSentence;
+
 /**
- * 충돌 후보 쌍 찾기 · 저장 (#22). 같은 버전의 요구사항 문장 임베딩을 서로 비교해
+ * 충돌 후보 쌍 찾기 · 저장 (#22), 판정 결과 저장 (#23). 같은 버전의 요구사항 문장 임베딩을 서로 비교해
  * 요구사항마다 가장 비슷한 neighbors개 중 유사도가 기준 이상인 쌍을, 유사도 높은 순으로 maxPairs개까지
  */
 @Repository
@@ -83,5 +88,90 @@ public class ConflictCandidateRepository {
                 .query((rs, rowNum) -> new Candidate(rs.getLong("revision_a_id"), rs.getLong("revision_b_id"),
                         rs.getBigDecimal("similarity")))
                 .list();
+    }
+
+    /**
+     * 판정에 보낼 요구사항 한쪽: 문장 · 섹션 · 우선순위(AI 추천) · 근거 원문 문장
+     */
+    public record Side(Long revisionId, String text, String sectionTitle, String priority,
+                       List<StoredSentence> sentences) {
+    }
+
+    public record Pair(Long candidateId, Side a, Side b) {
+    }
+
+    /**
+     * @param verdict   CONTRADICTION / NUMERIC / PRIORITY / AMBIGUOUS / NONE
+     * @param severity  HIGH / MEDIUM / LOW (NONE이면 null)
+     * @param sentences 충돌 근거 문장 번호
+     */
+    public record Judgment(Long candidateId, String verdict, String severity, String reason, List<Integer> sentences) {
+    }
+
+    /**
+     * 판정할 쌍과 양쪽 요구사항. 근거 원문은 요구사항 위치(start ~ end) 안에 있는 문장
+     */
+    public List<Pair> findPairs(Long versionId) {
+        record Row(long id, String text, String sectionTitle, String priority, Integer start, Integer end) {
+        }
+        List<Row> rows = jdbcClient.sql("""
+                        SELECT rr.requirement_revision_id, rr.text, rr.section_title, r.priority, rr.start_offset, rr.end_offset
+                        FROM requirement_revisions rr JOIN requirements r ON r.requirement_id = rr.requirement_id
+                        WHERE rr.requirement_revision_id IN (
+                            SELECT revision_a_id FROM conflict_candidates WHERE document_version_id = :versionId
+                            UNION SELECT revision_b_id FROM conflict_candidates WHERE document_version_id = :versionId)
+                        """)
+                .param("versionId", versionId)
+                .query((rs, rowNum) -> new Row(rs.getLong("requirement_revision_id"), rs.getString("text"),
+                        rs.getString("section_title"), rs.getString("priority"),
+                        (Integer) rs.getObject("start_offset"), (Integer) rs.getObject("end_offset")))
+                .list();
+        Map<Long, Side> sides = new LinkedHashMap<>();
+        for (Row row : rows) {
+            sides.put(row.id(), new Side(row.id(), row.text(), row.sectionTitle(), row.priority(),
+                    sentences(versionId, row.start(), row.end())));
+        }
+        return jdbcClient.sql("""
+                        SELECT conflict_candidate_id, revision_a_id, revision_b_id FROM conflict_candidates
+                        WHERE document_version_id = :versionId ORDER BY similarity DESC, revision_a_id, revision_b_id
+                        """)
+                .param("versionId", versionId)
+                .query((rs, rowNum) -> new Pair(rs.getLong("conflict_candidate_id"),
+                        sides.get(rs.getLong("revision_a_id")), sides.get(rs.getLong("revision_b_id"))))
+                .list();
+    }
+
+    private List<StoredSentence> sentences(Long versionId, Integer start, Integer end) {
+        if (start == null || end == null) {
+            return List.of();
+        }
+        return new ArrayList<>(jdbcClient.sql("""
+                        SELECT seq, text, start_offset, end_offset FROM document_sentences
+                        WHERE document_version_id = :versionId AND start_offset >= :start AND end_offset <= :end
+                        ORDER BY seq
+                        """)
+                .param("versionId", versionId)
+                .param("start", start)
+                .param("end", end)
+                .query((rs, rowNum) -> new StoredSentence(rs.getInt("seq"), rs.getString("text"),
+                        rs.getInt("start_offset"), rs.getInt("end_offset")))
+                .list());
+    }
+
+    public void saveJudgments(List<Judgment> judgments) {
+        for (Judgment judgment : judgments) {
+            jdbcClient.sql("""
+                            UPDATE conflict_candidates
+                            SET verdict = :verdict, severity = :severity, reason = :reason,
+                                evidence_sentences = :sentences, judged_at = now()
+                            WHERE conflict_candidate_id = :id
+                            """)
+                    .param("verdict", judgment.verdict())
+                    .param("severity", judgment.severity())
+                    .param("reason", judgment.reason())
+                    .param("sentences", judgment.sentences().toArray(Integer[]::new))
+                    .param("id", judgment.candidateId())
+                    .update();
+        }
     }
 }
