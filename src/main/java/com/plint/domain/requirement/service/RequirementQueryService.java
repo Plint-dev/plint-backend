@@ -38,8 +38,8 @@ public class RequirementQueryService {
     private static final Set<String> CHANGES = Set.of("MODIFIED", "ADDED", "DELETED");
     private static final Set<String> SORTS = Set.of("docOrder", "recentChange", "issueCount");
     private static final int MAX_SIZE = 100;
-    // 검색어 "R-07" · "r7" · "R-7"은 번호로
-    private static final Pattern LABEL = Pattern.compile("^r-?0*(\\d+)$");
+    // 검색어 "R-07" · "r7" · "R-7"은 번호로 (int 범위 안에서만)
+    private static final Pattern LABEL = Pattern.compile("^r-?0*(\\d{1,9})$");
 
     private final RequirementQueryRepository requirementQueryRepository;
     private final TeamPermission teamPermission;
@@ -72,7 +72,8 @@ public class RequirementQueryService {
                 .toList();
 
         int total = matched.size();
-        int from = Math.min((query.page() - 1) * query.size(), total);
+        // page가 아주 커도 넘치지 않게 long으로 계산
+        int from = (int) Math.min((query.page() - 1L) * query.size(), total);
         List<RequirementListResponse.Item> items = matched.subList(from, Math.min(from + query.size(), total)).stream()
                 .map(row -> new RequirementListResponse.Item(row.requirementId(), label(row.reqNo()), text(row),
                         row.fields(), row.priority(), row.priorityConfirmed(), row.openIssues(), row.latestText() == null))

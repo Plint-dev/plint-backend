@@ -27,7 +27,7 @@ public class RequirementQueryRepository {
     /**
      * @param latestText   최신 버전 문장 (최신에서 빠졌으면 null)
      * @param previousText 바로 앞 버전 문장 (앞 버전이 없거나 그때 없었으면 null)
-     * @param changedAt    최신 버전 문장이 생긴 시각
+     * @param changedAt    지금 문장이 처음 나타난 시각 (최신에서 빠졌으면 null)
      */
     public record Row(Long requirementId, int reqNo, List<String> fields, String priority, boolean priorityConfirmed,
                       String latestText, String latestSection, Integer start, LocalDateTime changedAt,
@@ -68,7 +68,7 @@ public class RequirementQueryRepository {
         return jdbcClient.sql("""
                         SELECT r.requirement_id, r.req_no, r.fields, r.priority, r.priority_confirmed,
                                cur.text AS latest_text, cur.section_title AS latest_section, cur.start_offset,
-                               cur.created_at AS changed_at, prev.text AS previous_text, prev.section_title AS previous_section,
+                               changed.changed_at, prev.text AS previous_text, prev.section_title AS previous_section,
                                (SELECT COUNT(*) FROM issue_requirements ir JOIN issues i ON i.issue_id = ir.issue_id
                                 WHERE ir.requirement_id = r.requirement_id AND i.status IN %s) AS open_issues
                         FROM requirements r
@@ -76,6 +76,18 @@ public class RequirementQueryRepository {
                                ON cur.requirement_id = r.requirement_id AND cur.document_version_id = :latest
                         LEFT JOIN requirement_revisions prev
                                ON prev.requirement_id = r.requirement_id AND prev.document_version_id = :previous
+                        -- 지금 문장이 처음 나타난 시각: 마지막으로 다른 문장이던 버전 뒤로 같은 문장 중 가장 이른 기록
+                        LEFT JOIN LATERAL (
+                            SELECT MIN(same.created_at) AS changed_at
+                            FROM requirement_revisions same
+                            JOIN document_versions sv ON sv.document_version_id = same.document_version_id
+                            WHERE same.requirement_id = r.requirement_id AND same.text = cur.text
+                              AND (sv.major, sv.minor) > COALESCE((
+                                  SELECT (dv.major, dv.minor) FROM requirement_revisions diff
+                                  JOIN document_versions dv ON dv.document_version_id = diff.document_version_id
+                                  WHERE diff.requirement_id = r.requirement_id AND diff.text <> cur.text
+                                  ORDER BY dv.major DESC, dv.minor DESC LIMIT 1), (-1, -1))
+                        ) changed ON true
                         WHERE r.project_id = :projectId
                           AND (cur.requirement_revision_id IS NOT NULL OR prev.requirement_revision_id IS NOT NULL)
                         """.formatted(OPEN_STATUSES))
