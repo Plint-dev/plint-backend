@@ -40,7 +40,10 @@ final class ConflictJudgePrompt {
             - MEDIUM: 기능 동작이 달라지지만 되돌리기 쉽다
             - LOW: 문구 · 표시 정도의 차이다
 
-            reason: 충돌이면 어느 부분이 왜 부딪히는지 원문 표현을 짚어 한두 문장으로 쓴다. NONE이면 빈 문자열.
+            title: 충돌이면 이슈 제목. 양쪽 핵심을 몇 단어로 줄여 "A 요약 ↔ B 요약"으로 40자 안에 쓴다
+              (예: "가입 30초 이내 ↔ 2단계 인증 필수", "픽업 2시간 전 취소 ↔ 24시간 전까지만"). NONE이면 빈 문자열.
+            reason: 충돌이면 어느 부분이 왜 부딪히는지 원문 표현을 짚어 한두 문장으로 쓴다. 화면에 그대로 보이므로
+              [번호]는 쓰지 않는다 (번호는 sentences에만). NONE이면 빈 문자열.
             sentences: 충돌의 근거가 된 원문 문장 번호 (A · B 양쪽에서). 입력에 있는 번호만 쓴다. NONE이면 빈 배열.
             pair: 입력의 쌍 번호. 모든 쌍에 대해 하나씩 답한다.
             """;
@@ -55,13 +58,14 @@ final class ConflictJudgePrompt {
                             "items", Map.of(
                                     "type", "object",
                                     "additionalProperties", false,
-                                    "required", List.of("pair", "type", "severity", "reason", "sentences"),
+                                    "required", List.of("pair", "type", "severity", "title", "reason", "sentences"),
                                     "properties", Map.of(
                                             "pair", Map.of("type", "integer"),
                                             "type", Map.of("type", "string", "enum",
                                                     List.of("CONTRADICTION", "NUMERIC", "PRIORITY", "AMBIGUOUS", "NONE")),
                                             "severity", Map.of("type", "string", "enum",
                                                     List.of("HIGH", "MEDIUM", "LOW", "NONE")),
+                                            "title", Map.of("type", "string"),
                                             "reason", Map.of("type", "string"),
                                             "sentences", Map.of("type", "array", "items", Map.of("type", "integer")))))));
 
