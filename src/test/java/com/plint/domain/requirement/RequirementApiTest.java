@@ -37,6 +37,9 @@ import com.plint.global.security.jwt.JwtTokenProvider;
 class RequirementApiTest {
 
     private static final String DOMAIN = "@requirement.test.plint";
+    // 버전마다 문장 기록이 저장된 시각 (v1.1을 분석할 때 안 바뀐 문장도 새 기록이 생김)
+    private static final String V1_AT = "2026-10-01 10:00:00+09";
+    private static final String V11_AT = "2026-10-20 10:00:00+09";
 
     @Autowired
     private MockMvc mockMvc;
@@ -85,12 +88,12 @@ class RequirementApiTest {
         r2 = requirement(2, "{UX}", "SHOULD", true);
         r3 = requirement(3, "{TECH}", "COULD", false);
         long r4 = requirement(4, "{POLICY,TECH}", "MUST", false);
-        revision(r1, v1, "주문 취소는 픽업 2시간 전까지 할 수 있다.", "2. 주문", 10);
-        revision(r2, v1, "취소 기한이 지나면 취소 버튼을 숨긴다.", "2. 주문", 30);
-        revision(r3, v1, "주문이 접수되면 푸시 알림을 보낸다.", "3. 알림", 50);
-        revision(r1, v11, "주문 취소는 픽업 3시간 전까지 할 수 있다.", "2. 주문", 10);
-        revision(r2, v11, "취소 기한이 지나면 취소 버튼을 숨긴다.", "2. 주문", 30);
-        revision(r4, v11, "카카오페이 간편결제를 지원한다.", "4. 결제", 70);
+        revision(r1, v1, "주문 취소는 픽업 2시간 전까지 할 수 있다.", "2. 주문", 10, V1_AT);
+        revision(r2, v1, "취소 기한이 지나면 취소 버튼을 숨긴다.", "2. 주문", 30, V1_AT);
+        revision(r3, v1, "주문이 접수되면 푸시 알림을 보낸다.", "3. 알림", 50, V1_AT);
+        revision(r1, v11, "주문 취소는 픽업 3시간 전까지 할 수 있다.", "2. 주문", 10, V11_AT);
+        revision(r2, v11, "취소 기한이 지나면 취소 버튼을 숨긴다.", "2. 주문", 30, V11_AT);
+        revision(r4, v11, "카카오페이 간편결제를 지원한다.", "4. 결제", 70, V11_AT);
 
         // 미결 이슈 I-01 (R-02), R-01 문장을 바꾼 승인 결정 I-02
         openIssueId = issue(1, "DISCUSSION", r2);
@@ -171,6 +174,8 @@ class RequirementApiTest {
         list("?q=R-02").andExpect(jsonPath("$.data.items[*].label", contains("R-02")));
         list("?q=r4").andExpect(jsonPath("$.data.items[*].label", contains("R-04")));
         list("?q=취소 버튼").andExpect(jsonPath("$.data.items[*].label", contains("R-02")));
+        // 아주 긴 번호도 오류 없이 결과 없음
+        list("?q=r99999999999").andExpect(status().isOk()).andExpect(jsonPath("$.data.emptyReason").value("SEARCH"));
         list("?q=취소 결제")
                 .andExpect(jsonPath("$.data.items.length()").value(0))
                 .andExpect(jsonPath("$.data.emptyReason").value("SEARCH"));
@@ -188,6 +193,12 @@ class RequirementApiTest {
     }
 
     @Test
+    void 최근_변경순은_지금_문장이_처음_나타난_때를_기준으로() throws Exception {
+        // R-01은 v1.1에서 바뀌고 R-04는 v1.1에서 생김, R-02는 v1부터 그대로라 맨 뒤
+        list("?sort=recentChange").andExpect(jsonPath("$.data.items[*].label", contains("R-01", "R-04", "R-02")));
+    }
+
+    @Test
     void 정렬과_페이지() throws Exception {
         list("?sort=issueCount").andExpect(jsonPath("$.data.items[0].label").value("R-02"));
         list("?size=2&page=2")
@@ -195,6 +206,8 @@ class RequirementApiTest {
                 .andExpect(jsonPath("$.data.totalElements").value(3))
                 .andExpect(jsonPath("$.data.totalPages").value(2));
         list("?size=2&page=5").andExpect(jsonPath("$.data.items.length()").value(0));
+        // 아주 큰 page도 오류 없이 빈 목록
+        list("?size=100&page=2147483647").andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(0));
     }
 
     @Test
@@ -266,11 +279,11 @@ class RequirementApiTest {
                 """, Long.class, projectId, reqNo, fields, priority, confirmed);
     }
 
-    private void revision(long requirementId, long versionId, String text, String section, int start) {
+    private void revision(long requirementId, long versionId, String text, String section, int start, String createdAt) {
         jdbcTemplate.update("""
                 INSERT INTO requirement_revisions (requirement_id, document_version_id, section_title, text, start_offset, end_offset, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, now())
-                """, requirementId, versionId, section, text, start, start + text.length());
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS timestamptz))
+                """, requirementId, versionId, section, text, start, start + text.length(), createdAt);
     }
 
     private long issue(int issueNo, String status, long requirementId) {
