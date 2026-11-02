@@ -105,6 +105,7 @@ class AiJobApiTest {
             String projects = "SELECT project_id FROM projects WHERE team_id = " + id;
             String versions = "SELECT document_version_id FROM document_versions WHERE project_id IN (" + projects + ")";
             String requirements = "SELECT requirement_id FROM requirements WHERE project_id IN (" + projects + ")";
+            jdbcTemplate.update("DELETE FROM issues WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM requirement_revisions WHERE requirement_id IN (" + requirements + ")");
             jdbcTemplate.update("DELETE FROM requirements WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM document_sentences WHERE document_version_id IN (" + versions + ")");

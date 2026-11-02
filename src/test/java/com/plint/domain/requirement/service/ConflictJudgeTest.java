@@ -44,8 +44,9 @@ class ConflictJudgeTest {
         List<Judgment> judgments = judge.judge(pairs);
 
         assertThat(judgments).containsExactlyInAnyOrder(
-                new Judgment(1L, "NUMERIC", "HIGH", "취소 기한이 2시간과 24시간으로 다르다.", List.of(11, 12)),
-                new Judgment(2L, "NONE", null, null, List.of()));
+                new Judgment(1L, "NUMERIC", "HIGH", "요구사항 11 ↔ 요구사항 12", "취소 기한이 2시간과 24시간으로 다르다.",
+                        List.of(11, 12)),
+                new Judgment(2L, "NONE", null, null, null, List.of()));
     }
 
     @Test
@@ -67,7 +68,22 @@ class ConflictJudgeTest {
                 """);
 
         assertThat(judge.judge(List.of(pair(1, 11, 12))))
-                .containsExactly(new Judgment(1L, "CONTRADICTION", "LOW", "부딪힌다.", List.of(11, 12)));
+                .containsExactly(new Judgment(1L, "CONTRADICTION", "LOW", "요구사항 11 ↔ 요구사항 12", "부딪힌다.", List.of(11, 12)));
+    }
+
+    @Test
+    void AI가_만든_제목을_쓰고_너무_길면_자른다() {
+        answer("{\"judgments\": [{\"pair\": 1, \"type\": \"NUMERIC\", \"severity\": \"HIGH\", "
+                + "\"title\": \"2시간 전 취소 ↔ 24시간 전까지만\", \"reason\": \"다르다.\", \"sentences\": [11]},"
+                + "{\"pair\": 2, \"type\": \"NUMERIC\", \"severity\": \"HIGH\", "
+                + "\"title\": \"" + "가".repeat(250) + "\", \"reason\": \"다르다.\", \"sentences\": [21]}]}");
+
+        List<Judgment> judgments = judge.judge(List.of(pair(1, 11, 12), pair(2, 21, 22)));
+
+        assertThat(judgments).filteredOn(j -> j.candidateId() == 1L).singleElement()
+                .extracting(Judgment::title).isEqualTo("2시간 전 취소 ↔ 24시간 전까지만");
+        assertThat(judgments).filteredOn(j -> j.candidateId() == 2L).singleElement()
+                .satisfies(j -> assertThat(j.title()).hasSize(200).endsWith("…"));
     }
 
     @Test
@@ -122,7 +138,7 @@ class ConflictJudgeTest {
                 """);
 
         assertThat(judge.judge(List.of(pair(1, 11, 12))))
-                .containsExactly(new Judgment(1L, "AMBIGUOUS", "MEDIUM", "범위가 불분명하다.", List.of(11)));
+                .containsExactly(new Judgment(1L, "AMBIGUOUS", "MEDIUM", "요구사항 11 ↔ 요구사항 12", "범위가 불분명하다.", List.of(11)));
     }
 
     @Test
@@ -153,7 +169,8 @@ class ConflictJudgeTest {
     }
 
     private static String none(int pair) {
-        return "{\"pair\": " + pair + ", \"type\": \"NONE\", \"severity\": \"NONE\", \"reason\": \"\", \"sentences\": []}";
+        return "{\"pair\": " + pair + ", \"type\": \"NONE\", \"severity\": \"NONE\", \"title\": \"\", \"reason\": \"\", "
+                + "\"sentences\": []}";
     }
 
     // 후보 id, A 문장 번호, B 문장 번호
