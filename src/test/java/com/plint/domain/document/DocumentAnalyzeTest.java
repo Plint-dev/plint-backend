@@ -1,6 +1,8 @@
 package com.plint.domain.document;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -38,6 +40,7 @@ import com.plint.domain.user.repository.UserRepository;
 import com.plint.global.security.jwt.JwtTokenProvider;
 import com.plint.infra.ai.AiCallException;
 import com.plint.infra.ai.ClaudeClient;
+import com.plint.infra.ai.OpenAiEmbeddingClient;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -74,6 +77,10 @@ class DocumentAnalyzeTest {
     @MockitoBean
     private ClaudeClient claudeClient;
 
+    // 문장마다 1536차원 벡터를 돌려준다고 둠
+    @MockitoBean
+    private OpenAiEmbeddingClient embeddingClient;
+
     private User owner;
     private long teamId;
     private long projectId;
@@ -97,6 +104,14 @@ class DocumentAnalyzeTest {
 
         when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong())).thenReturn("{\"requirements\": []}");
         when(claudeClient.askJson(anyString(), contains("[2] "), anyMap(), anyLong())).thenReturn(ORDER_ANSWER);
+        when(embeddingClient.embed(anyList())).thenAnswer(invocation -> {
+            List<String> texts = invocation.getArgument(0);
+            return texts.stream().map(text -> {
+                float[] vector = new float[OpenAiEmbeddingClient.DIMENSIONS];
+                vector[0] = text.length();
+                return vector;
+            }).toList();
+        });
     }
 
     private static final String ORDER_ANSWER = """
@@ -181,6 +196,32 @@ class DocumentAnalyzeTest {
         assertThat(rows.get(0)).containsEntry("start_offset", first.get("start_offset"))
                 .containsEntry("end_offset", first.get("end_offset"));
         assertThat(rows.get(1)).containsEntry("start_offset", second.get("s2")).containsEntry("end_offset", second.get("e3"));
+    }
+
+    @Test
+    void 요구사항_문장_임베딩을_같이_저장한다() throws Exception {
+        assertThat(waitForJob(data(analyze(owner, null)).get("jobId").asLong())).isEqualTo("DONE");
+
+        verify(embeddingClient).embed(List.of(
+                "결제한 주문은 픽업 2시간 전까지 앱에서 무료로 취소할 수 있다.", "픽업 2시간 전이 지나면 취소 버튼을 숨긴다."));
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT vector_dims(rr.embedding) FROM requirement_revisions rr
+                JOIN requirements r ON r.requirement_id = rr.requirement_id
+                WHERE r.project_id = ? ORDER BY r.req_no
+                """, Integer.class, projectId)).containsExactly(1536, 1536);
+    }
+
+    @Test
+    void 임베딩이_실패하면_요구사항을_저장하지_않고_작업을_실패로_둔다() throws Exception {
+        when(embeddingClient.embed(any())).thenThrow(new AiCallException("임베딩 호출 실패"));
+
+        long jobId = data(analyze(owner, null)).get("jobId").asLong();
+
+        assertThat(waitForJob(jobId)).isEqualTo("FAILED");
+        assertThat(versionStatus()).isEqualTo("FAILED");
+        assertThat(jdbcTemplate.queryForObject("SELECT error_message FROM ai_jobs WHERE ai_job_id = ?", String.class, jobId))
+                .isEqualTo("요구사항을 비교할 준비를 하는 중 문제가 생겼습니다. 다시 시도해 주세요.");
+        assertThat(requirementCount()).isZero();
     }
 
     @Test

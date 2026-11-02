@@ -58,5 +58,8 @@ ai:
   anthropic:
     api-key: ${ANTHROPIC_API_KEY:} # 비어 있으면 AI 호출 때 실패 (서버는 뜸)
     model: claude-haiku-5-5
+  openai:
+    api-key: ${OPENAI_API_KEY:} # 요구사항 임베딩 (충돌 후보 찾기)
+    embedding-model: text-embedding-3-small
   extract:
     concurrency: 4 # 요구사항 추출 때 동시에 부르는 조각 수

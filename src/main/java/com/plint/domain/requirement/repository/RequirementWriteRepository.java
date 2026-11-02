@@ -9,7 +9,8 @@ import org.springframework.stereotype.Repository;
 import com.plint.domain.requirement.service.RequirementExtractor.Extracted;
 
 /**
- * AI가 뽑은 요구사항 저장. 분야 · 우선순위는 AI 추천이라 priority_confirmed = false (화면에서 회색)
+ * AI가 뽑은 요구사항 저장. 분야 · 우선순위는 AI 추천이라 priority_confirmed = false (화면에서 회색).
+ * 문장 임베딩도 같이 저장 (충돌 후보 찾기용)
  */
 @Repository
 @RequiredArgsConstructor
@@ -20,8 +21,14 @@ public class RequirementWriteRepository {
     /**
      * 다시 시도할 때 앞선 AI 결과가 남지 않게 이 버전에서 AI가 만든 요구사항을 지우고 새로 저장.
      * 번호(req_no)는 프로젝트 안에서 이어지므로 프로젝트를 잠그고 매김
+     *
+     * @param embeddings requirements와 같은 순서의 문장 임베딩
      */
-    public void replaceAiExtracted(Long projectId, Long versionId, List<Extracted> requirements) {
+    public void replaceAiExtracted(Long projectId, Long versionId, List<Extracted> requirements,
+                                   List<float[]> embeddings) {
+        if (requirements.size() != embeddings.size()) {
+            throw new IllegalArgumentException("요구사항과 임베딩 개수가 다름");
+        }
         jdbcClient.sql("SELECT project_id FROM projects WHERE project_id = :projectId FOR UPDATE")
                 .param("projectId", projectId)
                 .query(Long.class)
@@ -49,7 +56,8 @@ public class RequirementWriteRepository {
                 .param("projectId", projectId)
                 .query(Integer.class)
                 .single();
-        for (Extracted requirement : requirements) {
+        for (int i = 0; i < requirements.size(); i++) {
+            Extracted requirement = requirements.get(i);
             Long requirementId = jdbcClient.sql("""
                             INSERT INTO requirements (project_id, req_no, fields, priority, priority_confirmed, created_via, created_at)
                             VALUES (:projectId, :reqNo, :fields, :priority, false, 'AI', now())
@@ -63,8 +71,9 @@ public class RequirementWriteRepository {
                     .single();
             jdbcClient.sql("""
                             INSERT INTO requirement_revisions
-                                (requirement_id, document_version_id, section_title, text, start_offset, end_offset, created_at)
-                            VALUES (:requirementId, :versionId, :sectionTitle, :text, :start, :end, now())
+                                (requirement_id, document_version_id, section_title, text, start_offset, end_offset, embedding, created_at)
+                            VALUES (:requirementId, :versionId, :sectionTitle, :text, :start, :end,
+                                    CAST(:embedding AS vector), now())
                             """)
                     .param("requirementId", requirementId)
                     .param("versionId", versionId)
@@ -72,7 +81,20 @@ public class RequirementWriteRepository {
                     .param("text", requirement.text())
                     .param("start", requirement.start())
                     .param("end", requirement.end())
+                    .param("embedding", vectorLiteral(embeddings.get(i)))
                     .update();
         }
+    }
+
+    // pgvector 입력 형식 "[0.1,0.2,...]"
+    private static String vectorLiteral(float[] vector) {
+        StringBuilder literal = new StringBuilder(vector.length * 12).append('[');
+        for (int i = 0; i < vector.length; i++) {
+            if (i > 0) {
+                literal.append(',');
+            }
+            literal.append(vector[i]);
+        }
+        return literal.append(']').toString();
     }
 }
