@@ -1,10 +1,14 @@
 package com.plint.domain.requirement.repository;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -103,9 +107,11 @@ public class ConflictCandidateRepository {
     /**
      * @param verdict   CONTRADICTION / NUMERIC / PRIORITY / AMBIGUOUS / NONE
      * @param severity  HIGH / MEDIUM / LOW (NONE이면 null)
+     * @param title     이슈 제목 ("A 요약 ↔ B 요약", NONE이면 null)
      * @param sentences 충돌 근거 문장 번호
      */
-    public record Judgment(Long candidateId, String verdict, String severity, String reason, List<Integer> sentences) {
+    public record Judgment(Long candidateId, String verdict, String severity, String title, String reason,
+                           List<Integer> sentences) {
     }
 
     /**
@@ -162,16 +168,63 @@ public class ConflictCandidateRepository {
         for (Judgment judgment : judgments) {
             jdbcClient.sql("""
                             UPDATE conflict_candidates
-                            SET verdict = :verdict, severity = :severity, reason = :reason,
+                            SET verdict = :verdict, severity = :severity, title = :title, reason = :reason,
                                 evidence_sentences = :sentences, judged_at = now()
                             WHERE conflict_candidate_id = :id
                             """)
                     .param("verdict", judgment.verdict())
                     .param("severity", judgment.severity())
+                    .param("title", judgment.title())
                     .param("reason", judgment.reason())
                     .param("sentences", judgment.sentences().toArray(Integer[]::new))
                     .param("id", judgment.candidateId())
                     .update();
         }
+    }
+
+    /**
+     * 이슈로 만들 충돌: 두 요구사항 id와 분야(합침). 심각도 높은 순, 같으면 문서 순서
+     */
+    public record Conflict(Long candidateId, String verdict, String severity, String title, String reason,
+                           List<Long> requirementIds, Set<String> fields) {
+    }
+
+    /**
+     * 충돌로 판정됐고 아직 이슈가 없는 쌍
+     */
+    public List<Conflict> findConflictsWithoutIssue(Long versionId) {
+        return jdbcClient.sql("""
+                        SELECT c.conflict_candidate_id, c.verdict, c.severity, c.title, c.reason,
+                               ra.requirement_id AS requirement_a, rb.requirement_id AS requirement_b,
+                               COALESCE(qa.fields, '{}') || COALESCE(qb.fields, '{}') AS fields
+                        FROM conflict_candidates c
+                        JOIN requirement_revisions ra ON ra.requirement_revision_id = c.revision_a_id
+                        JOIN requirement_revisions rb ON rb.requirement_revision_id = c.revision_b_id
+                        JOIN requirements qa ON qa.requirement_id = ra.requirement_id
+                        JOIN requirements qb ON qb.requirement_id = rb.requirement_id
+                        WHERE c.document_version_id = :versionId AND c.verdict <> 'NONE' AND c.issue_id IS NULL
+                        ORDER BY CASE c.severity WHEN 'HIGH' THEN 0 WHEN 'MEDIUM' THEN 1 ELSE 2 END,
+                                 LEAST(ra.start_offset, rb.start_offset) NULLS LAST, c.conflict_candidate_id
+                        """)
+                .param("versionId", versionId)
+                .query((rs, rowNum) -> new Conflict(rs.getLong("conflict_candidate_id"), rs.getString("verdict"),
+                        rs.getString("severity"), rs.getString("title"), rs.getString("reason"),
+                        List.of(rs.getLong("requirement_a"), rs.getLong("requirement_b")),
+                        fields(rs.getArray("fields"))))
+                .list();
+    }
+
+    public void linkIssue(Long candidateId, Long issueId) {
+        jdbcClient.sql("UPDATE conflict_candidates SET issue_id = :issueId WHERE conflict_candidate_id = :id")
+                .param("issueId", issueId)
+                .param("id", candidateId)
+                .update();
+    }
+
+    private static Set<String> fields(java.sql.Array array) throws SQLException {
+        if (array == null) {
+            return Set.of();
+        }
+        return new LinkedHashSet<>(Arrays.stream((Object[]) array.getArray()).map(String::valueOf).toList());
     }
 }

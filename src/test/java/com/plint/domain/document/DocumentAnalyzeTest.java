@@ -118,7 +118,7 @@ class DocumentAnalyzeTest {
     }
 
     private static final String JUDGE_ANSWER = """
-            {"judgments": [{"pair": 1, "type": "AMBIGUOUS", "severity": "MEDIUM",
+            {"judgments": [{"pair": 1, "type": "AMBIGUOUS", "severity": "MEDIUM", "title": "2시간 전 무료 취소 ↔ 취소 버튼 숨김",
               "reason": "2시간이 지난 뒤 취소 버튼만 숨기는지, 취소 자체를 막는지 불분명하다.", "sentences": [2, 3, 99]}]}
             """;
 
@@ -139,6 +139,7 @@ class DocumentAnalyzeTest {
             String projects = "SELECT project_id FROM projects WHERE team_id = " + id;
             String versions = "SELECT document_version_id FROM document_versions WHERE project_id IN (" + projects + ")";
             String requirements = "SELECT requirement_id FROM requirements WHERE project_id IN (" + projects + ")";
+            jdbcTemplate.update("DELETE FROM issues WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM requirement_revisions WHERE requirement_id IN (" + requirements + ")");
             jdbcTemplate.update("DELETE FROM requirements WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM document_sentences WHERE document_version_id IN (" + versions + ")");
@@ -238,6 +239,52 @@ class DocumentAnalyzeTest {
                 // 원문에 없는 99번은 버림
                 .containsEntry("sentences", "2,3");
         assertThat(judged.get("judged_at")).isNotNull();
+    }
+
+    @Test
+    void 충돌로_판정한_쌍은_AI_이슈로_만들고_요구사항을_연결한다() throws Exception {
+        assertThat(waitForJob(data(analyze(owner, null)).get("jobId").asLong())).isEqualTo("DONE");
+
+        Map<String, Object> issue = jdbcTemplate.queryForMap("""
+                SELECT issue_id, issue_no, title, description, summary, source, issue_type, detect_type, severity, status,
+                       assignee_id, requester_id, deadline, detected_version_id
+                FROM issues WHERE project_id = ?
+                """, projectId);
+        assertThat(issue).containsEntry("issue_no", 1)
+                .containsEntry("title", "2시간 전 무료 취소 ↔ 취소 버튼 숨김")
+                .containsEntry("description", "2시간이 지난 뒤 취소 버튼만 숨기는지, 취소 자체를 막는지 불분명하다.")
+                .containsEntry("summary", "2시간이 지난 뒤 취소 버튼만 숨기는지, 취소 자체를 막는지 불분명하다.")
+                .containsEntry("source", "AI")
+                // 두 요구사항 분야가 정책 · 화면이라 정책
+                .containsEntry("issue_type", "POLICY")
+                .containsEntry("detect_type", "AMBIGUOUS")
+                .containsEntry("severity", "MEDIUM")
+                .containsEntry("status", "DISCUSSION")
+                // 팀의 관리자 기획자는 대표 한 명
+                .containsEntry("assignee_id", owner.getId())
+                .containsEntry("requester_id", null)
+                .containsEntry("deadline", null)
+                .containsEntry("detected_version_id", versionId);
+
+        long issueId = ((Number) issue.get("issue_id")).longValue();
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT r.req_no FROM issue_requirements ir JOIN requirements r ON r.requirement_id = ir.requirement_id
+                WHERE ir.issue_id = ? ORDER BY r.req_no
+                """, Integer.class, issueId)).containsExactly(1, 2);
+        assertThat(jdbcTemplate.queryForObject("SELECT issue_id FROM conflict_candidates WHERE document_version_id = ?",
+                Long.class, versionId)).isEqualTo(issueId);
+    }
+
+    @Test
+    void 충돌이_아니라고_판정한_쌍은_이슈를_만들지_않는다() throws Exception {
+        when(claudeClient.askJson(anyString(), contains("[쌍 1]"), anyMap(), anyLong())).thenReturn("""
+                {"judgments": [{"pair": 1, "type": "NONE", "severity": "NONE", "title": "", "reason": "", "sentences": []}]}
+                """);
+
+        assertThat(waitForJob(data(analyze(owner, null)).get("jobId").asLong())).isEqualTo("DONE");
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM issues WHERE project_id = ?", Integer.class, projectId))
+                .isZero();
     }
 
     @Test

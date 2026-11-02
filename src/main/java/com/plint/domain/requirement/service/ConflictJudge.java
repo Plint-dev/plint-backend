@@ -38,6 +38,7 @@ public class ConflictJudge {
     private static final long MAX_TOKENS = 8000;
     private static final Set<String> CONFLICTS = Set.of("CONTRADICTION", "NUMERIC", "PRIORITY", "AMBIGUOUS");
     private static final Set<String> SEVERITIES = Set.of("HIGH", "MEDIUM", "LOW");
+    private static final int TITLE_LIMIT = 200; // issues.title
 
     private final ClaudeClient claudeClient;
     private final ObjectMapper objectMapper;
@@ -131,7 +132,7 @@ public class ConflictJudge {
     private static Judgment judgment(Pair pair, JsonNode item) {
         String type = item.path("type").asString("");
         if (!CONFLICTS.contains(type)) {
-            return new Judgment(pair.candidateId(), "NONE", null, null, List.of());
+            return new Judgment(pair.candidateId(), "NONE", null, null, null, List.of());
         }
         String severity = item.path("severity").asString("");
         // 충돌인데 심각도를 NONE으로 답하면 가장 낮게
@@ -151,6 +152,16 @@ public class ConflictJudge {
             sentences.addAll(allowed.stream().sorted().toList());
         }
         String reason = item.path("reason").asString("").strip();
-        return new Judgment(pair.candidateId(), type, safeSeverity, reason.isEmpty() ? null : reason, List.copyOf(sentences));
+        return new Judgment(pair.candidateId(), type, safeSeverity, title(item, pair), reason.isEmpty() ? null : reason,
+                List.copyOf(sentences));
+    }
+
+    // 제목이 없으면 두 요구사항 문장을 이어 씀 (issues.title 200자)
+    private static String title(JsonNode item, Pair pair) {
+        String title = item.path("title").asString("").strip();
+        if (title.isEmpty()) {
+            title = pair.a().text() + " ↔ " + pair.b().text();
+        }
+        return title.length() > TITLE_LIMIT ? title.substring(0, TITLE_LIMIT - 1) + "…" : title;
     }
 }
