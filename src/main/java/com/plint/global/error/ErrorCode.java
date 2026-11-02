@@ -66,7 +66,9 @@ public enum ErrorCode {
     DOC_409_NOT_LATEST_VERSION(HttpStatus.CONFLICT, "최신 버전만 분석할 수 있습니다."),
     DOC_409_EXTRACTION_REMAINING(HttpStatus.CONFLICT, "확인할 추출 항목이 남아 있습니다."),
     DOC_409_ALREADY_ANALYZED(HttpStatus.CONFLICT, "이미 분석을 마친 버전입니다."),
+    AI_404_JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "AI 작업을 찾을 수 없습니다."),
     AI_409_ALREADY_RUNNING(HttpStatus.CONFLICT, "이 버전의 분석이 이미 진행 중입니다."),
+    AI_409_NOT_FAILED(HttpStatus.CONFLICT, "실패한 작업만 다시 시도할 수 있습니다."),
     DOC_422_PDF_NO_TEXT(HttpStatus.UNPROCESSABLE_CONTENT, "글자를 읽을 수 없는 PDF입니다. 스캔본은 올릴 수 없습니다."),
     DOC_422_PDF_ENCRYPTED(HttpStatus.UNPROCESSABLE_CONTENT, "암호가 걸린 PDF입니다. 암호를 풀고 다시 올려 주세요.");
 
