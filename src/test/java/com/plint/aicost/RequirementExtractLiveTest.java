@@ -16,9 +16,10 @@ import com.plint.domain.document.repository.DocumentChunkRepository.StoredSenten
 import com.plint.domain.requirement.service.RequirementExtractor;
 import com.plint.domain.requirement.service.RequirementExtractor.Extracted;
 import com.plint.infra.ai.ClaudeClient;
+import com.plint.infra.ai.OpenAiEmbeddingClient;
 
 /**
- * 실제 Claude로 요구사항 추출 확인 (돈이 나감, ./gradlew aiCostTest --tests '*RequirementExtractLiveTest')
+ * 실제 Claude로 요구사항 추출 + OpenAI로 임베딩 확인 (돈이 나감, ./gradlew aiCostTest --tests '*RequirementExtractLiveTest')
  */
 @Tag("ai-cost")
 class RequirementExtractLiveTest {
@@ -26,7 +27,7 @@ class RequirementExtractLiveTest {
     @Test
     void 실제_AI로_조각에서_요구사항을_뽑는다() throws IOException {
         RequirementExtractor extractor = new RequirementExtractor(
-                new ClaudeClient(apiKey(), AiClients.MODEL), new ObjectMapper(), 2);
+                new ClaudeClient(env("ANTHROPIC_API_KEY"), AiClients.MODEL), new ObjectMapper(), 2);
         List<StoredChunk> chunks = List.of(
                 new StoredChunk(1L, 1, "반찬앱 > 1. 개요", List.of(
                         new StoredSentence(1, "반찬 픽업 예약 앱이다.", 0, 13))),
@@ -43,14 +44,20 @@ class RequirementExtractLiveTest {
             assertThat(requirement.sectionTitle()).isEqualTo("2. 주문");
             assertThat(requirement.priority()).isIn("MUST", "SHOULD", "COULD", "EXCLUDED");
         });
+
+        OpenAiEmbeddingClient embeddingClient = new OpenAiEmbeddingClient(env("OPENAI_API_KEY"),
+                AiClients.EMBEDDING_MODEL, "https://api.openai.com", 1000);
+        List<float[]> embeddings = embeddingClient.embed(result.stream().map(Extracted::text).toList());
+        assertThat(embeddings).hasSameSizeAs(result)
+                .allSatisfy(vector -> assertThat(vector).hasSize(OpenAiEmbeddingClient.DIMENSIONS));
     }
 
-    private static String apiKey() throws IOException {
+    private static String env(String key) throws IOException {
         for (String line : Files.readAllLines(Path.of(".env"))) {
-            if (line.startsWith("ANTHROPIC_API_KEY=")) {
-                return line.substring("ANTHROPIC_API_KEY=".length()).trim();
+            if (line.startsWith(key + "=")) {
+                return line.substring(key.length() + 1).trim();
             }
         }
-        throw new IllegalStateException("ANTHROPIC_API_KEY가 .env에 없음");
+        throw new IllegalStateException(key + "가 .env에 없음");
     }
 }
