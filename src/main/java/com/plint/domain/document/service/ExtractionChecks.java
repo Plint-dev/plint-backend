@@ -68,7 +68,7 @@ public final class ExtractionChecks {
         JsonNode storedChecks = storedDoc.path("attrs").path(DOC_ATTR);
         ArrayNode checks = storedChecks.isArray() ? ((ArrayNode) storedChecks).deepCopy() : objectMapper.createArrayNode();
         for (Change change : changes) {
-            if (change.index() == null || change.action() == null) {
+            if (change == null || change.index() == null || change.action() == null) {
                 throw new BusinessException(ErrorCode.COMMON_400_VALIDATION, "확인 항목 번호와 처리를 보내 주세요.");
             }
             ObjectNode check = find(checks, change.index());
@@ -84,8 +84,31 @@ public final class ExtractionChecks {
             ObjectNode docAttrs = attrs.isObject() ? (ObjectNode) attrs : doc.putObject("attrs");
             docAttrs.set(DOC_ATTR, checks);
         }
-        // NUL 문자는 PostgreSQL jsonb에 저장할 수 없음
-        return objectMapper.writeValueAsString(doc).replace("\\u0000", "");
+        stripNul(doc);
+        return objectMapper.writeValueAsString(doc);
+    }
+
+    // NUL 문자는 PostgreSQL jsonb에 저장할 수 없어 글 값 안에서만 뺌 (역슬래시 · u0000이라고 적힌 글자는 그대로)
+    private static void stripNul(JsonNode node) {
+        if (node instanceof ObjectNode object) {
+            for (var property : object.properties()) {
+                JsonNode value = property.getValue();
+                if (value.isString() && value.asString().indexOf('\0') >= 0) {
+                    object.put(property.getKey(), value.asString().replace("\0", ""));
+                } else {
+                    stripNul(value);
+                }
+            }
+        } else if (node instanceof ArrayNode array) {
+            for (int i = 0; i < array.size(); i++) {
+                JsonNode value = array.get(i);
+                if (value.isString() && value.asString().indexOf('\0') >= 0) {
+                    array.set(i, value.asString().replace("\0", ""));
+                } else {
+                    stripNul(value);
+                }
+            }
+        }
     }
 
     private static ObjectNode find(ArrayNode checks, int index) {

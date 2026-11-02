@@ -92,7 +92,8 @@ public class PdfTextExtractor {
         protected void startPage(PDPage page) throws IOException {
             lines = new ArrayList<>();
             current.clear();
-            pageWidth = page.getMediaBox().getWidth();
+            // 글자 좌표는 실제로 보이는 영역(CropBox) 기준
+            pageWidth = page.getCropBox().getWidth();
             super.startPage(page);
         }
 
