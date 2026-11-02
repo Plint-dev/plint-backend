@@ -1,6 +1,7 @@
 package com.plint.domain.document.service;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,23 +19,29 @@ import com.plint.domain.document.repository.DocumentVersionRepository;
 import com.plint.domain.document.service.DocumentAnalyzeService.DocumentAnalyzeRequested;
 import com.plint.domain.document.service.DocumentSegmenter.Segmented;
 import com.plint.domain.project.repository.ProjectRepository;
+import com.plint.domain.requirement.repository.RequirementWriteRepository;
+import com.plint.domain.requirement.service.RequirementExtractor;
+import com.plint.domain.requirement.service.RequirementExtractor.Extracted;
 import com.plint.global.config.AsyncConfig;
 
 /**
- * 기획서 분석 작업 실행. 지금은 ① 업로드 직후의 나누기 단계(섹션 → 조각 → 문장)까지,
- * 요구사항 추출(#15) · 충돌 탐지(#23)는 이 뒤에 이어 붙임
+ * 기획서 분석 작업 실행 (① 업로드 직후): 나누기(섹션 → 조각 → 문장) → 요구사항 추출(분야 · 우선순위 추천).
+ * 충돌 탐지(#23)는 이 뒤에 이어 붙임. AI 호출 동안은 트랜잭션을 잡지 않음
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class DocumentAnalyzeWorker {
 
-    private static final String FAILED_MESSAGE = "기획서를 나누는 중 문제가 생겼습니다. 다시 시도해 주세요.";
+    private static final String SEGMENT_FAILED = "기획서를 나누는 중 문제가 생겼습니다. 다시 시도해 주세요.";
+    private static final String EXTRACT_FAILED = "요구사항을 뽑는 중 문제가 생겼습니다. 다시 시도해 주세요.";
 
     private final AiJobRepository aiJobRepository;
     private final DocumentVersionRepository documentVersionRepository;
     private final DocumentChunkRepository documentChunkRepository;
     private final ProjectRepository projectRepository;
+    private final RequirementExtractor requirementExtractor;
+    private final RequirementWriteRepository requirementWriteRepository;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
 
@@ -45,29 +52,42 @@ public class DocumentAnalyzeWorker {
     }
 
     public void run(Long jobId) {
+        String failedMessage = SEGMENT_FAILED;
         try {
             transactionTemplate.executeWithoutResult(status -> job(jobId).start());
-            transactionTemplate.executeWithoutResult(status -> segment(job(jobId)));
+            Segmenting segmenting = transactionTemplate.execute(status -> segment(job(jobId)));
+            Long versionId = segmenting.versionId();
+
+            failedMessage = EXTRACT_FAILED;
+            List<Extracted> requirements = requirementExtractor.extract(
+                    documentChunkRepository.findWithSentences(versionId), segmenting.documentTitle());
+
             transactionTemplate.executeWithoutResult(status -> {
                 AiJob job = job(jobId);
+                requirementWriteRepository.replaceAiExtracted(job.getProjectId(), versionId, requirements);
                 version(job).finishAnalyzing();
                 job.finish(LocalDateTime.now());
             });
         } catch (RuntimeException e) {
             log.error("기획서 분석 실패: jobId={}", jobId, e);
+            String message = failedMessage;
             transactionTemplate.executeWithoutResult(status -> {
                 AiJob job = job(jobId);
                 version(job).failAnalyzing();
-                job.fail(FAILED_MESSAGE, LocalDateTime.now());
+                job.fail(message, LocalDateTime.now());
             });
         }
     }
 
-    private void segment(AiJob job) {
+    private record Segmenting(Long versionId, String documentTitle) {
+    }
+
+    private Segmenting segment(AiJob job) {
         DocumentVersion version = version(job);
         String title = projectRepository.findById(version.getProjectId()).orElseThrow().getName();
         Segmented segmented = DocumentSegmenter.segment(version.getContent(), title, objectMapper);
         documentChunkRepository.replace(version.getId(), segmented.chunks());
+        return new Segmenting(version.getId(), title);
     }
 
     private AiJob job(Long jobId) {

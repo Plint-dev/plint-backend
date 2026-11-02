@@ -1,6 +1,9 @@
 package com.plint.domain.document.repository;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -59,5 +62,40 @@ public class DocumentChunkRepository {
                         .update();
             }
         }
+    }
+
+    /**
+     * 저장한 조각과 문장을 순서대로 (요구사항 추출 입력)
+     */
+    public List<StoredChunk> findWithSentences(Long versionId) {
+        Map<Long, StoredChunk> chunks = new LinkedHashMap<>();
+        jdbcClient.sql("""
+                        SELECT document_chunk_id, seq, section_path
+                        FROM document_chunks WHERE document_version_id = :versionId ORDER BY seq
+                        """)
+                .param("versionId", versionId)
+                .query((rs, rowNum) -> new StoredChunk(rs.getLong("document_chunk_id"), rs.getInt("seq"),
+                        rs.getString("section_path"), new ArrayList<>()))
+                .list()
+                .forEach(chunk -> chunks.put(chunk.id(), chunk));
+        jdbcClient.sql("""
+                        SELECT document_chunk_id, seq, text, start_offset, end_offset
+                        FROM document_sentences WHERE document_version_id = :versionId ORDER BY seq
+                        """)
+                .param("versionId", versionId)
+                .query(rs -> {
+                    chunks.get(rs.getLong("document_chunk_id")).sentences().add(new StoredSentence(
+                            rs.getInt("seq"), rs.getString("text"), rs.getInt("start_offset"), rs.getInt("end_offset")));
+                });
+        return List.copyOf(chunks.values());
+    }
+
+    public record StoredChunk(Long id, int seq, String sectionPath, List<StoredSentence> sentences) {
+    }
+
+    /**
+     * @param seq 버전 안 문장 번호 (AI가 근거로 가리키는 번호)
+     */
+    public record StoredSentence(int seq, String text, int start, int end) {
     }
 }
