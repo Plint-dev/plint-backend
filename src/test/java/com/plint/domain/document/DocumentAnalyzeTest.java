@@ -209,6 +209,10 @@ class DocumentAnalyzeTest {
                 JOIN requirements r ON r.requirement_id = rr.requirement_id
                 WHERE r.project_id = ? ORDER BY r.req_no
                 """, Integer.class, projectId)).containsExactly(1536, 1536);
+
+        // 두 요구사항의 임베딩이 같은 방향이라 충돌 후보 쌍 하나
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM conflict_candidates WHERE document_version_id = ?", Integer.class, versionId)).isEqualTo(1);
     }
 
     @Test
