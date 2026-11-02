@@ -1,6 +1,13 @@
 package com.plint.domain.document;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -8,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +26,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
@@ -27,6 +36,8 @@ import com.plint.domain.ai.service.AiJobRecovery;
 import com.plint.domain.user.entity.User;
 import com.plint.domain.user.repository.UserRepository;
 import com.plint.global.security.jwt.JwtTokenProvider;
+import com.plint.infra.ai.AiCallException;
+import com.plint.infra.ai.ClaudeClient;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -59,6 +70,10 @@ class DocumentAnalyzeTest {
     @Autowired
     private AiJobRecovery aiJobRecovery;
 
+    // 실제 AI는 부르지 않음. 문장 [2] · [3]이 든 조각(2. 주문)에서만 요구사항이 나온다고 둠
+    @MockitoBean
+    private ClaudeClient claudeClient;
+
     private User owner;
     private long teamId;
     private long projectId;
@@ -79,7 +94,18 @@ class DocumentAnalyzeTest {
                 .header(HttpHeaders.AUTHORIZATION, bearer(owner))));
         projectId = created.get("projectId").asLong();
         versionId = created.get("versionId").asLong();
+
+        when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong())).thenReturn("{\"requirements\": []}");
+        when(claudeClient.askJson(anyString(), contains("[2] "), anyMap(), anyLong())).thenReturn(ORDER_ANSWER);
     }
+
+    private static final String ORDER_ANSWER = """
+            {"requirements": [
+              {"text": "결제한 주문은 픽업 2시간 전까지 앱에서 무료로 취소할 수 있다.", "sentences": [2], "fields": ["POLICY"], "priority": "MUST"},
+              {"text": "픽업 2시간 전이 지나면 취소 버튼을 숨긴다.", "sentences": [2, 3], "fields": ["UX", "POLICY"], "priority": "SHOULD"},
+              {"text": "지어낸 요구사항", "sentences": [99], "fields": ["TECH"], "priority": "COULD"}
+            ]}
+            """;
 
     @AfterEach
     void cleanUp() {
@@ -89,6 +115,9 @@ class DocumentAnalyzeTest {
         for (Long id : teamIds) {
             String projects = "SELECT project_id FROM projects WHERE team_id = " + id;
             String versions = "SELECT document_version_id FROM document_versions WHERE project_id IN (" + projects + ")";
+            String requirements = "SELECT requirement_id FROM requirements WHERE project_id IN (" + projects + ")";
+            jdbcTemplate.update("DELETE FROM requirement_revisions WHERE requirement_id IN (" + requirements + ")");
+            jdbcTemplate.update("DELETE FROM requirements WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM document_sentences WHERE document_version_id IN (" + versions + ")");
             jdbcTemplate.update("DELETE FROM document_chunks WHERE document_version_id IN (" + versions + ")");
             jdbcTemplate.update("DELETE FROM ai_jobs WHERE project_id IN (" + projects + ")");
@@ -117,6 +146,63 @@ class DocumentAnalyzeTest {
                 .containsExactly("반찬 픽업 예약 앱이다.",
                         "결제한 주문은 픽업 2시간 전까지 앱에서 무료로 취소할 수 있다.",
                         "이후에는 취소 버튼을 숨긴다.");
+    }
+
+    @Test
+    void 조각마다_AI를_불러_요구사항과_분야_우선순위_추천을_저장한다() throws Exception {
+        assertThat(waitForJob(data(analyze(owner, null)).get("jobId").asLong())).isEqualTo("DONE");
+
+        // 문장이 있는 조각마다 1번, 문장 앞에 번호를 붙여 보냄
+        verify(claudeClient, times(2)).askJson(anyString(), anyString(), anyMap(), anyLong());
+        verify(claudeClient).askJson(anyString(), contains("[1] 반찬 픽업 예약 앱이다."), anyMap(), anyLong());
+
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT r.req_no, array_to_string(r.fields, ',') AS fields, r.priority, r.priority_confirmed, r.created_via,
+                       rr.section_title, rr.text, rr.start_offset, rr.end_offset
+                FROM requirements r JOIN requirement_revisions rr ON rr.requirement_id = r.requirement_id
+                WHERE r.project_id = ? AND rr.document_version_id = ? ORDER BY r.req_no
+                """, projectId, versionId);
+        // 근거 번호가 이 조각에 없는 요구사항은 버림
+        assertThat(rows).hasSize(2);
+        assertThat(rows.get(0)).containsEntry("req_no", 1).containsEntry("fields", "POLICY")
+                .containsEntry("priority", "MUST").containsEntry("priority_confirmed", false)
+                .containsEntry("created_via", "AI").containsEntry("section_title", "2. 주문")
+                .containsEntry("text", "결제한 주문은 픽업 2시간 전까지 앱에서 무료로 취소할 수 있다.");
+        assertThat(rows.get(1)).containsEntry("req_no", 2).containsEntry("fields", "UX,POLICY")
+                .containsEntry("priority", "SHOULD");
+
+        // 위치는 근거 문장의 처음부터 끝까지
+        Map<String, Object> second = jdbcTemplate.queryForMap("""
+                SELECT MIN(start_offset) AS s2, MAX(end_offset) AS e3 FROM document_sentences
+                WHERE document_version_id = ? AND seq IN (2, 3)
+                """, versionId);
+        Map<String, Object> first = jdbcTemplate.queryForMap(
+                "SELECT start_offset, end_offset FROM document_sentences WHERE document_version_id = ? AND seq = 2", versionId);
+        assertThat(rows.get(0)).containsEntry("start_offset", first.get("start_offset"))
+                .containsEntry("end_offset", first.get("end_offset"));
+        assertThat(rows.get(1)).containsEntry("start_offset", second.get("s2")).containsEntry("end_offset", second.get("e3"));
+    }
+
+    @Test
+    void AI_호출이_실패하면_작업과_버전을_실패로_두고_다시_시도하면_중복_없이_저장한다() throws Exception {
+        when(claudeClient.askJson(anyString(), contains("[2] "), anyMap(), anyLong()))
+                .thenThrow(new AiCallException("AI 답이 끝까지 오지 않음"));
+
+        long failed = data(analyze(owner, null)).get("jobId").asLong();
+
+        assertThat(waitForJob(failed)).isEqualTo("FAILED");
+        assertThat(versionStatus()).isEqualTo("FAILED");
+        assertThat(jdbcTemplate.queryForObject("SELECT error_message FROM ai_jobs WHERE ai_job_id = ?", String.class, failed))
+                .isEqualTo("요구사항을 뽑는 중 문제가 생겼습니다. 다시 시도해 주세요.");
+        assertThat(requirementCount()).isZero();
+
+        when(claudeClient.askJson(anyString(), contains("[2] "), anyMap(), anyLong())).thenReturn(ORDER_ANSWER);
+        long retried = data(analyze(owner, null).andExpect(status().isAccepted())).get("jobId").asLong();
+
+        assertThat(waitForJob(retried)).isEqualTo("DONE");
+        assertThat(versionStatus()).isEqualTo("READY");
+        assertThat(jdbcTemplate.queryForList("SELECT req_no FROM requirements WHERE project_id = ? ORDER BY req_no",
+                Integer.class, projectId)).containsExactly(1, 2);
     }
 
     @Test
@@ -216,6 +302,10 @@ class DocumentAnalyzeTest {
             Thread.sleep(100);
         }
         return "TIMEOUT";
+    }
+
+    private int requirementCount() {
+        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM requirements WHERE project_id = ?", Integer.class, projectId);
     }
 
     private String versionStatus() {
