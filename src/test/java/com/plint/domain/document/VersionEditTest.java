@@ -284,8 +284,14 @@ class VersionEditTest {
                 .andExpect(jsonPath("$.data.status").value("CHECKING"))
                 .andExpect(jsonPath("$.data.extractionChecks").value(1))
                 .andExpect(jsonPath("$.data.next").value("EXTRACTION_CHECK"));
-        String key = jdbcTemplate.queryForObject("SELECT file_key FROM document_versions WHERE document_version_id = ?",
-                String.class, versionId);
+        String key = fileKey(versionId);
+        assertThat(STORAGE.resolve(key)).exists();
+
+        // PDF를 또 바꾸면 새 위치에 저장하고 앞선 파일은 덮어쓰지 않음
+        replaceFile(versionId, tablePdf(), null).andExpect(status().isOk());
+        String replaced = fileKey(versionId);
+        assertThat(replaced).isNotEqualTo(key);
+        assertThat(STORAGE.resolve(replaced)).exists();
         assertThat(STORAGE.resolve(key)).exists();
     }
 
@@ -382,6 +388,11 @@ class VersionEditTest {
             request.param("text", text);
         }
         return mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, bearer(owner)));
+    }
+
+    private String fileKey(long versionId) {
+        return jdbcTemplate.queryForObject("SELECT file_key FROM document_versions WHERE document_version_id = ?",
+                String.class, versionId);
     }
 
     private JsonNode content(long versionId) {
