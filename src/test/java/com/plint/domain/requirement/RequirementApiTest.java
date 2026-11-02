@@ -1,0 +1,317 @@
+package com.plint.domain.requirement;
+
+import static org.hamcrest.Matchers.contains;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import com.plint.domain.user.entity.User;
+import com.plint.domain.user.repository.UserRepository;
+import com.plint.global.security.jwt.JwtTokenProvider;
+
+/**
+ * 요구사항 표 (REQ-01) · 상세 (REQ-02).
+ * v1 → v1.1에서 R-01은 문장이 바뀌고, R-02는 그대로, R-03은 빠지고, R-04는 새로 생김
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class RequirementApiTest {
+
+    private static final String DOMAIN = "@requirement.test.plint";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    private User owner;
+    private long teamId;
+    private long projectId;
+    private long r1;
+    private long r2;
+    private long r3;
+    private long openIssueId;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        cleanUp();
+        owner = user("owner", "한서윤");
+        teamId = data(mockMvc.perform(post("/api/v1/teams")
+                .header(HttpHeaders.AUTHORIZATION, bearer(owner))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\": \"그로서리랩\"}"))).get("teamId").asLong();
+        JsonNode created = data(mockMvc.perform(multipart("/api/v1/teams/" + teamId + "/projects")
+                .param("name", "반찬앱")
+                .param("text", "1. 주문\n주문 취소 정책")
+                .header(HttpHeaders.AUTHORIZATION, bearer(owner))));
+        projectId = created.get("projectId").asLong();
+        long v1 = created.get("versionId").asLong();
+        jdbcTemplate.update("UPDATE document_versions SET status = 'READY' WHERE document_version_id = ?", v1);
+        long v11 = jdbcTemplate.queryForObject("""
+                INSERT INTO document_versions (project_id, major, minor, source, content, status, created_by, created_at)
+                VALUES (?, 1, 1, 'UPLOAD', '{"type": "doc", "content": []}', 'READY', ?, now()) RETURNING document_version_id
+                """, Long.class, projectId, owner.getId());
+
+        r1 = requirement(1, "{POLICY}", "MUST", false);
+        r2 = requirement(2, "{UX}", "SHOULD", true);
+        r3 = requirement(3, "{TECH}", "COULD", false);
+        long r4 = requirement(4, "{POLICY,TECH}", "MUST", false);
+        revision(r1, v1, "주문 취소는 픽업 2시간 전까지 할 수 있다.", "2. 주문", 10);
+        revision(r2, v1, "취소 기한이 지나면 취소 버튼을 숨긴다.", "2. 주문", 30);
+        revision(r3, v1, "주문이 접수되면 푸시 알림을 보낸다.", "3. 알림", 50);
+        revision(r1, v11, "주문 취소는 픽업 3시간 전까지 할 수 있다.", "2. 주문", 10);
+        revision(r2, v11, "취소 기한이 지나면 취소 버튼을 숨긴다.", "2. 주문", 30);
+        revision(r4, v11, "카카오페이 간편결제를 지원한다.", "4. 결제", 70);
+
+        // 미결 이슈 I-01 (R-02), R-01 문장을 바꾼 승인 결정 I-02
+        openIssueId = issue(1, "DISCUSSION", r2);
+        long approved = issue(2, "APPLIED", r1);
+        long decisionId = jdbcTemplate.queryForObject("""
+                INSERT INTO decisions (issue_id, result, reason, decided_by, applied_version_id, decided_at)
+                VALUES (?, 'APPROVED', '픽업 준비 시간이 부족해서', ?, ?, '2026-10-15 14:00:00+09') RETURNING decision_id
+                """, Long.class, approved, owner.getId(), v11);
+        jdbcTemplate.update("""
+                INSERT INTO decision_changes (decision_id, requirement_id, before_text, after_text) VALUES (?, ?, ?, ?)
+                """, decisionId, r1, "주문 취소는 픽업 2시간 전까지 할 수 있다.", "주문 취소는 픽업 3시간 전까지 할 수 있다.");
+    }
+
+    @AfterEach
+    void cleanUp() {
+        String users = "SELECT user_id FROM users WHERE email LIKE '%" + DOMAIN + "'";
+        List<Long> teamIds = jdbcTemplate.queryForList(
+                "SELECT DISTINCT team_id FROM team_members WHERE user_id IN (" + users + ")", Long.class);
+        for (Long id : teamIds) {
+            String projects = "SELECT project_id FROM projects WHERE team_id = " + id;
+            String issues = "SELECT issue_id FROM issues WHERE project_id IN (" + projects + ")";
+            String requirements = "SELECT requirement_id FROM requirements WHERE project_id IN (" + projects + ")";
+            jdbcTemplate.update("DELETE FROM decisions WHERE issue_id IN (" + issues + ")");
+            jdbcTemplate.update("DELETE FROM issues WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM requirement_revisions WHERE requirement_id IN (" + requirements + ")");
+            jdbcTemplate.update("DELETE FROM requirements WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM document_versions WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM projects WHERE team_id = ?", id);
+            jdbcTemplate.update("DELETE FROM team_member_jobs WHERE team_member_id IN "
+                    + "(SELECT team_member_id FROM team_members WHERE team_id = ?)", id);
+            jdbcTemplate.update("DELETE FROM team_members WHERE team_id = ?", id);
+            jdbcTemplate.update("DELETE FROM teams WHERE team_id = ?", id);
+        }
+        jdbcTemplate.update("DELETE FROM users WHERE email LIKE '%" + DOMAIN + "'");
+    }
+
+    // ---- REQ-01
+
+    @Test
+    void 최신_버전_요구사항을_문서_순서로_돌려주고_빠진_요구사항은_숨긴다() throws Exception {
+        list("")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(3))
+                .andExpect(jsonPath("$.data.items[0].requirementId").value(r1))
+                .andExpect(jsonPath("$.data.items[0].label").value("R-01"))
+                .andExpect(jsonPath("$.data.items[0].text").value("주문 취소는 픽업 3시간 전까지 할 수 있다."))
+                .andExpect(jsonPath("$.data.items[0].fields[0]").value("POLICY"))
+                .andExpect(jsonPath("$.data.items[0].priority").value("MUST"))
+                .andExpect(jsonPath("$.data.items[0].priorityConfirmed").value(false))
+                // 반영 완료된 이슈는 세지 않음
+                .andExpect(jsonPath("$.data.items[0].issueCount").value(0))
+                .andExpect(jsonPath("$.data.items[0].deleted").value(false))
+                .andExpect(jsonPath("$.data.items[1].label").value("R-02"))
+                .andExpect(jsonPath("$.data.items[1].priorityConfirmed").value(true))
+                .andExpect(jsonPath("$.data.items[1].issueCount").value(1))
+                .andExpect(jsonPath("$.data.items[2].label").value("R-04"))
+                .andExpect(jsonPath("$.data.page").value(1))
+                .andExpect(jsonPath("$.data.size").value(10))
+                .andExpect(jsonPath("$.data.totalElements").value(3))
+                .andExpect(jsonPath("$.data.totalPages").value(1))
+                .andExpect(jsonPath("$.data.emptyReason").doesNotExist());
+    }
+
+    @Test
+    void 바로_앞_버전과_비교해_바뀐_것_새로_생긴_것_빠진_것을_거른다() throws Exception {
+        list("?change=MODIFIED").andExpect(jsonPath("$.data.items[*].label", contains("R-01")));
+        list("?change=ADDED").andExpect(jsonPath("$.data.items[*].label", contains("R-04")));
+        list("?change=DELETED")
+                .andExpect(jsonPath("$.data.items[*].label", contains("R-03")))
+                .andExpect(jsonPath("$.data.items[0].deleted").value(true))
+                .andExpect(jsonPath("$.data.items[0].text").value("주문이 접수되면 푸시 알림을 보낸다."));
+        list("?change=MODIFIED&change=ADDED").andExpect(jsonPath("$.data.items[*].label", contains("R-01", "R-04")));
+    }
+
+    @Test
+    void 문장과_R_번호로_찾고_띄어쓰기는_모두_들어간_것만() throws Exception {
+        list("?q=3시간").andExpect(jsonPath("$.data.items[*].label", contains("R-01")));
+        list("?q=R-02").andExpect(jsonPath("$.data.items[*].label", contains("R-02")));
+        list("?q=r4").andExpect(jsonPath("$.data.items[*].label", contains("R-04")));
+        list("?q=취소 버튼").andExpect(jsonPath("$.data.items[*].label", contains("R-02")));
+        list("?q=취소 결제")
+                .andExpect(jsonPath("$.data.items.length()").value(0))
+                .andExpect(jsonPath("$.data.emptyReason").value("SEARCH"));
+    }
+
+    @Test
+    void 분야_섹션_우선순위로_거르고_없으면_필터_때문이라고_알린다() throws Exception {
+        list("?field=TECH").andExpect(jsonPath("$.data.items[*].label", contains("R-04")));
+        list("?section=2. 주문").andExpect(jsonPath("$.data.items[*].label", contains("R-01", "R-02")));
+        list("?priority=MUST").andExpect(jsonPath("$.data.items[*].label", contains("R-01", "R-04")));
+        list("?priority=SHOULD&priority=COULD").andExpect(jsonPath("$.data.items[*].label", contains("R-02")));
+        list("?section=9. 없음")
+                .andExpect(jsonPath("$.data.items.length()").value(0))
+                .andExpect(jsonPath("$.data.emptyReason").value("FILTER"));
+    }
+
+    @Test
+    void 정렬과_페이지() throws Exception {
+        list("?sort=issueCount").andExpect(jsonPath("$.data.items[0].label").value("R-02"));
+        list("?size=2&page=2")
+                .andExpect(jsonPath("$.data.items[*].label", contains("R-04")))
+                .andExpect(jsonPath("$.data.totalElements").value(3))
+                .andExpect(jsonPath("$.data.totalPages").value(2));
+        list("?size=2&page=5").andExpect(jsonPath("$.data.items.length()").value(0));
+    }
+
+    @Test
+    void 잘못된_값은_400() throws Exception {
+        list("?field=DESIGN").andExpect(status().isBadRequest());
+        list("?priority=HIGH").andExpect(status().isBadRequest());
+        list("?change=REMOVED").andExpect(status().isBadRequest());
+        list("?sort=name").andExpect(status().isBadRequest());
+        list("?size=0").andExpect(status().isBadRequest());
+        list("?page=0").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void 요구사항은_기획_직무만_본다() throws Exception {
+        User developer = member("dev", "BACKEND");
+        mockMvc.perform(get("/api/v1/projects/" + projectId + "/requirements")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(developer)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/requirements/" + r1).header(HttpHeaders.AUTHORIZATION, bearer(developer)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/requirements/" + r1).header(HttpHeaders.AUTHORIZATION, bearer(user("outsider", "외부인"))))
+                .andExpect(status().isForbidden());
+    }
+
+    // ---- REQ-02
+
+    @Test
+    void 상세는_지금_문장_직전_문장_바꾼_결정을_돌려준다() throws Exception {
+        detail(r1)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.label").value("R-01"))
+                .andExpect(jsonPath("$.data.text").value("주문 취소는 픽업 3시간 전까지 할 수 있다."))
+                .andExpect(jsonPath("$.data.previous.version").value("v1"))
+                .andExpect(jsonPath("$.data.previous.text").value("주문 취소는 픽업 2시간 전까지 할 수 있다."))
+                .andExpect(jsonPath("$.data.decision.label").value("I-02"))
+                .andExpect(jsonPath("$.data.decision.decidedAt").value("2026-10-15"))
+                .andExpect(jsonPath("$.data.decision.reason").value("픽업 준비 시간이 부족해서"))
+                .andExpect(jsonPath("$.data.section").value("2. 주문"))
+                .andExpect(jsonPath("$.data.fields[0]").value("POLICY"))
+                .andExpect(jsonPath("$.data.priority").value("MUST"))
+                .andExpect(jsonPath("$.data.priorityConfirmed").value(false))
+                .andExpect(jsonPath("$.data.deleted").value(false))
+                .andExpect(jsonPath("$.data.openIssueIds.length()").value(0));
+    }
+
+    @Test
+    void 바뀐_적_없으면_직전_문장이_없고_미결_이슈를_돌려준다() throws Exception {
+        detail(r2)
+                .andExpect(jsonPath("$.data.previous").doesNotExist())
+                .andExpect(jsonPath("$.data.decision").doesNotExist())
+                .andExpect(jsonPath("$.data.openIssueIds[0]").value(openIssueId));
+    }
+
+    @Test
+    void 빠진_요구사항은_마지막_문장과_삭제_표시_없는_요구사항은_404() throws Exception {
+        detail(r3)
+                .andExpect(jsonPath("$.data.deleted").value(true))
+                .andExpect(jsonPath("$.data.text").value("주문이 접수되면 푸시 알림을 보낸다."))
+                .andExpect(jsonPath("$.data.section").value("3. 알림"));
+        detail(999999999L)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("REQ_404_NOT_FOUND"));
+    }
+
+    private long requirement(int reqNo, String fields, String priority, boolean confirmed) {
+        return jdbcTemplate.queryForObject("""
+                INSERT INTO requirements (project_id, req_no, fields, priority, priority_confirmed, created_via, created_at)
+                VALUES (?, ?, CAST(? AS text[]), ?, ?, 'AI', now()) RETURNING requirement_id
+                """, Long.class, projectId, reqNo, fields, priority, confirmed);
+    }
+
+    private void revision(long requirementId, long versionId, String text, String section, int start) {
+        jdbcTemplate.update("""
+                INSERT INTO requirement_revisions (requirement_id, document_version_id, section_title, text, start_offset, end_offset, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, now())
+                """, requirementId, versionId, section, text, start, start + text.length());
+    }
+
+    private long issue(int issueNo, String status, long requirementId) {
+        long issueId = jdbcTemplate.queryForObject("""
+                INSERT INTO issues (project_id, issue_no, title, source, issue_type, status, created_at, updated_at)
+                VALUES (?, ?, '이슈', 'AI', 'POLICY', ?, now(), now()) RETURNING issue_id
+                """, Long.class, projectId, issueNo, status);
+        jdbcTemplate.update("INSERT INTO issue_requirements (issue_id, requirement_id) VALUES (?, ?)", issueId, requirementId);
+        return issueId;
+    }
+
+    private ResultActions list(String query) throws Exception {
+        return mockMvc.perform(get("/api/v1/projects/" + projectId + "/requirements" + query)
+                .header(HttpHeaders.AUTHORIZATION, bearer(owner)));
+    }
+
+    private ResultActions detail(long requirementId) throws Exception {
+        return mockMvc.perform(get("/api/v1/requirements/" + requirementId).header(HttpHeaders.AUTHORIZATION, bearer(owner)));
+    }
+
+    private User member(String localPart, String job) {
+        User user = user(localPart, localPart);
+        Long memberId = jdbcTemplate.queryForObject("""
+                INSERT INTO team_members (team_id, user_id, is_admin, is_owner, status, joined_at, created_at)
+                VALUES (?, ?, true, false, 'ACTIVE', now(), now()) RETURNING team_member_id
+                """, Long.class, teamId, user.getId());
+        jdbcTemplate.update("INSERT INTO team_member_jobs (team_member_id, job) VALUES (?, ?)", memberId, job);
+        return user;
+    }
+
+    private JsonNode data(ResultActions result) throws Exception {
+        return objectMapper.readTree(result.andReturn().getResponse().getContentAsString()).get("data");
+    }
+
+    private User user(String localPart, String name) {
+        User user = User.createWithEmail(localPart + DOMAIN, "hash", name);
+        user.verifyEmail(LocalDateTime.now());
+        return userRepository.save(user);
+    }
+
+    private String bearer(User user) {
+        return "Bearer " + jwtTokenProvider.createAccessToken(user.getId());
+    }
+}
