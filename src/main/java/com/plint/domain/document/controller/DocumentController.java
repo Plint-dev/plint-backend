@@ -3,17 +3,27 @@ package com.plint.domain.document.controller;
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.plint.domain.document.dto.AnalyzeRequest;
 import com.plint.domain.document.dto.AnalyzeResponse;
+import com.plint.domain.document.dto.VersionEditRequest;
+import com.plint.domain.document.dto.VersionEditResponse;
+import com.plint.domain.document.dto.VersionFileResponse;
 import com.plint.domain.document.service.DocumentAnalyzeService;
+import com.plint.domain.document.service.DocumentEditService;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
 
@@ -23,6 +33,26 @@ import com.plint.global.security.LoginUser;
 public class DocumentController {
 
     private final DocumentAnalyzeService documentAnalyzeService;
+    private final DocumentEditService documentEditService;
+
+    @Operation(summary = "추출 확인 · 원문 수정 (DOC-05)",
+            description = "관리자 기획자 · 최신 버전 · 분석 전만. content(편집기 JSON)와 checks(CONFIRM / EDIT / REOPEN) 중 하나 이상")
+    @PatchMapping
+    public ApiResponse<VersionEditResponse> edit(@AuthenticationPrincipal LoginUser loginUser,
+                                                 @PathVariable Long versionId,
+                                                 @RequestBody VersionEditRequest request) {
+        return ApiResponse.success(documentEditService.edit(loginUser.id(), versionId, request));
+    }
+
+    @Operation(summary = "추출 확인 중 파일 다시 올리기 (DOC-06)",
+            description = "관리자 기획자 · 최신 버전 · 분석 시작 전(EXTRACTED · CHECKING)만. form-data로 file(PDF) 또는 text 중 하나")
+    @PutMapping(value = "/file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<VersionFileResponse> replaceFile(@AuthenticationPrincipal LoginUser loginUser,
+                                                        @PathVariable Long versionId,
+                                                        @RequestPart(required = false) MultipartFile file,
+                                                        @RequestParam(required = false) String text) {
+        return ApiResponse.success(documentEditService.replaceFile(loginUser.id(), versionId, file, text));
+    }
 
     @Operation(summary = "AI 분석 시작 (DOC-07)", description = "관리자 기획자만. 202와 jobId를 바로 주고 분석은 비동기로 진행")
     @PostMapping("/analyze")

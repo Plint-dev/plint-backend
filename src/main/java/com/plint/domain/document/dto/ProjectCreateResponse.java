@@ -7,7 +7,7 @@ public record ProjectCreateResponse(
         Long versionId,
         String version,
         DocumentVersionStatus status,
-        int extractionChecks, // 확인할 표 · 2단 위치 수 (#20 전까지 0)
+        int extractionChecks, // 확인할 표 · 2단 위치 수
         ProjectCreateNext next
 ) {
 }

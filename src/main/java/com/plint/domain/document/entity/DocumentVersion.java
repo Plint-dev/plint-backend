@@ -58,7 +58,7 @@ public class DocumentVersion extends BaseCreatedTimeEntity {
     private Long createdBy;
 
     public static DocumentVersion first(Long projectId, DocumentSource source, String fileName, String content,
-                                        Long createdBy) {
+                                        int extractionChecks, Long createdBy) {
         DocumentVersion version = new DocumentVersion();
         version.projectId = projectId;
         version.major = 1;
@@ -66,8 +66,7 @@ public class DocumentVersion extends BaseCreatedTimeEntity {
         version.source = source;
         version.fileName = fileName;
         version.content = content;
-        // 표 · 2단 추출 확인 항목은 #20에서 만들고, 그 전까지는 바로 분석할 수 있는 상태
-        version.status = DocumentVersionStatus.EXTRACTED;
+        version.status = extractionStatus(extractionChecks);
         version.createdBy = createdBy;
         return version;
     }
@@ -86,6 +85,29 @@ public class DocumentVersion extends BaseCreatedTimeEntity {
 
     public void attachFile(String fileKey) {
         this.fileKey = fileKey;
+    }
+
+    /**
+     * 분석 전에 파일을 바꿔 다시 추출 (DOC-06). 붙여넣은 글로 바꾸면 파일 정보는 지움
+     */
+    public void replaceExtraction(DocumentSource source, String fileName, String content, int extractionChecks) {
+        this.source = source;
+        this.fileName = fileName;
+        this.fileKey = null;
+        this.content = content;
+        this.status = extractionStatus(extractionChecks);
+    }
+
+    /**
+     * 분석 전에 원문을 고치거나 확인 항목을 처리 (DOC-05). 남은 항목이 없으면 분석 시작 가능
+     */
+    public void editContent(String content, int remainingChecks) {
+        this.content = content;
+        this.status = extractionStatus(remainingChecks);
+    }
+
+    private static DocumentVersionStatus extractionStatus(int remainingChecks) {
+        return remainingChecks > 0 ? DocumentVersionStatus.CHECKING : DocumentVersionStatus.EXTRACTED;
     }
 
     /**
