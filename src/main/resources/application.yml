@@ -53,6 +53,7 @@ frontend:
 
 storage:
   local-dir: ${STORAGE_LOCAL_DIR:./storage} # 업로드 파일 저장 폴더 (S3 준비 전 임시)
+  public-base-url: ${STORAGE_PUBLIC_BASE_URL:http://localhost:8080} # 임시 파일 링크 앞부분 (이 서버 주소)
 
 ai:
   anthropic:

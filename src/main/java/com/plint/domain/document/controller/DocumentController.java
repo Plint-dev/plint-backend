@@ -1,10 +1,13 @@
 package com.plint.domain.document.controller;
 
+import java.util.List;
+
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,11 +22,14 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.plint.domain.document.dto.AnalyzeRequest;
 import com.plint.domain.document.dto.AnalyzeResponse;
+import com.plint.domain.document.dto.ReviewResponse;
+import com.plint.domain.document.dto.VersionDetailResponse;
 import com.plint.domain.document.dto.VersionEditRequest;
 import com.plint.domain.document.dto.VersionEditResponse;
 import com.plint.domain.document.dto.VersionFileResponse;
 import com.plint.domain.document.service.DocumentAnalyzeService;
 import com.plint.domain.document.service.DocumentEditService;
+import com.plint.domain.document.service.DocumentQueryService;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
 
@@ -34,6 +40,26 @@ public class DocumentController {
 
     private final DocumentAnalyzeService documentAnalyzeService;
     private final DocumentEditService documentEditService;
+    private final DocumentQueryService documentQueryService;
+
+    @Operation(summary = "버전 원문 조회 (DOC-04)",
+            description = "프로젝트 팀 멤버. 원문(편집기 JSON) · 섹션 · 추출 확인 항목 · 원본 PDF 10분 링크. 이전 버전은 readOnly")
+    @GetMapping
+    public ApiResponse<VersionDetailResponse> get(@AuthenticationPrincipal LoginUser loginUser,
+                                                  @PathVariable Long versionId) {
+        return ApiResponse.success(documentQueryService.version(loginUser.id(), versionId));
+    }
+
+    @Operation(summary = "원문 검토 조회 (DOC-10)",
+            description = "프로젝트 팀 멤버, 분석이 끝난 버전만. 요구사항 밑줄 · 이슈 패널(심각도 높은 순, 같으면 문서 순서) · 진행률")
+    @GetMapping("/review")
+    public ApiResponse<ReviewResponse> review(@AuthenticationPrincipal LoginUser loginUser,
+                                              @PathVariable Long versionId,
+                                              @RequestParam(required = false) String field,
+                                              @RequestParam(required = false) List<String> detectGroups,
+                                              @RequestParam(required = false) String status) {
+        return ApiResponse.success(documentQueryService.review(loginUser.id(), versionId, field, detectGroups, status));
+    }
 
     @Operation(summary = "추출 확인 · 원문 수정 (DOC-05)",
             description = "관리자 기획자 · 최신 버전 · 분석 전만. content(편집기 JSON)와 checks(CONFIRM / EDIT / REOPEN) 중 하나 이상")

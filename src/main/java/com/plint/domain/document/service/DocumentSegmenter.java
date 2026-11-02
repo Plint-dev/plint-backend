@@ -3,7 +3,10 @@ package com.plint.domain.document.service;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -44,13 +47,22 @@ public final class DocumentSegmenter {
     public record Sentence(String text, int start, int end) {
     }
 
-    private record Block(String text, int start, int end, int headingLevel) {
+    /**
+     * 원문 화면용: 최상위 섹션 제목(원문 순서)과 추출 확인 항목 번호별 글자 위치 [start, end]
+     */
+    public record Layout(List<String> sections, Map<Integer, int[]> checkRanges) {
+    }
+
+    private record Block(String text, int start, int end, int headingLevel, Integer check) {
         boolean isHeading() {
             return headingLevel > 0;
         }
     }
 
-    private record Section(String path, String topPath, List<Block> blocks) {
+    /**
+     * @param topTitle 최상위 제목 (첫 제목 앞 글이면 null)
+     */
+    private record Section(String path, String topPath, String topTitle, List<Block> blocks) {
         int start() {
             return blocks.getFirst().start();
         }
@@ -78,6 +90,27 @@ public final class DocumentSegmenter {
         return new Segmented(plainText, chunks);
     }
 
+    /**
+     * 위치는 segment와 같은 기준 (조각 · 문장 · 요구사항 위치와 맞음)
+     */
+    public static Layout layout(String content, String documentTitle, ObjectMapper objectMapper) {
+        List<Block> blocks = blocks(objectMapper.readTree(content));
+        LinkedHashSet<String> sections = new LinkedHashSet<>();
+        for (Section section : sections(blocks, documentTitle)) {
+            if (section.topTitle() != null) {
+                sections.add(section.topTitle());
+            }
+        }
+        Map<Integer, int[]> checkRanges = new LinkedHashMap<>();
+        for (Block block : blocks) {
+            if (block.check() != null) {
+                checkRanges.merge(block.check(), new int[]{block.start(), block.end()},
+                        (a, b) -> new int[]{Math.min(a[0], b[0]), Math.max(a[1], b[1])});
+            }
+        }
+        return new Layout(List.copyOf(sections), checkRanges);
+    }
+
     // 편집기 JSON의 문단 · 제목을 순서대로 꺼내 위치를 매김 (마크다운 제목은 # 을 뗀 글로)
     private static List<Block> blocks(JsonNode doc) {
         List<Block> blocks = new ArrayList<>();
@@ -96,7 +129,8 @@ public final class DocumentSegmenter {
             if (!blocks.isEmpty()) {
                 offset++; // 블록 사이 줄바꿈
             }
-            blocks.add(new Block(text, offset, offset + text.length(), level));
+            JsonNode check = node.path("attrs").path("extractionCheck");
+            blocks.add(new Block(text, offset, offset + text.length(), level, check.isNumber() ? check.asInt() : null));
             offset += text.length();
         }
         return blocks;
@@ -152,11 +186,11 @@ public final class DocumentSegmenter {
                 }
                 headings.addLast(block);
                 current = new Section(path(documentTitle, headings), path(documentTitle, List.of(headings.getFirst())),
-                        new ArrayList<>());
+                        headings.getFirst().text(), new ArrayList<>());
                 sections.add(current);
             } else if (current == null) {
                 // 첫 제목 전의 글 (표지 · 머리말)
-                current = new Section(documentTitle, documentTitle, new ArrayList<>());
+                current = new Section(documentTitle, documentTitle, null, new ArrayList<>());
                 sections.add(current);
             }
             current.blocks().add(block);

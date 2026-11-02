@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.plint.domain.document.dto.ProjectCreateResponse;
+import com.plint.domain.document.dto.VersionSummaryResponse;
+import com.plint.domain.document.service.DocumentQueryService;
 import com.plint.domain.document.service.ProjectCreateService;
 import com.plint.domain.project.dto.HomeResponse;
 import com.plint.domain.project.dto.ProjectSummaryResponse;
@@ -32,6 +34,7 @@ public class ProjectController {
 
     private final ProjectService projectService;
     private final ProjectCreateService projectCreateService;
+    private final DocumentQueryService documentQueryService;
 
     @Operation(summary = "프로젝트 만들기 · 첫 기획서 올리기 (DOC-01)",
             description = "관리자 기획자만. form-data로 name과 file(PDF, 50MB 이하) 또는 text 중 하나")
@@ -57,5 +60,12 @@ public class ProjectController {
     public ApiResponse<HomeResponse> getHome(@AuthenticationPrincipal LoginUser loginUser,
                                              @PathVariable Long projectId) {
         return ApiResponse.success(projectService.getHome(loginUser.id(), projectId));
+    }
+
+    @Operation(summary = "버전 목록 조회 (DOC-03)", description = "기획 직무만. 최신순, 새 버전 확인이 남은 버전은 selectable false")
+    @GetMapping("/projects/{projectId}/versions")
+    public ApiResponse<List<VersionSummaryResponse>> getVersions(@AuthenticationPrincipal LoginUser loginUser,
+                                                                 @PathVariable Long projectId) {
+        return ApiResponse.success(documentQueryService.versions(loginUser.id(), projectId));
     }
 }

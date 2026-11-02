@@ -1,5 +1,6 @@
 package com.plint.domain.document.repository;
 
+import java.util.List;
 import java.util.Optional;
 
 import jakarta.persistence.LockModeType;
@@ -18,4 +19,6 @@ public interface DocumentVersionRepository extends JpaRepository<DocumentVersion
     Optional<DocumentVersion> findByIdForUpdate(@Param("id") Long id);
 
     Optional<DocumentVersion> findFirstByProjectIdOrderByMajorDescMinorDesc(Long projectId);
+
+    List<DocumentVersion> findAllByProjectIdOrderByMajorDescMinorDesc(Long projectId);
 }

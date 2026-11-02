@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -15,9 +16,20 @@ import org.springframework.stereotype.Component;
 public class LocalFileStorage implements FileStorage {
 
     private final Path root;
+    private final LocalFileUrlSigner urlSigner;
 
-    public LocalFileStorage(@Value("${storage.local-dir}") String localDir) {
+    public LocalFileStorage(@Value("${storage.local-dir}") String localDir, LocalFileUrlSigner urlSigner) {
         this.root = Path.of(localDir).toAbsolutePath().normalize();
+        this.urlSigner = urlSigner;
+    }
+
+    /**
+     * 서명한 다운로드 링크 (LocalFileController가 확인 후 내려줌)
+     */
+    @Override
+    public String temporaryUrl(String key, Duration validity) {
+        resolve(key);
+        return urlSigner.sign(key, validity);
     }
 
     @Override
