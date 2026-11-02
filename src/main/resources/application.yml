@@ -53,3 +53,10 @@ frontend:
 
 storage:
   local-dir: ${STORAGE_LOCAL_DIR:./storage} # 업로드 파일 저장 폴더 (S3 준비 전 임시)
+
+ai:
+  anthropic:
+    api-key: ${ANTHROPIC_API_KEY:} # 비어 있으면 AI 호출 때 실패 (서버는 뜸)
+    model: claude-haiku-5-5
+  extract:
+    concurrency: 4 # 요구사항 추출 때 동시에 부르는 조각 수
