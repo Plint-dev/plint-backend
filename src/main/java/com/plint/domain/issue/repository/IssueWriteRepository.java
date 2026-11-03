@@ -3,6 +3,7 @@ package com.plint.domain.issue.repository;
 import java.sql.Array;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.LocalDate;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -24,9 +25,30 @@ public class IssueWriteRepository {
 
     private final JdbcClient jdbcClient;
 
+    /**
+     * @param requesterId 올린 사람 (AI 이슈는 null)
+     * @param quote       원문에서 고른 문장 (없으면 null)
+     */
     public record NewIssue(Long projectId, String title, String description, String summary, String source,
                            IssueType type, String detectType, String severity, Long assigneeId,
-                           Long detectedVersionId, List<Long> requirementIds) {
+                           Long detectedVersionId, List<Long> requirementIds, Long requesterId,
+                           LocalDate deadline, Long feedbackId, Quote quote) {
+
+        /**
+         * AI가 찾은 충돌 이슈
+         */
+        public static NewIssue ai(Long projectId, String title, String reason, String summary, IssueType type,
+                                  String detectType, String severity, Long assigneeId, Long versionId,
+                                  List<Long> requirementIds) {
+            return new NewIssue(projectId, title, reason, summary, "AI", type, detectType, severity, assigneeId,
+                    versionId, requirementIds, null, null, null, null);
+        }
+    }
+
+    /**
+     * 원문에서 고른 문장 (위치는 그 버전 원문 기준)
+     */
+    public record Quote(int start, int end, String text, String proposedText) {
     }
 
     /**
@@ -74,10 +96,12 @@ public class IssueWriteRepository {
                 .single();
         Long issueId = jdbcClient.sql("""
                         INSERT INTO issues (project_id, issue_no, title, description, summary, source, issue_type,
-                                            detect_type, severity, status, assignee_id, detected_version_id,
-                                            created_at, updated_at)
+                                            detect_type, severity, status, assignee_id, requester_id, deadline,
+                                            detected_version_id, feedback_id, quote_start, quote_end, quote_text,
+                                            quote_proposed_text, created_at, updated_at)
                         VALUES (:projectId, :issueNo, :title, :description, :summary, :source, :type,
-                                :detectType, :severity, 'DISCUSSION', :assigneeId, :versionId, now(), now())
+                                :detectType, :severity, 'DISCUSSION', :assigneeId, :requesterId, :deadline,
+                                :versionId, :feedbackId, :quoteStart, :quoteEnd, :quoteText, :quoteProposed, now(), now())
                         RETURNING issue_id
                         """)
                 .param("projectId", issue.projectId())
@@ -91,6 +115,13 @@ public class IssueWriteRepository {
                 .param("severity", issue.severity())
                 .param("assigneeId", issue.assigneeId())
                 .param("versionId", issue.detectedVersionId())
+                .param("requesterId", issue.requesterId())
+                .param("deadline", issue.deadline())
+                .param("feedbackId", issue.feedbackId())
+                .param("quoteStart", issue.quote() == null ? null : issue.quote().start())
+                .param("quoteEnd", issue.quote() == null ? null : issue.quote().end())
+                .param("quoteText", issue.quote() == null ? null : issue.quote().text())
+                .param("quoteProposed", issue.quote() == null ? null : issue.quote().proposedText())
                 .query(Long.class)
                 .single();
         for (Long requirementId : issue.requirementIds()) {
