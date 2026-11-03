@@ -58,11 +58,12 @@ public class IssueOptionService {
         if (job != null && RUNNING.contains(job.status())) {
             return IssueOptionsResponse.pending("GENERATING", job.jobId());
         }
-        if (job != null && "FAILED".equals(job.status())) {
+        // 결정된 이슈는 새로 만들지 않고, 다시 시도도 막혀 있어 실패를 보여주지 않음
+        boolean open = OPEN.contains(issue(issueId).status());
+        if (open && job != null && "FAILED".equals(job.status())) {
             return IssueOptionsResponse.pending("FAILED", job.jobId());
         }
-        if (job != null || !OPEN.contains(issue(issueId).status())) {
-            // 이미 끝난 작업 (선택지가 지워진 경우) · 결정된 이슈는 새로 만들지 않음
+        if (job != null || !open) {
             return ready(issueId);
         }
         return IssueOptionsResponse.pending("GENERATING", start(issue).getId());

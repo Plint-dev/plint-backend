@@ -16,7 +16,8 @@ import com.plint.infra.ai.AiCallException;
 import com.plint.infra.ai.ClaudeClient;
 
 /**
- * 이슈 하나로 관점별 입장 + 선택지 2~3개를 AI에게 받음. 모양이 틀린 답은 한 번 더 물어보고, 그래도 틀리면 실패
+ * 이슈 하나로 관점별 입장 + 선택지 2~3개를 AI에게 받음. 모양이 틀린 답(선택지 2개 미만 · 관점 없음)은
+ * 한 번 더 물어보고, 그래도 틀리면 실패
  */
 @Component
 @RequiredArgsConstructor
@@ -85,6 +86,9 @@ public class IssueOptionGenerator {
             if (VIEWS.contains(view) && !position.isEmpty() && !risk.isEmpty() && seen.add(view)) {
                 perspectives.add(new Perspective(view, position, risk));
             }
+        }
+        if (perspectives.isEmpty()) {
+            return null;
         }
         return new Generated(perspectives, options.subList(0, Math.min(options.size(), MAX_OPTIONS)));
     }
