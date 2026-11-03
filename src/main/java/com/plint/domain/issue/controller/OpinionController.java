@@ -17,10 +17,12 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.plint.domain.issue.dto.MyOpinionRequestResponse;
+import com.plint.domain.issue.dto.OpinionCandidatesResponse;
 import com.plint.domain.issue.dto.OpinionRequestCreateRequest;
 import com.plint.domain.issue.dto.OpinionRequestCreateResponse;
 import com.plint.domain.issue.dto.OpinionWriteRequest;
 import com.plint.domain.issue.dto.OpinionWriteResponse;
+import com.plint.domain.issue.service.OpinionCandidateService;
 import com.plint.domain.issue.service.OpinionService;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
@@ -31,6 +33,17 @@ import com.plint.global.security.LoginUser;
 public class OpinionController {
 
     private final OpinionService opinionService;
+    private final OpinionCandidateService opinionCandidateService;
+
+    @Operation(summary = "의견 요청 대상 추천 (ISS-06)",
+            description = "관리자만, 결정 전 이슈만. 본인을 뺀 팀원을 추천(이슈와 같은 분야, 없으면 맞는 직무) / 나머지로 나눔. "
+                    + "이미 답한 사람(answered)은 각 목록 맨 아래")
+    @GetMapping("/issues/{issueId}/opinion-candidates")
+    public ApiResponse<OpinionCandidatesResponse> candidates(@AuthenticationPrincipal LoginUser loginUser,
+                                                             @PathVariable Long issueId,
+                                                             @RequestParam(required = false) String q) {
+        return ApiResponse.success(opinionCandidateService.candidates(loginUser.id(), issueId, q));
+    }
 
     @Operation(summary = "의견 요청 보내기 (ISS-07)",
             description = "관리자만, 결정 전 이슈만. 받는 사람마다 빈 의견을 만들고 이슈는 REQUESTING, 받는 사람에게 알림")
