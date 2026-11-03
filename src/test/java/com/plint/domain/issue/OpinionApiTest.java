@@ -130,6 +130,7 @@ class OpinionApiTest {
     @Test
     void 의견_요청_입력_검사() throws Exception {
         sendRequest(owner, "{\"userIds\": [], \"content\": \"물어봄\"}").andExpect(status().isBadRequest());
+        sendRequest(owner, "{\"userIds\": [" + qa.getId() + ", null], \"content\": \"물어봄\"}").andExpect(status().isBadRequest());
         sendRequest(owner, "{\"userIds\": [" + owner.getId() + "], \"content\": \"물어봄\"}").andExpect(status().isBadRequest());
         sendRequest(owner, "{\"userIds\": [" + user("outsider", "외부인").getId() + "], \"content\": \"물어봄\"}")
                 .andExpect(status().isBadRequest());
@@ -257,6 +258,11 @@ class OpinionApiTest {
         edit(999999999L, qa, "{\"body\": \"없음\"}")
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("OPINION_404_NOT_FOUND"));
+
+        // 팀을 나가면 자기 의견도 못 고침
+        jdbcTemplate.update("UPDATE team_members SET status = 'REMOVED' WHERE team_id = ? AND user_id = ?", teamId, qa.getId());
+        edit(opinionId, qa, "{\"body\": \"나간 뒤\"}").andExpect(status().isForbidden());
+        jdbcTemplate.update("UPDATE team_members SET status = 'ACTIVE' WHERE team_id = ? AND user_id = ?", teamId, qa.getId());
 
         jdbcTemplate.update("UPDATE issues SET status = 'APPROVED' WHERE issue_id = ?", issueId);
         edit(opinionId, qa, "{\"body\": \"결정 뒤\"}")
