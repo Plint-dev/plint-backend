@@ -52,6 +52,9 @@ public class OpinionService {
         if (request.userIds() == null || request.userIds().isEmpty()) {
             throw invalid("의견을 요청할 팀원을 최소 1명 이상 선택해 주세요.");
         }
+        if (request.userIds().contains(null)) {
+            throw invalid("받는 사람 id가 비어 있습니다.");
+        }
         List<Long> userIds = List.copyOf(new LinkedHashSet<>(request.userIds()));
         if (userIds.contains(userId)) {
             throw invalid("나에게는 의견을 요청할 수 없습니다.");
@@ -198,6 +201,8 @@ public class OpinionService {
         }
         String text = body(body);
         Detail issue = lockedIssue(owner.issueId());
+        // 팀을 나가면 예전에 쓴 의견도 못 고침
+        teamPermission.requireMember(userId, issue.teamId());
         if (!OPEN.contains(issue.status())) {
             throw new BusinessException(ErrorCode.ISSUE_409_ALREADY_DECIDED,
                     "이미 관리자의 결정이 완료되어 의견을 수정할 수 없습니다.");
