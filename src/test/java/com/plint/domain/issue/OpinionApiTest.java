@@ -34,7 +34,7 @@ import com.plint.global.security.jwt.JwtTokenProvider;
 import com.plint.global.util.KstTime;
 
 /**
- * 의견 요청 보내기 (ISS-07) · 나에게 온 요청 (ISS-08) · 의견 보내기 (ISS-09) · 의견 수정 (ISS-11).
+ * 의견 요청 대상 추천 (ISS-06) · 의견 요청 보내기 (ISS-07) · 나에게 온 요청 (ISS-08) · 의견 보내기 (ISS-09) · 의견 수정 (ISS-11).
  * 팀: 대표(관리자 기획자) · 관리자 개발자 · QA 멤버 · 디자인 멤버
  */
 @SpringBootTest
@@ -93,6 +93,7 @@ class OpinionApiTest {
             String projects = "SELECT project_id FROM projects WHERE team_id = " + id;
             jdbcTemplate.update("DELETE FROM notifications WHERE team_id = ?", id);
             jdbcTemplate.update("DELETE FROM issues WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM requirements WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM document_versions WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM projects WHERE team_id = ?", id);
             jdbcTemplate.update("DELETE FROM team_member_jobs WHERE team_member_id IN "
@@ -101,6 +102,78 @@ class OpinionApiTest {
             jdbcTemplate.update("DELETE FROM teams WHERE team_id = ?", id);
         }
         jdbcTemplate.update("DELETE FROM users WHERE email LIKE '%" + DOMAIN + "'");
+    }
+
+    // ---- ISS-06 의견 요청 대상 추천
+
+    @Test
+    void 이슈_타입과_같은_분야의_멤버를_추천하고_본인은_뺀다() throws Exception {
+        fields(qa, "{POLICY,TECH}");
+        fields(designer, "{UX}");
+
+        candidates(owner, "")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.recommended[*].name", contains("오큐에이")))
+                .andExpect(jsonPath("$.data.recommended[0].jobs", contains("QA")))
+                .andExpect(jsonPath("$.data.recommended[0].fields", contains("POLICY", "TECH")))
+                .andExpect(jsonPath("$.data.members[*].name", contains("오지수", "정개발")));
+    }
+
+    @Test
+    void 걸린_요구사항_분야가_있으면_타입보다_먼저_본다() throws Exception {
+        fields(qa, "{POLICY}");
+        fields(designer, "{UX}");
+        long requirementId = jdbcTemplate.queryForObject("""
+                INSERT INTO requirements (project_id, req_no, fields, priority_confirmed, created_via, created_at)
+                VALUES (?, 1, '{UX}', false, 'AI', now()) RETURNING requirement_id
+                """, Long.class, projectId);
+        jdbcTemplate.update("INSERT INTO issue_requirements (issue_id, requirement_id) VALUES (?, ?)", issueId, requirementId);
+
+        candidates(owner, "")
+                .andExpect(jsonPath("$.data.recommended[*].name", contains("오지수")))
+                .andExpect(jsonPath("$.data.members[*].name", contains("오큐에이", "정개발")));
+    }
+
+    @Test
+    void 분야가_맞는_사람이_없으면_이슈_타입에_맞는_직무로_추천한다() throws Exception {
+        jdbcTemplate.update("UPDATE issues SET issue_type = 'DEV' WHERE issue_id = ?", issueId);
+        candidates(owner, "")
+                .andExpect(jsonPath("$.data.recommended[*].name", contains("정개발")))
+                .andExpect(jsonPath("$.data.members[*].name", contains("오지수", "오큐에이")));
+
+        // 기획 타입인데 본인 말고 기획자가 없으면 추천은 빈 칸
+        jdbcTemplate.update("UPDATE issues SET issue_type = 'PLANNING' WHERE issue_id = ?", issueId);
+        candidates(owner, "")
+                .andExpect(jsonPath("$.data.recommended.length()").value(0))
+                .andExpect(jsonPath("$.data.members.length()").value(3));
+    }
+
+    @Test
+    void 이미_답한_사람은_맨_아래로_보내고_요청_여부와_답_여부를_알려준다() throws Exception {
+        request(owner, designer, developer).andExpect(status().isCreated());
+        answer(designer, "{\"body\": \"괜찮아요\"}").andExpect(status().isOk());
+
+        candidates(owner, "")
+                .andExpect(jsonPath("$.data.members[*].name", contains("오큐에이", "정개발", "오지수")))
+                .andExpect(jsonPath("$.data.members[1].alreadyRequested").value(true))
+                .andExpect(jsonPath("$.data.members[1].answered").value(false))
+                .andExpect(jsonPath("$.data.members[2].alreadyRequested").value(true))
+                .andExpect(jsonPath("$.data.members[2].answered").value(true));
+    }
+
+    @Test
+    void 이름으로_찾고_관리자만_결정_전에만_볼_수_있다() throws Exception {
+        candidates(owner, "?q=오").andExpect(jsonPath("$.data.members[*].name", contains("오지수", "오큐에이")));
+        candidates(owner, "?q=%25").andExpect(jsonPath("$.data.members.length()").value(0));
+
+        candidates(qa, "").andExpect(status().isForbidden());
+        // 다른 관리자가 보면 대표(기획자)가 정책 이슈 추천에 들어감
+        candidates(developer, "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.recommended[*].name", contains("한서윤")))
+                .andExpect(jsonPath("$.data.members[*].name", contains("오지수", "오큐에이")));
+
+        jdbcTemplate.update("UPDATE issues SET status = 'APPROVED' WHERE issue_id = ?", issueId);
+        candidates(owner, "").andExpect(status().isConflict());
     }
 
     // ---- ISS-07 의견 요청 보내기
@@ -275,6 +348,16 @@ class OpinionApiTest {
                 INSERT INTO issues (project_id, issue_no, title, source, issue_type, status, deadline, created_at, updated_at)
                 VALUES (?, 1, '취소 정책 정하기', 'MANUAL', 'POLICY', 'DISCUSSION', ?, now(), now()) RETURNING issue_id
                 """, Long.class, projectId, deadline);
+    }
+
+    private ResultActions candidates(User user, String query) throws Exception {
+        return mockMvc.perform(get("/api/v1/issues/" + issueId + "/opinion-candidates" + query)
+                .header(HttpHeaders.AUTHORIZATION, bearer(user)));
+    }
+
+    private void fields(User user, String fields) {
+        jdbcTemplate.update("UPDATE team_members SET fields = CAST(? AS text[]) WHERE team_id = ? AND user_id = ?",
+                fields, teamId, user.getId());
     }
 
     private ResultActions request(User by, User... to) throws Exception {
