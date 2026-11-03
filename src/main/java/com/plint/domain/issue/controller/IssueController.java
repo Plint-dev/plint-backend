@@ -1,0 +1,77 @@
+package com.plint.domain.issue.controller;
+
+import io.swagger.v3.oas.annotations.Operation;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.plint.domain.issue.dto.IssueCreateRequest;
+import com.plint.domain.issue.dto.IssueCreateResponse;
+import com.plint.domain.issue.dto.IssueDetailResponse;
+import com.plint.domain.issue.dto.IssueListResponse;
+import com.plint.domain.issue.dto.IssueUpdateRequest;
+import com.plint.domain.issue.dto.IssueUpdateResponse;
+import com.plint.domain.issue.service.IssueService;
+import com.plint.global.response.ApiResponse;
+import com.plint.global.security.LoginUser;
+
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/v1")
+public class IssueController {
+
+    private final IssueService issueService;
+
+    @Operation(summary = "이슈 목록 조회 (ISS-01)",
+            description = "팀 멤버 누구나. tab PENDING(기본) / MINE / REQUESTED_TO_ME / ALL, 결정 기한이 가까운 순")
+    @GetMapping("/projects/{projectId}/issues")
+    public ApiResponse<IssueListResponse> list(@AuthenticationPrincipal LoginUser loginUser,
+                                               @PathVariable Long projectId,
+                                               @RequestParam(defaultValue = "PENDING") String tab,
+                                               @RequestParam(required = false) String source,
+                                               @RequestParam(required = false) String q,
+                                               @RequestParam(required = false) Long requirementId,
+                                               @RequestParam(defaultValue = "1") int page,
+                                               @RequestParam(defaultValue = "10") int size) {
+        return ApiResponse.success(issueService.list(loginUser.id(), projectId, new IssueService.ListQuery(tab,
+                blankToNull(source), blankToNull(q), requirementId, page, size)));
+    }
+
+    @Operation(summary = "이슈 올리기 (ISS-02)",
+            description = "팀 멤버 누구나. 담당자를 비우면 기본 담당자 규칙, 같은 요구사항에 진행 중 이슈가 있으면 409")
+    @PostMapping("/projects/{projectId}/issues")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<IssueCreateResponse> create(@AuthenticationPrincipal LoginUser loginUser,
+                                                   @PathVariable Long projectId,
+                                                   @RequestBody IssueCreateRequest request) {
+        return ApiResponse.success(issueService.create(loginUser.id(), projectId, request));
+    }
+
+    @Operation(summary = "이슈 상세 조회 (ISS-03)", description = "팀 멤버 누구나. permissions로 결정 · 의견 요청 · 의견 쓰기 버튼")
+    @GetMapping("/issues/{issueId}")
+    public ApiResponse<IssueDetailResponse> detail(@AuthenticationPrincipal LoginUser loginUser,
+                                                   @PathVariable Long issueId) {
+        return ApiResponse.success(issueService.detail(loginUser.id(), issueId));
+    }
+
+    @Operation(summary = "이슈 담당자 · 기한 · 타입 변경 (ISS-04)", description = "관리자만, 결정 전 이슈만. 보낸 칸만 바뀜")
+    @PatchMapping("/issues/{issueId}")
+    public ApiResponse<IssueUpdateResponse> update(@AuthenticationPrincipal LoginUser loginUser,
+                                                   @PathVariable Long issueId,
+                                                   @RequestBody IssueUpdateRequest request) {
+        return ApiResponse.success(issueService.update(loginUser.id(), issueId, request));
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+}
