@@ -3,16 +3,22 @@ package com.plint.domain.requirement.controller;
 import java.util.List;
 
 import io.swagger.v3.oas.annotations.Operation;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.plint.domain.requirement.dto.PriorityUpdateRequest;
+import com.plint.domain.requirement.dto.PriorityUpdateResponse;
 import com.plint.domain.requirement.dto.RequirementDetailResponse;
 import com.plint.domain.requirement.dto.RequirementListResponse;
+import com.plint.domain.requirement.service.RequirementPriorityService;
 import com.plint.domain.requirement.service.RequirementQueryService;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
@@ -23,6 +29,7 @@ import com.plint.global.security.LoginUser;
 public class RequirementController {
 
     private final RequirementQueryService requirementQueryService;
+    private final RequirementPriorityService requirementPriorityService;
 
     @Operation(summary = "요구사항 목록 조회 (REQ-01)",
             description = "기획 직무만. 최신 버전 기준. q는 문장 · R-번호 (띄어쓰기는 AND), 최신 버전에서 빠진 요구사항은 change=DELETED일 때만")
@@ -47,6 +54,15 @@ public class RequirementController {
     public ApiResponse<RequirementDetailResponse> detail(@AuthenticationPrincipal LoginUser loginUser,
                                                          @PathVariable Long requirementId) {
         return ApiResponse.success(requirementQueryService.detail(loginUser.id(), requirementId));
+    }
+
+    @Operation(summary = "요구사항 우선순위 변경 (REQ-03)",
+            description = "관리자 기획자만. MUST / SHOULD / COULD / EXCLUDED, 고르면 AI 추천이 확정값이 됨")
+    @PatchMapping("/requirements/{requirementId}")
+    public ApiResponse<PriorityUpdateResponse> updatePriority(@AuthenticationPrincipal LoginUser loginUser,
+                                                              @PathVariable Long requirementId,
+                                                              @Valid @RequestBody PriorityUpdateRequest request) {
+        return ApiResponse.success(requirementPriorityService.update(loginUser.id(), requirementId, request.priority()));
     }
 
     private static String blankToNull(String value) {

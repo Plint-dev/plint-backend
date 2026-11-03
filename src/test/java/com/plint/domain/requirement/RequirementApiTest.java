@@ -1,14 +1,17 @@
 package com.plint.domain.requirement;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -272,6 +275,54 @@ class RequirementApiTest {
                 .andExpect(jsonPath("$.code").value("REQ_404_NOT_FOUND"));
     }
 
+    // ---- REQ-03
+
+    @Test
+    void 우선순위를_고르면_AI_추천이_확정값이_된다() throws Exception {
+        updatePriority(r1, owner, "{\"priority\": \"SHOULD\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.requirementId").value(r1))
+                .andExpect(jsonPath("$.data.priority").value("SHOULD"))
+                .andExpect(jsonPath("$.data.priorityConfirmed").value(true));
+
+        Map<String, Object> saved = jdbcTemplate.queryForMap(
+                "SELECT priority, priority_confirmed FROM requirements WHERE requirement_id = ?", r1);
+        assertThat(saved).containsEntry("priority", "SHOULD").containsEntry("priority_confirmed", true);
+        list("?priority=SHOULD")
+                .andExpect(jsonPath("$.data.items[0].label").value("R-01"))
+                .andExpect(jsonPath("$.data.items[0].priorityConfirmed").value(true));
+
+        // 이번엔 제외도 고를 수 있음
+        updatePriority(r1, owner, "{\"priority\": \"EXCLUDED\"}").andExpect(jsonPath("$.data.priority").value("EXCLUDED"));
+    }
+
+    @Test
+    void 우선순위_값이_없거나_틀리면_400() throws Exception {
+        updatePriority(r1, owner, "{\"priority\": \"HIGH\"}").andExpect(status().isBadRequest());
+        updatePriority(r1, owner, "{}").andExpect(status().isBadRequest());
+        assertThat(jdbcTemplate.queryForObject("SELECT priority FROM requirements WHERE requirement_id = ?", String.class, r1))
+                .isEqualTo("MUST");
+    }
+
+    @Test
+    void 우선순위는_관리자_기획자만_바꾼다() throws Exception {
+        String body = "{\"priority\": \"COULD\"}";
+
+        updatePriority(r1, member("planner", "PLANNER", false), body).andExpect(status().isForbidden());
+        updatePriority(r1, member("dev", "BACKEND", true), body).andExpect(status().isForbidden());
+        updatePriority(r1, user("outsider", "외부인"), body).andExpect(status().isForbidden());
+        updatePriority(999999999L, owner, body)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("REQ_404_NOT_FOUND"));
+    }
+
+    private ResultActions updatePriority(long requirementId, User user, String body) throws Exception {
+        return mockMvc.perform(patch("/api/v1/requirements/" + requirementId)
+                .header(HttpHeaders.AUTHORIZATION, bearer(user))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
     private long requirement(int reqNo, String fields, String priority, boolean confirmed) {
         return jdbcTemplate.queryForObject("""
                 INSERT INTO requirements (project_id, req_no, fields, priority, priority_confirmed, created_via, created_at)
@@ -305,11 +356,15 @@ class RequirementApiTest {
     }
 
     private User member(String localPart, String job) {
+        return member(localPart, job, true);
+    }
+
+    private User member(String localPart, String job, boolean admin) {
         User user = user(localPart, localPart);
         Long memberId = jdbcTemplate.queryForObject("""
                 INSERT INTO team_members (team_id, user_id, is_admin, is_owner, status, joined_at, created_at)
-                VALUES (?, ?, true, false, 'ACTIVE', now(), now()) RETURNING team_member_id
-                """, Long.class, teamId, user.getId());
+                VALUES (?, ?, ?, false, 'ACTIVE', now(), now()) RETURNING team_member_id
+                """, Long.class, teamId, user.getId(), admin);
         jdbcTemplate.update("INSERT INTO team_member_jobs (team_member_id, job) VALUES (?, ?)", memberId, job);
         return user;
     }
