@@ -23,7 +23,6 @@ import com.plint.domain.requirement.repository.ConflictCandidateRepository.Confl
 @RequiredArgsConstructor
 public class AiIssueCreator {
 
-    private static final String SOURCE = "AI";
     private static final int SUMMARY_LIMIT = 300; // issues.summary
 
     private final ConflictCandidateRepository conflictCandidateRepository;
@@ -45,8 +44,8 @@ public class AiIssueCreator {
         for (Conflict conflict : conflicts) {
             IssueType type = IssueType.fromFields(conflict.fields());
             Long assigneeId = AssigneeRule.choose(type, true, members);
-            Long issueId = issueWriteRepository.insert(new NewIssue(projectId, conflict.title(), conflict.reason(),
-                    summary(conflict.reason()), SOURCE, type, conflict.verdict(), conflict.severity(), assigneeId,
+            Long issueId = issueWriteRepository.insert(NewIssue.ai(projectId, conflict.title(), conflict.reason(),
+                    summary(conflict.reason()), type, conflict.verdict(), conflict.severity(), assigneeId,
                     versionId, conflict.requirementIds()));
             conflictCandidateRepository.linkIssue(conflict.candidateId(), issueId);
             countAssigned(members, assigneeId);

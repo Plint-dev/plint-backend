@@ -18,6 +18,7 @@ import com.plint.domain.requirement.dto.PriorityUpdateRequest;
 import com.plint.domain.requirement.dto.PriorityUpdateResponse;
 import com.plint.domain.requirement.dto.RequirementDetailResponse;
 import com.plint.domain.requirement.dto.RequirementListResponse;
+import com.plint.domain.requirement.dto.RequirementSearchResponse;
 import com.plint.domain.requirement.service.RequirementPriorityService;
 import com.plint.domain.requirement.service.RequirementQueryService;
 import com.plint.global.response.ApiResponse;
@@ -47,6 +48,14 @@ public class RequirementController {
         return ApiResponse.success(requirementQueryService.list(loginUser.id(), projectId,
                 new RequirementQueryService.Query(blankToNull(q), blankToNull(field), blankToNull(section), priority,
                         change, sort, page, size)));
+    }
+
+    @Operation(summary = "요구사항 검색 (ISS-12)", description = "이슈 올릴 때 연결용. 직무와 상관없이 팀 멤버 누구나, q는 문장 · R-번호")
+    @GetMapping("/projects/{projectId}/requirements/search")
+    public ApiResponse<RequirementSearchResponse> search(@AuthenticationPrincipal LoginUser loginUser,
+                                                         @PathVariable Long projectId,
+                                                         @RequestParam(required = false) String q) {
+        return ApiResponse.success(requirementQueryService.search(loginUser.id(), projectId, q));
     }
 
     @Operation(summary = "요구사항 상세 조회 (REQ-02)", description = "기획 직무만. 지금 문장 · 직전 문장 · 바꾼 결정 · 섹션 · 미결 이슈")
