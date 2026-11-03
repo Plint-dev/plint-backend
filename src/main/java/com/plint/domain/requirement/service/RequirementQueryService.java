@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.plint.domain.requirement.dto.RequirementDetailResponse;
 import com.plint.domain.requirement.dto.RequirementListResponse;
+import com.plint.domain.requirement.dto.RequirementSearchResponse;
 import com.plint.domain.requirement.repository.RequirementQueryRepository;
 import com.plint.domain.requirement.repository.RequirementQueryRepository.Basic;
 import com.plint.domain.requirement.repository.RequirementQueryRepository.Revision;
@@ -85,6 +86,27 @@ public class RequirementQueryService {
         }
         return new RequirementListResponse(items, query.page(), query.size(), total,
                 (int) Math.ceil(total / (double) query.size()), emptyReason);
+    }
+
+    /**
+     * 이슈를 올릴 때 관련 요구사항 찾기 (ISS-12). 직무와 상관없이 팀 멤버 누구나, 최신 버전 요구사항만 문서 순서로
+     */
+    public RequirementSearchResponse search(Long userId, Long projectId, String q) {
+        teamPermission.requireProjectMember(userId, projectId);
+        if (q == null || q.isBlank()) {
+            throw invalid("검색어를 입력해 주세요.");
+        }
+        List<String> tokens = List.of(q.trim().toLowerCase(Locale.ROOT).split("\\s+"));
+        Versions versions = requirementQueryRepository.versions(projectId);
+        List<Row> rows = versions.latest() == null ? List.of() : requirementQueryRepository.rows(projectId, versions);
+        List<RequirementSearchResponse.Item> items = rows.stream()
+                .filter(row -> row.latestText() != null)
+                .filter(row -> tokens.stream().allMatch(token -> matches(row, token)))
+                .sorted(comparator("docOrder"))
+                .map(row -> new RequirementSearchResponse.Item(row.requirementId(), label(row.reqNo()), row.latestText(),
+                        row.latestSection()))
+                .toList();
+        return new RequirementSearchResponse(items.size(), items);
     }
 
     public RequirementDetailResponse detail(Long userId, Long requirementId) {
