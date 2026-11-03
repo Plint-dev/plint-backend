@@ -10,6 +10,7 @@ import com.plint.domain.ai.repository.AiJobRepository;
 import com.plint.domain.aijob.dto.AiJobResponse;
 import com.plint.domain.document.dto.AnalyzeResponse;
 import com.plint.domain.document.service.DocumentAnalyzeService;
+import com.plint.domain.issue.service.IssueOptionService;
 import com.plint.global.auth.TeamPermission;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
@@ -24,6 +25,7 @@ public class AiJobService {
     private final AiJobRepository aiJobRepository;
     private final TeamPermission teamPermission;
     private final DocumentAnalyzeService documentAnalyzeService;
+    private final IssueOptionService issueOptionService;
 
     /**
      * 프로젝트 팀 멤버면 누구나 (프론트엔드가 2~3초마다 부름)
@@ -47,6 +49,7 @@ public class AiJobService {
         }
         return switch (job.getKind()) {
             case DOC_ANALYZE -> documentAnalyzeService.start(userId, job.getTargetId(), false);
+            case ISSUE_OPTIONS -> issueOptionService.retry(userId, job.getTargetId());
             // 다른 작업은 만드는 이슈에서 이어 붙임
             default -> throw new IllegalStateException("다시 시도를 아직 지원하지 않는 작업: " + job.getKind());
         };
