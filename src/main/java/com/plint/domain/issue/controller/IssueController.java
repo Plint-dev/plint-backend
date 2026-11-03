@@ -18,8 +18,10 @@ import com.plint.domain.issue.dto.IssueCreateRequest;
 import com.plint.domain.issue.dto.IssueCreateResponse;
 import com.plint.domain.issue.dto.IssueDetailResponse;
 import com.plint.domain.issue.dto.IssueListResponse;
+import com.plint.domain.issue.dto.IssueOptionsResponse;
 import com.plint.domain.issue.dto.IssueUpdateRequest;
 import com.plint.domain.issue.dto.IssueUpdateResponse;
+import com.plint.domain.issue.service.IssueOptionService;
 import com.plint.domain.issue.service.IssueService;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
@@ -30,6 +32,7 @@ import com.plint.global.security.LoginUser;
 public class IssueController {
 
     private final IssueService issueService;
+    private final IssueOptionService issueOptionService;
 
     @Operation(summary = "이슈 목록 조회 (ISS-01)",
             description = "팀 멤버 누구나. tab PENDING(기본) / MINE / REQUESTED_TO_ME / ALL, 결정 기한이 가까운 순")
@@ -61,6 +64,15 @@ public class IssueController {
     public ApiResponse<IssueDetailResponse> detail(@AuthenticationPrincipal LoginUser loginUser,
                                                    @PathVariable Long issueId) {
         return ApiResponse.success(issueService.detail(loginUser.id(), issueId));
+    }
+
+    @Operation(summary = "AI 참고 선택지 조회 (ISS-05)",
+            description = "팀 멤버 누구나. 처음 열면 만들기 시작해 GENERATING + jobId, 다 만들면 READY. "
+                    + "실패하면 FAILED + jobId (AI 작업 다시 시도). 결정된 이슈는 새로 만들지 않음")
+    @GetMapping("/issues/{issueId}/options")
+    public ApiResponse<IssueOptionsResponse> options(@AuthenticationPrincipal LoginUser loginUser,
+                                                     @PathVariable Long issueId) {
+        return ApiResponse.success(issueOptionService.options(loginUser.id(), issueId));
     }
 
     @Operation(summary = "이슈 담당자 · 기한 · 타입 변경 (ISS-04)", description = "관리자만, 결정 전 이슈만. 보낸 칸만 바뀜")
