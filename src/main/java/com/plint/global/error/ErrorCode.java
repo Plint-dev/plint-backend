@@ -62,6 +62,7 @@ public enum ErrorCode {
     PROJECT_404_NOT_FOUND(HttpStatus.NOT_FOUND, "프로젝트를 찾을 수 없습니다."),
     FILE_413_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "50MB 이하 파일만 올릴 수 있습니다."),
     FILE_415_NOT_PDF(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "PDF 파일만 올릴 수 있습니다."),
+    REQ_404_NOT_FOUND(HttpStatus.NOT_FOUND, "요구사항을 찾을 수 없습니다."),
     DOC_404_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND, "버전을 찾을 수 없습니다."),
     DOC_409_NOT_LATEST_VERSION(HttpStatus.CONFLICT, "최신 버전만 분석할 수 있습니다."),
     DOC_409_EXTRACTION_REMAINING(HttpStatus.CONFLICT, "확인할 추출 항목이 남아 있습니다."),
