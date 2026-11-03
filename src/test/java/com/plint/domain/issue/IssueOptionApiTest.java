@@ -68,6 +68,12 @@ class IssueOptionApiTest {
             ]}
             """;
 
+    // 관점이 없어 쓸 수 없는 답
+    private static final String NO_PERSPECTIVE = """
+            {"perspectives": [], "options": [
+              {"title": "가", "pros": ["좋음"], "cons": ["나쁨"]}, {"title": "나", "pros": ["좋음"], "cons": ["나쁨"]}]}
+            """;
+
     // 선택지가 하나뿐이라 쓸 수 없는 답
     private static final String ONE_OPTION = """
             {"perspectives": [], "options": [{"title": "하나뿐", "pros": ["좋음"], "cons": ["나쁨"]}]}
@@ -243,11 +249,30 @@ class IssueOptionApiTest {
         verify(claudeClient, times(2)).askJson(anyString(), anyString(), anyMap(), anyLong());
 
         long other = issue(2, "환불 기한 7일 ↔ 14일", "DISCUSSION");
-        when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong())).thenReturn(ONE_OPTION);
+        when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong()))
+                .thenReturn(ONE_OPTION)
+                .thenReturn(NO_PERSPECTIVE);
         long failed = data(options(member, other)).get("jobId").asLong();
         assertThat(waitForJob(failed)).isEqualTo("FAILED");
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM issue_options WHERE issue_id = ?", Integer.class, other))
                 .isZero();
+    }
+
+    @Test
+    void 실패한_뒤_결정된_이슈는_다시_시도할_수_없으니_실패를_보여주지_않는다() throws Exception {
+        when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong()))
+                .thenThrow(new AiCallException("AI 답이 끝까지 오지 않음"));
+        long failed = data(options(member)).get("jobId").asLong();
+        assertThat(waitForJob(failed)).isEqualTo("FAILED");
+
+        jdbcTemplate.update("UPDATE issues SET status = 'APPROVED' WHERE issue_id = ?", issueId);
+        options(member)
+                .andExpect(jsonPath("$.data.status").value("READY"))
+                .andExpect(jsonPath("$.data.jobId").doesNotExist())
+                .andExpect(jsonPath("$.data.items.length()").value(0));
+        retry(member, failed)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ISSUE_409_ALREADY_DECIDED"));
     }
 
     @Test
