@@ -193,6 +193,43 @@ class IssueApiTest {
     }
 
     @Test
+    void 고른_문장과_겹치는_요구사항을_자동으로_연결한다() throws Exception {
+        // R-01 = 10 ~ 35, R-02 = 40 ~ 62
+        long r3 = requirement(3, "{UX}", "주문 목록은 최신순으로 보여 준다.", 70);
+
+        // 20 ~ 45를 고르면 R-01 · R-02와 겹침. 직접 고른 R-03 · R-02 뒤에 붙고 R-02 중복은 하나로
+        long issueId = data(create(qa, """
+                {"title": "취소 기한 · 버튼", "issueType": "POLICY", "requirementIds": [%d, %d],
+                 "quote": {"versionId": %d, "start": 20, "end": 45, "text": "2시간 전까지 할 수 있다. 취소"}}
+                """.formatted(r3, r2, versionId)).andExpect(status().isCreated())).get("issueId").asLong();
+        assertThat(jdbcTemplate.queryForList("SELECT requirement_id FROM issue_requirements WHERE issue_id = ?",
+                Long.class, issueId)).containsExactlyInAnyOrder(r1, r2, r3);
+
+        // 끝 위치는 포함하지 않음: 35 ~ 40은 아무 요구사항과도 안 겹침
+        long none = data(create(qa, """
+                {"title": "사이 문장", "issueType": "POLICY",
+                 "quote": {"versionId": %d, "start": 35, "end": 40, "text": "사이"}}
+                """.formatted(versionId)).andExpect(status().isCreated())).get("issueId").asLong();
+        assertThat(jdbcTemplate.queryForList("SELECT requirement_id FROM issue_requirements WHERE issue_id = ?",
+                Long.class, none)).isEmpty();
+    }
+
+    @Test
+    void 자동으로_연결한_요구사항까지_합쳐_5개를_넘으면_막는다() throws Exception {
+        long r3 = requirement(3, "{POLICY}", "문장3", 100);
+        long r4 = requirement(4, "{POLICY}", "문장4", 110);
+        long r5 = requirement(5, "{POLICY}", "문장5", 120);
+        long r6 = requirement(6, "{POLICY}", "문장6", 130);
+        // 직접 고른 4개 + 고른 문장(10 ~ 45)에 걸린 R-01 · R-02 = 6개
+        create(qa, """
+                {"title": "많음", "issueType": "POLICY", "requirementIds": [%d, %d, %d, %d],
+                 "quote": {"versionId": %d, "start": 10, "end": 45, "text": "주문 취소는"}}
+                """.formatted(r3, r4, r5, r6, versionId))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("최대 5개")));
+    }
+
+    @Test
     void 올리기_입력_검사() throws Exception {
         create(qa, "{\"title\": \"  \", \"issueType\": \"DEV\"}").andExpect(status().isBadRequest());
         create(qa, "{\"title\": \"" + "가".repeat(201) + "\", \"issueType\": \"DEV\"}").andExpect(status().isBadRequest());
