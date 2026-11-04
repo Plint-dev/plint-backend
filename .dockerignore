@@ -1,0 +1,11 @@
+.git
+.github
+.gradle
+.idea
+build
+storage
+.env
+.env.*
+*.md
+compose*.yaml
+nginx
