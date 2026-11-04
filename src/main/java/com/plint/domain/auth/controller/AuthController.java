@@ -110,8 +110,12 @@ public class AuthController {
                 .body(ApiResponse.success(result.response()));
     }
 
-    @ApiErrors({ErrorCode.AUTH_400_INVALID_STATE,
-            ErrorCode.AUTH_401_OAUTH_FAILED})
+    // 실패해도 에러 JSON이 아니라 302로 /login?error=코드 이동
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "302",
+            description = "성공: 프론트엔드로 이동 + Refresh Token 쿠키. 실패: `/login?error=코드`로 이동 "
+                    + "(`AUTH_400_INVALID_STATE` 로그인 요청 만료 · `AUTH_401_OAUTH_FAILED` Google 로그인 실패 · "
+                    + "`AUTH_403_EMAIL_NOT_VERIFIED` 등 로그인 에러 코드)",
+            headers = @io.swagger.v3.oas.annotations.headers.Header(name = "Location", description = "이동할 주소"))
     @Operation(summary = "Google 로그인 콜백 (AUTH-06)",
             description = "Google이 부르는 주소. Refresh Token 쿠키를 설정하고 프론트엔드로 302 이동 (실패하면 /login?error=코드)")
     @GetMapping("/oauth2/google/callback")

@@ -1,5 +1,6 @@
 package com.plint.global.config;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,6 +23,13 @@ import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.customizers.OperationCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.MethodParameter;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ValueConstants;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.plint.global.error.ApiErrors;
 import com.plint.global.error.ErrorCode;
@@ -94,6 +102,7 @@ public class SwaggerConfig {
     @Bean
     public OperationCustomizer errorResponseCustomizer() {
         return (operation, handlerMethod) -> {
+            addErrors(operation, bindingErrors(handlerMethod));
             ApiErrors errors = handlerMethod.getMethodAnnotation(ApiErrors.class);
             if (errors != null) {
                 addErrors(operation, List.of(errors.value()));
@@ -125,6 +134,29 @@ public class SwaggerConfig {
                 });
             });
         };
+    }
+
+    /**
+     * 요청 값 바인딩에서 나는 공통 400: 문자열이 아닌 경로 · 쿼리 값 → 타입 오류, 필수 쿼리 값 → 값 없음, JSON 본문 → 형식 오류
+     */
+    private static List<ErrorCode> bindingErrors(HandlerMethod handlerMethod) {
+        List<ErrorCode> codes = new ArrayList<>();
+        for (MethodParameter parameter : handlerMethod.getMethodParameters()) {
+            RequestParam requestParam = parameter.getParameterAnnotation(RequestParam.class);
+            boolean bound = requestParam != null || parameter.hasParameterAnnotation(PathVariable.class);
+            if (bound && parameter.getParameterType() != String.class && parameter.getParameterType() != MultipartFile.class
+                    && !codes.contains(ErrorCode.COMMON_400_TYPE_MISMATCH)) {
+                codes.add(ErrorCode.COMMON_400_TYPE_MISMATCH);
+            }
+            if (requestParam != null && requestParam.required() && ValueConstants.DEFAULT_NONE.equals(requestParam.defaultValue())
+                    && !codes.contains(ErrorCode.COMMON_400_MISSING_PARAMETER)) {
+                codes.add(ErrorCode.COMMON_400_MISSING_PARAMETER);
+            }
+            if (parameter.hasParameterAnnotation(RequestBody.class) && !codes.contains(ErrorCode.COMMON_400_INVALID_JSON)) {
+                codes.add(ErrorCode.COMMON_400_INVALID_JSON);
+            }
+        }
+        return codes;
     }
 
     private static void addErrors(Operation operation, List<ErrorCode> codes) {
