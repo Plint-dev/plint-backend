@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.plint.domain.decision.dto.DecisionRequest;
 import com.plint.domain.decision.dto.DecisionResponse;
 import com.plint.domain.decision.service.DecisionService;
+import com.plint.global.error.ApiErrors;
+import com.plint.global.error.ErrorCode;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
 
@@ -22,6 +24,11 @@ public class DecisionController {
 
     private final DecisionService decisionService;
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.ISSUE_403_CANNOT_DECIDE,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.ISSUE_404_NOT_FOUND,
+            ErrorCode.ISSUE_409_ALREADY_DECIDED})
     @Operation(summary = "이슈 결정 (ISS-10)",
             description = "요구사항이 걸린 이슈는 관리자 기획자만, 안 걸린 이슈는 관리자 누구나. "
                     + "승인 + 요구사항이 걸린 이슈는 수정안(changes) 필수. 보류한 이슈는 다시 결정할 수 있음")

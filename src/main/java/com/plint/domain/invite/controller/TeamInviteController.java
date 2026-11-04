@@ -23,6 +23,8 @@ import com.plint.domain.invite.dto.TeamInviteRejectResponse;
 import com.plint.domain.invite.dto.TeamInviteResendResponse;
 import com.plint.domain.invite.dto.TeamInviteResponse;
 import com.plint.domain.invite.service.TeamInviteService;
+import com.plint.global.error.ApiErrors;
+import com.plint.global.error.ErrorCode;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
 
@@ -33,6 +35,12 @@ public class TeamInviteController {
 
     private final TeamInviteService teamInviteService;
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.INVITE_409_PENDING,
+            ErrorCode.TEAM_409_ALREADY_MEMBER,
+            ErrorCode.INVITE_503_MAIL_SEND_FAILED})
     @Operation(summary = "멤버 초대 (TEAM-11)", description = "대표 관리자만. email을 비우면 링크만 만듦")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -42,6 +50,8 @@ public class TeamInviteController {
         return ApiResponse.success(teamInviteService.create(loginUser.id(), teamId, request));
     }
 
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER})
     @Operation(summary = "초대 중 목록 조회 (TEAM-12)", description = "대표 관리자만")
     @GetMapping
     public ApiResponse<List<TeamInviteResponse>> list(@AuthenticationPrincipal LoginUser loginUser,
@@ -49,6 +59,11 @@ public class TeamInviteController {
         return ApiResponse.success(teamInviteService.list(loginUser.id(), teamId));
     }
 
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.INVITE_404_NOT_FOUND,
+            ErrorCode.INVITE_409_ALREADY_ACCEPTED,
+            ErrorCode.INVITE_503_MAIL_SEND_FAILED})
     @Operation(summary = "초대 다시 보내기 (TEAM-13)", description = "대표 관리자만. 만료일 다시 3일")
     @PostMapping("/{inviteId}/resend")
     public ApiResponse<TeamInviteResendResponse> resend(@AuthenticationPrincipal LoginUser loginUser,
@@ -56,6 +71,10 @@ public class TeamInviteController {
         return ApiResponse.success(teamInviteService.resend(loginUser.id(), teamId, inviteId));
     }
 
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.INVITE_404_NOT_FOUND,
+            ErrorCode.INVITE_409_ALREADY_ACCEPTED})
     @Operation(summary = "초대 취소 · 삭제 (TEAM-14)", description = "대표 관리자만. 수락 전 · 만료된 초대")
     @DeleteMapping("/{inviteId}")
     public ApiResponse<Void> cancel(@AuthenticationPrincipal LoginUser loginUser,
@@ -64,6 +83,10 @@ public class TeamInviteController {
         return ApiResponse.success();
     }
 
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.INVITE_404_NOT_FOUND,
+            ErrorCode.INVITE_409_NOT_ACCEPTED})
     @Operation(summary = "승인 대기 멤버 승인 (TEAM-15)", description = "대표 관리자만")
     @PostMapping("/{inviteId}/approve")
     public ApiResponse<TeamInviteApproveResponse> approve(@AuthenticationPrincipal LoginUser loginUser,
@@ -71,6 +94,10 @@ public class TeamInviteController {
         return ApiResponse.success(teamInviteService.approve(loginUser.id(), teamId, inviteId));
     }
 
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.INVITE_404_NOT_FOUND,
+            ErrorCode.INVITE_409_NOT_ACCEPTED})
     @Operation(summary = "승인 대기 멤버 거절 (TEAM-16)", description = "대표 관리자만")
     @PostMapping("/{inviteId}/reject")
     public ApiResponse<TeamInviteRejectResponse> reject(@AuthenticationPrincipal LoginUser loginUser,

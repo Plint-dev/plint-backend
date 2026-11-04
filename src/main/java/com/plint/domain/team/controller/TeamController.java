@@ -23,6 +23,8 @@ import com.plint.domain.team.dto.TeamCreateResponse;
 import com.plint.domain.team.dto.TeamResponse;
 import com.plint.domain.team.dto.TeamUpdateResponse;
 import com.plint.domain.team.service.TeamService;
+import com.plint.global.error.ApiErrors;
+import com.plint.global.error.ErrorCode;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
 
@@ -33,6 +35,7 @@ public class TeamController {
 
     private final TeamService teamService;
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION})
     @Operation(summary = "팀 만들기 (TEAM-01)", description = "만든 사람이 대표 관리자. 이름 · 직무를 비우면 \"이름의 팀\" · 기획")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -41,12 +44,17 @@ public class TeamController {
         return ApiResponse.success(teamService.create(loginUser.id(), request));
     }
 
+    @ApiErrors({ErrorCode.TEAM_403_NOT_MEMBER})
     @Operation(summary = "팀 정보 조회 (TEAM-02)")
     @GetMapping("/{teamId}")
     public ApiResponse<TeamResponse> get(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long teamId) {
         return ApiResponse.success(teamService.get(loginUser.id(), teamId));
     }
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.TEAM_400_LOGO_UPLOAD_NOT_SUPPORTED,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER})
     @Operation(summary = "팀 이름 · 로고 변경 (TEAM-10)", description = "대표 관리자만. 로고 파일 업로드는 파일 저장소 준비 후 지원")
     @PatchMapping(value = "/{teamId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<TeamUpdateResponse> update(@AuthenticationPrincipal LoginUser loginUser,

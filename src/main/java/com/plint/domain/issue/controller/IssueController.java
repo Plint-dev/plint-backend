@@ -23,6 +23,8 @@ import com.plint.domain.issue.dto.IssueUpdateRequest;
 import com.plint.domain.issue.dto.IssueUpdateResponse;
 import com.plint.domain.issue.service.IssueOptionService;
 import com.plint.domain.issue.service.IssueService;
+import com.plint.global.error.ApiErrors;
+import com.plint.global.error.ErrorCode;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
 
@@ -34,6 +36,9 @@ public class IssueController {
     private final IssueService issueService;
     private final IssueOptionService issueOptionService;
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND})
     @Operation(summary = "이슈 목록 조회 (ISS-01)",
             description = "팀 멤버 누구나. tab PENDING(기본) / MINE / REQUESTED_TO_ME / ALL, 결정 기한이 가까운 순")
     @GetMapping("/projects/{projectId}/issues")
@@ -49,6 +54,11 @@ public class IssueController {
                 blankToNull(source), blankToNull(q), requirementId, page, size)));
     }
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND,
+            ErrorCode.DOC_409_NOT_LATEST_VERSION,
+            ErrorCode.ISSUE_409_OPEN_ISSUE_EXISTS})
     @Operation(summary = "이슈 올리기 (ISS-02)",
             description = "팀 멤버 누구나. 담당자를 비우면 기본 담당자 규칙, 같은 요구사항에 진행 중 이슈가 있으면 409")
     @PostMapping("/projects/{projectId}/issues")
@@ -59,6 +69,8 @@ public class IssueController {
         return ApiResponse.success(issueService.create(loginUser.id(), projectId, request));
     }
 
+    @ApiErrors({ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.ISSUE_404_NOT_FOUND})
     @Operation(summary = "이슈 상세 조회 (ISS-03)", description = "팀 멤버 누구나. permissions로 결정 · 의견 요청 · 의견 쓰기 버튼")
     @GetMapping("/issues/{issueId}")
     public ApiResponse<IssueDetailResponse> detail(@AuthenticationPrincipal LoginUser loginUser,
@@ -66,6 +78,8 @@ public class IssueController {
         return ApiResponse.success(issueService.detail(loginUser.id(), issueId));
     }
 
+    @ApiErrors({ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.ISSUE_404_NOT_FOUND})
     @Operation(summary = "AI 참고 선택지 조회 (ISS-05)",
             description = "팀 멤버 누구나. 처음 열면 만들기 시작해 GENERATING + jobId, 다 만들면 READY. "
                     + "실패하면 FAILED + jobId (AI 작업 다시 시도). 결정된 이슈는 새로 만들지 않음")
@@ -75,6 +89,11 @@ public class IssueController {
         return ApiResponse.success(issueOptionService.options(loginUser.id(), issueId));
     }
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.ISSUE_404_NOT_FOUND,
+            ErrorCode.ISSUE_409_ALREADY_DECIDED})
     @Operation(summary = "이슈 담당자 · 기한 · 타입 변경 (ISS-04)", description = "관리자만, 결정 전 이슈만. 보낸 칸만 바뀜")
     @PatchMapping("/issues/{issueId}")
     public ApiResponse<IssueUpdateResponse> update(@AuthenticationPrincipal LoginUser loginUser,

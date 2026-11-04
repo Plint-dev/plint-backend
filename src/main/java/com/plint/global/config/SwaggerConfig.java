@@ -1,5 +1,7 @@
 package com.plint.global.config;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -7,7 +9,13 @@ import java.util.Set;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.examples.Example;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.Content;
+import io.swagger.v3.oas.models.media.MediaType;
+import io.swagger.v3.oas.models.responses.ApiResponse;
+import io.swagger.v3.oas.models.responses.ApiResponses;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.tags.Tag;
@@ -15,6 +23,16 @@ import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.customizers.OperationCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.MethodParameter;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ValueConstants;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.multipart.MultipartFile;
+
+import com.plint.global.error.ApiErrors;
+import com.plint.global.error.ErrorCode;
 
 @Configuration
 public class SwaggerConfig {
@@ -80,7 +98,21 @@ public class SwaggerConfig {
         };
     }
 
-    // 인증 API(SecurityConfig의 permitAll)는 자물쇠 표시 제거
+    // API마다 @ApiErrors로 적은 에러 + 모든 API 공통 500을 상태 코드별 예시로
+    @Bean
+    public OperationCustomizer errorResponseCustomizer() {
+        return (operation, handlerMethod) -> {
+            addErrors(operation, bindingErrors(handlerMethod));
+            ApiErrors errors = handlerMethod.getMethodAnnotation(ApiErrors.class);
+            if (errors != null) {
+                addErrors(operation, List.of(errors.value()));
+            }
+            addErrors(operation, List.of(ErrorCode.COMMON_500_INTERNAL_ERROR));
+            return operation;
+        };
+    }
+
+    // 인증 API(SecurityConfig의 permitAll)는 자물쇠 표시 제거, 나머지는 401(로그인 필요 · 토큰 만료) 추가
     @Bean
     public OpenApiCustomizer publicPathCustomizer() {
         return openApi -> {
@@ -94,8 +126,73 @@ public class SwaggerConfig {
                 if (path.equals(PUBLIC_GET_PATH) && pathItem.getGet() != null) {
                     pathItem.getGet().setSecurity(List.of());
                 }
+                pathItem.readOperations().forEach(operation -> {
+                    if (operation.getSecurity() == null || !operation.getSecurity().isEmpty()) {
+                        addErrors(operation, List.of(ErrorCode.COMMON_401_UNAUTHORIZED, ErrorCode.AUTH_401_TOKEN_EXPIRED));
+                    }
+                    sortResponses(operation);
+                });
             });
         };
+    }
+
+    /**
+     * 요청 값 바인딩에서 나는 공통 400: 문자열이 아닌 경로 · 쿼리 값 → 타입 오류, 필수 쿼리 값 → 값 없음, JSON 본문 → 형식 오류
+     */
+    private static List<ErrorCode> bindingErrors(HandlerMethod handlerMethod) {
+        List<ErrorCode> codes = new ArrayList<>();
+        for (MethodParameter parameter : handlerMethod.getMethodParameters()) {
+            RequestParam requestParam = parameter.getParameterAnnotation(RequestParam.class);
+            boolean bound = requestParam != null || parameter.hasParameterAnnotation(PathVariable.class);
+            if (bound && parameter.getParameterType() != String.class && parameter.getParameterType() != MultipartFile.class
+                    && !codes.contains(ErrorCode.COMMON_400_TYPE_MISMATCH)) {
+                codes.add(ErrorCode.COMMON_400_TYPE_MISMATCH);
+            }
+            if (requestParam != null && requestParam.required() && ValueConstants.DEFAULT_NONE.equals(requestParam.defaultValue())
+                    && !codes.contains(ErrorCode.COMMON_400_MISSING_PARAMETER)) {
+                codes.add(ErrorCode.COMMON_400_MISSING_PARAMETER);
+            }
+            if (parameter.hasParameterAnnotation(RequestBody.class) && !codes.contains(ErrorCode.COMMON_400_INVALID_JSON)) {
+                codes.add(ErrorCode.COMMON_400_INVALID_JSON);
+            }
+        }
+        return codes;
+    }
+
+    private static void addErrors(Operation operation, List<ErrorCode> codes) {
+        if (operation.getResponses() == null) {
+            operation.setResponses(new ApiResponses());
+        }
+        for (ErrorCode code : codes) {
+            String status = String.valueOf(code.getStatus().value());
+            ApiResponse response = operation.getResponses().computeIfAbsent(status, key -> new ApiResponse()
+                    .description(code.getStatus().getReasonPhrase())
+                    .content(new Content().addMediaType(org.springframework.http.MediaType.APPLICATION_JSON_VALUE,
+                            new MediaType())));
+            MediaType json = response.getContent().get(org.springframework.http.MediaType.APPLICATION_JSON_VALUE);
+            if (json.getExamples() != null && json.getExamples().containsKey(code.getCode())) {
+                continue;
+            }
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("success", false);
+            body.put("code", code.getCode());
+            body.put("message", code.getMessage());
+            body.put("data", null);
+            json.addExamples(code.getCode(), new Example().summary(code.getCode()).value(body));
+            response.description(response.getDescription() + "\n- `" + code.getCode() + "` " + code.getMessage());
+        }
+    }
+
+    // 200 → 400 → 401 … 순서로
+    private static void sortResponses(Operation operation) {
+        if (operation.getResponses() == null) {
+            return;
+        }
+        ApiResponses sorted = new ApiResponses();
+        operation.getResponses().entrySet().stream()
+                .sorted(Map.Entry.comparingByKey(Comparator.naturalOrder()))
+                .forEach(entry -> sorted.addApiResponse(entry.getKey(), entry.getValue()));
+        operation.setResponses(sorted);
     }
 
     private static Tag findDomainTag(String packageName) {

@@ -30,6 +30,8 @@ import com.plint.domain.document.dto.VersionFileResponse;
 import com.plint.domain.document.service.DocumentAnalyzeService;
 import com.plint.domain.document.service.DocumentEditService;
 import com.plint.domain.document.service.DocumentQueryService;
+import com.plint.global.error.ApiErrors;
+import com.plint.global.error.ErrorCode;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
 
@@ -42,6 +44,8 @@ public class DocumentController {
     private final DocumentEditService documentEditService;
     private final DocumentQueryService documentQueryService;
 
+    @ApiErrors({ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.DOC_404_VERSION_NOT_FOUND})
     @Operation(summary = "버전 원문 조회 (DOC-04)",
             description = "프로젝트 팀 멤버. 원문(편집기 JSON) · 섹션 · 추출 확인 항목 · 원본 PDF 10분 링크. 이전 버전은 readOnly")
     @GetMapping
@@ -50,6 +54,9 @@ public class DocumentController {
         return ApiResponse.success(documentQueryService.version(loginUser.id(), versionId));
     }
 
+    @ApiErrors({ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.DOC_404_VERSION_NOT_FOUND,
+            ErrorCode.DOC_409_NOT_ANALYZED})
     @Operation(summary = "원문 검토 조회 (DOC-10)",
             description = "프로젝트 팀 멤버, 분석이 끝난 버전만. 요구사항 밑줄 · 이슈 패널(심각도 높은 순, 같으면 문서 순서) · 진행률")
     @GetMapping("/review")
@@ -61,6 +68,13 @@ public class DocumentController {
         return ApiResponse.success(documentQueryService.review(loginUser.id(), versionId, field, detectGroups, status));
     }
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.DOC_404_VERSION_NOT_FOUND,
+            ErrorCode.AI_409_ALREADY_RUNNING,
+            ErrorCode.DOC_409_ALREADY_ANALYZED,
+            ErrorCode.DOC_409_NOT_LATEST_VERSION})
     @Operation(summary = "추출 확인 · 원문 수정 (DOC-05)",
             description = "관리자 기획자 · 최신 버전 · 분석 전만. content(편집기 JSON)와 checks(CONFIRM / EDIT / REOPEN) 중 하나 이상")
     @PatchMapping
@@ -70,6 +84,16 @@ public class DocumentController {
         return ApiResponse.success(documentEditService.edit(loginUser.id(), versionId, request));
     }
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.DOC_404_VERSION_NOT_FOUND,
+            ErrorCode.DOC_409_ALREADY_ANALYZED,
+            ErrorCode.DOC_409_NOT_LATEST_VERSION,
+            ErrorCode.FILE_413_TOO_LARGE,
+            ErrorCode.FILE_415_NOT_PDF,
+            ErrorCode.DOC_422_PDF_ENCRYPTED,
+            ErrorCode.DOC_422_PDF_NO_TEXT})
     @Operation(summary = "추출 확인 중 파일 다시 올리기 (DOC-06)",
             description = "관리자 기획자 · 최신 버전 · 분석 시작 전(EXTRACTED · CHECKING)만. form-data로 file(PDF) 또는 text 중 하나")
     @PutMapping(value = "/file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -80,6 +104,13 @@ public class DocumentController {
         return ApiResponse.success(documentEditService.replaceFile(loginUser.id(), versionId, file, text));
     }
 
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.DOC_404_VERSION_NOT_FOUND,
+            ErrorCode.AI_409_ALREADY_RUNNING,
+            ErrorCode.DOC_409_ALREADY_ANALYZED,
+            ErrorCode.DOC_409_EXTRACTION_REMAINING,
+            ErrorCode.DOC_409_NOT_LATEST_VERSION})
     @Operation(summary = "AI 분석 시작 (DOC-07)", description = "관리자 기획자만. 202와 jobId를 바로 주고 분석은 비동기로 진행")
     @PostMapping("/analyze")
     @ResponseStatus(HttpStatus.ACCEPTED)
