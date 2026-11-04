@@ -1,0 +1,34 @@
+package com.plint.domain.decision.controller;
+
+import io.swagger.v3.oas.annotations.Operation;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.plint.domain.decision.dto.DecisionRequest;
+import com.plint.domain.decision.dto.DecisionResponse;
+import com.plint.domain.decision.service.DecisionService;
+import com.plint.global.response.ApiResponse;
+import com.plint.global.security.LoginUser;
+
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/v1")
+public class DecisionController {
+
+    private final DecisionService decisionService;
+
+    @Operation(summary = "이슈 결정 (ISS-10)",
+            description = "요구사항이 걸린 이슈는 관리자 기획자만, 안 걸린 이슈는 관리자 누구나. "
+                    + "승인 + 요구사항이 걸린 이슈는 수정안(changes) 필수. 보류한 이슈는 다시 결정할 수 있음")
+    @PostMapping("/issues/{issueId}/decision")
+    public ApiResponse<DecisionResponse> decide(@AuthenticationPrincipal LoginUser loginUser,
+                                                @PathVariable Long issueId,
+                                                @RequestBody DecisionRequest request) {
+        return ApiResponse.success(decisionService.decide(loginUser.id(), issueId, request));
+    }
+}

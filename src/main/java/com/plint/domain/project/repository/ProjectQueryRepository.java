@@ -8,6 +8,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import com.plint.domain.project.dto.HomeResponse.ChangeNotice;
+import com.plint.domain.project.dto.HomeResponse.IssueToDecide;
+import com.plint.domain.project.dto.HomeResponse.OpinionRequest;
 import com.plint.domain.project.dto.HomeResponse.Recruiting;
 import com.plint.domain.project.dto.ProjectSummaryResponse;
 
@@ -130,5 +132,93 @@ public class ProjectQueryRepository {
                         rs.getInt("open_posts"), rs.getInt("new_applicants"), rs.getInt("interviews_today")))
                 .optional()
                 .filter(recruiting -> recruiting.openPosts() > 0);
+    }
+
+    private static final String OPEN_ISSUE = "i.status IN ('DISCUSSION', 'REQUESTING', 'HELD')";
+
+    /**
+     * 결정 기한이 가까운 순 (기한 없는 이슈는 뒤, 같으면 최근 이슈 먼저)
+     */
+    public List<IssueToDecide> findIssuesToDecide(Long projectId, int limit) {
+        return jdbcClient.sql("""
+                        SELECT i.issue_id, i.issue_no, i.title, i.issue_type, i.detect_type, i.severity, i.deadline,
+                               (SELECT COUNT(*) FROM issue_options io WHERE io.issue_id = i.issue_id) AS options,
+                               (SELECT COUNT(*) FILTER (WHERE o.answered_at IS NOT NULL) FROM opinion_requests req
+                                JOIN opinions o ON o.opinion_request_id = req.opinion_request_id
+                                WHERE req.issue_id = i.issue_id) AS answered,
+                               (SELECT COUNT(*) FROM opinion_requests req
+                                JOIN opinions o ON o.opinion_request_id = req.opinion_request_id
+                                WHERE req.issue_id = i.issue_id) AS requested,
+                               (SELECT COUNT(*) FROM tasks t
+                                WHERE t.requirement_id IN (SELECT ir.requirement_id FROM issue_requirements ir
+                                                           WHERE ir.issue_id = i.issue_id)
+                                  AND t.status IN ('TODO', 'IN_PROGRESS')) AS blocked
+                        FROM issues i
+                        WHERE i.project_id = :projectId AND %s
+                        ORDER BY i.deadline NULLS LAST, i.issue_no DESC
+                        LIMIT :limit
+                        """.formatted(OPEN_ISSUE))
+                .param("projectId", projectId)
+                .param("limit", limit)
+                .query((rs, rowNum) -> new IssueToDecide(rs.getLong("issue_id"), "I-%02d".formatted(rs.getInt("issue_no")),
+                        rs.getString("title"), rs.getString("issue_type"), rs.getString("detect_type"),
+                        rs.getString("severity"), rs.getDate("deadline") == null ? null : rs.getDate("deadline").toLocalDate(),
+                        rs.getInt("options"), rs.getInt("answered"), rs.getInt("requested"), rs.getInt("blocked")))
+                .list();
+    }
+
+    /**
+     * 결정 전 이슈 수와 그중 결정 기한이 오늘이거나 지난 수 (KST)
+     */
+    public record OpenIssues(int open, int due) {
+    }
+
+    public OpenIssues countOpenIssues(Long projectId) {
+        return jdbcClient.sql("""
+                        SELECT COUNT(*) AS open,
+                               COUNT(*) FILTER (WHERE i.deadline <= (now() AT TIME ZONE 'Asia/Seoul')::date) AS due
+                        FROM issues i WHERE i.project_id = :projectId AND %s
+                        """.formatted(OPEN_ISSUE))
+                .param("projectId", projectId)
+                .query((rs, rowNum) -> new OpenIssues(rs.getInt("open"), rs.getInt("due")))
+                .single();
+    }
+
+    /**
+     * 안 읽은 의견 답 도착 알림 중 이 프로젝트 것
+     */
+    public int countUnreadOpinionAnswers(Long userId, Long projectId) {
+        return jdbcClient.sql("""
+                        SELECT COUNT(*) FROM notifications
+                        WHERE user_id = :userId AND type = 'OPINION_ANSWERED' AND read_at IS NULL
+                          AND payload ->> 'projectId' = CAST(:projectId AS text)
+                        """)
+                .param("userId", userId)
+                .param("projectId", projectId)
+                .query(Integer.class)
+                .single();
+    }
+
+    /**
+     * 결정 전 이슈의 나에게 온 의견 요청. 아직 안 쓴 것 먼저, 그다음 답 기한이 가까운 순
+     */
+    public List<OpinionRequest> findMyOpinionRequests(Long userId, Long projectId) {
+        return jdbcClient.sql("""
+                        SELECT o.opinion_id, i.issue_id, i.issue_no, i.title, rb.name AS requester, req.deadline,
+                               o.answered_at IS NOT NULL AS answered
+                        FROM opinions o
+                        JOIN opinion_requests req ON req.opinion_request_id = o.opinion_request_id
+                        JOIN issues i ON i.issue_id = req.issue_id
+                        JOIN users rb ON rb.user_id = req.requested_by
+                        WHERE o.user_id = :userId AND i.project_id = :projectId AND %s
+                        ORDER BY o.answered_at IS NOT NULL, req.deadline NULLS LAST, o.opinion_id DESC
+                        """.formatted(OPEN_ISSUE))
+                .param("userId", userId)
+                .param("projectId", projectId)
+                .query((rs, rowNum) -> new OpinionRequest(rs.getLong("opinion_id"), rs.getLong("issue_id"),
+                        "I-%02d".formatted(rs.getInt("issue_no")), rs.getString("title"), rs.getString("requester"),
+                        rs.getDate("deadline") == null ? null : rs.getDate("deadline").toLocalDate(),
+                        rs.getBoolean("answered")))
+                .list();
     }
 }

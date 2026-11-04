@@ -125,7 +125,6 @@ public class IssueService {
             throw invalid("제목은 " + TITLE_LIMIT + "자까지 쓸 수 있어요.");
         }
         IssueType type = issueType(request.issueType(), true);
-        List<Long> requirementIds = requirementIds(projectId, request.requirementIds());
         validateDeadline(request.deadline());
         if (request.feedbackId() != null && jdbcClient
                 .sql("SELECT 1 FROM feedbacks WHERE feedback_id = :id AND project_id = :projectId")
@@ -136,6 +135,8 @@ public class IssueService {
         }
         Long latestVersionId = latestVersionId(projectId);
         IssueWriteRepository.Quote quote = quote(request.quote(), latestVersionId);
+        List<Long> requirementIds = requirementIds(projectId, request.requirementIds(),
+                quote == null ? List.of() : quotedRequirementIds(latestVersionId, quote));
 
         issueWriteRepository.lockProject(projectId);
         Optional<Integer> openIssue = issueQueryRepository.openIssueOn(requirementIds);
@@ -289,23 +290,54 @@ public class IssueService {
         }
     }
 
-    private List<Long> requirementIds(Long projectId, List<Long> ids) {
-        if (ids == null || ids.isEmpty()) {
-            return List.of();
+    /**
+     * 고른 요구사항 + 고른 문장(quote)과 겹치는 요구사항. 중복을 빼고 합친 뒤 최대 개수 검사
+     */
+    private List<Long> requirementIds(Long projectId, List<Long> ids, List<Long> quotedIds) {
+        LinkedHashSet<Long> merged = new LinkedHashSet<>();
+        if (ids != null && !ids.isEmpty()) {
+            if (ids.contains(null)) {
+                throw invalid("요구사항 id가 비어 있습니다.");
+            }
+            List<Long> distinct = List.copyOf(new LinkedHashSet<>(ids));
+            if (distinct.size() > MAX_REQUIREMENTS) {
+                throw tooManyRequirements();
+            }
+            int found = jdbcClient.sql("SELECT COUNT(*) FROM requirements WHERE project_id = :projectId AND requirement_id IN (:ids)")
+                    .param("projectId", projectId)
+                    .param("ids", distinct)
+                    .query(Integer.class)
+                    .single();
+            if (found != distinct.size()) {
+                throw invalid("이 프로젝트의 요구사항이 아닙니다.");
+            }
+            merged.addAll(distinct);
         }
-        List<Long> distinct = List.copyOf(new LinkedHashSet<>(ids));
-        if (distinct.size() > MAX_REQUIREMENTS) {
-            throw invalid("한 이슈에 관련된 요구사항은 최대 " + MAX_REQUIREMENTS + "개까지 지정할 수 있습니다.");
+        merged.addAll(quotedIds);
+        if (merged.size() > MAX_REQUIREMENTS) {
+            throw tooManyRequirements();
         }
-        int found = jdbcClient.sql("SELECT COUNT(*) FROM requirements WHERE project_id = :projectId AND requirement_id IN (:ids)")
-                .param("projectId", projectId)
-                .param("ids", distinct)
-                .query(Integer.class)
-                .single();
-        if (found != distinct.size()) {
-            throw invalid("이 프로젝트의 요구사항이 아닙니다.");
-        }
-        return distinct;
+        return List.copyOf(merged);
+    }
+
+    // 최신 버전에서 고른 문장 위치와 한 글자라도 겹치는 요구사항 (문서 순서)
+    private List<Long> quotedRequirementIds(Long versionId, IssueWriteRepository.Quote quote) {
+        return jdbcClient.sql("""
+                        SELECT rr.requirement_id FROM requirement_revisions rr
+                        JOIN requirements r ON r.requirement_id = rr.requirement_id
+                        WHERE rr.document_version_id = :versionId AND r.deleted_in_version_id IS NULL
+                          AND rr.start_offset < :end AND rr.end_offset > :start
+                        ORDER BY rr.start_offset, r.req_no
+                        """)
+                .param("versionId", versionId)
+                .param("start", quote.start())
+                .param("end", quote.end())
+                .query(Long.class)
+                .list();
+    }
+
+    private static BusinessException tooManyRequirements() {
+        return invalid("한 이슈에 관련된 요구사항은 최대 " + MAX_REQUIREMENTS + "개까지 지정할 수 있습니다.");
     }
 
     private static void validateDeadline(LocalDate deadline) {
