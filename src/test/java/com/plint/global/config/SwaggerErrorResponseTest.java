@@ -55,6 +55,30 @@ class SwaggerErrorResponseTest {
     }
 
     @Test
+    void 요청_값_바인딩_400을_자동으로_붙인다() throws Exception {
+        JsonNode paths = docs().get("paths");
+
+        // 숫자 경로 값 + JSON 본문
+        assertThat(examples(paths.get("/api/v1/issues/{issueId}/decision").get("post"), "400"))
+                .contains("COMMON_400_TYPE_MISMATCH", "COMMON_400_INVALID_JSON", "COMMON_400_VALIDATION");
+        // 숫자 쿼리 값만, 본문 없음
+        assertThat(examples(paths.get("/api/v1/projects/{projectId}/issues").get("get"), "400"))
+                .contains("COMMON_400_TYPE_MISMATCH").doesNotContain("COMMON_400_INVALID_JSON");
+        // 문자열 경로 값만이면 타입 오류 없음
+        assertThat(paths.get("/api/v1/invites/{token}").get("get").get("responses").has("400")).isFalse();
+    }
+
+    @Test
+    void Google_콜백은_실패해도_302로_이동한다고_적는다() throws Exception {
+        JsonNode responses = docs().get("paths").get("/api/v1/auth/oauth2/google/callback").get("get").get("responses");
+
+        assertThat(responses.has("302")).isTrue();
+        assertThat(responses.get("302").get("description").asString()).contains("/login?error=", "AUTH_401_OAUTH_FAILED");
+        assertThat(responses.has("400")).isFalse();
+        assertThat(responses.has("401")).isFalse();
+    }
+
+    @Test
     void 모든_API에_실패_응답이_하나_이상_있다() throws Exception {
         List<String> missing = new ArrayList<>();
         docs().get("paths").properties().forEach(path -> path.getValue().properties().forEach(op -> {
@@ -63,6 +87,11 @@ class SwaggerErrorResponseTest {
             }
         }));
         assertThat(missing).isEmpty();
+    }
+
+    private static List<String> examples(JsonNode operation, String status) {
+        return List.copyOf(operation.get("responses").get(status).get("content").get("application/json").get("examples")
+                .propertyNames());
     }
 
     private JsonNode docs() throws Exception {
