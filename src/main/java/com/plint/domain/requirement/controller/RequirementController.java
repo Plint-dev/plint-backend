@@ -21,6 +21,8 @@ import com.plint.domain.requirement.dto.RequirementListResponse;
 import com.plint.domain.requirement.dto.RequirementSearchResponse;
 import com.plint.domain.requirement.service.RequirementPriorityService;
 import com.plint.domain.requirement.service.RequirementQueryService;
+import com.plint.global.error.ApiErrors;
+import com.plint.global.error.ErrorCode;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
 
@@ -32,6 +34,10 @@ public class RequirementController {
     private final RequirementQueryService requirementQueryService;
     private final RequirementPriorityService requirementPriorityService;
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND})
     @Operation(summary = "요구사항 목록 조회 (REQ-01)",
             description = "기획 직무만. 최신 버전 기준. q는 문장 · R-번호 (띄어쓰기는 AND), 최신 버전에서 빠진 요구사항은 change=DELETED일 때만")
     @GetMapping("/projects/{projectId}/requirements")
@@ -50,6 +56,9 @@ public class RequirementController {
                         change, sort, page, size)));
     }
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND})
     @Operation(summary = "요구사항 검색 (ISS-12)", description = "이슈 올릴 때 연결용. 직무와 상관없이 팀 멤버 누구나, q는 문장 · R-번호")
     @GetMapping("/projects/{projectId}/requirements/search")
     public ApiResponse<RequirementSearchResponse> search(@AuthenticationPrincipal LoginUser loginUser,
@@ -58,6 +67,10 @@ public class RequirementController {
         return ApiResponse.success(requirementQueryService.search(loginUser.id(), projectId, q));
     }
 
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND,
+            ErrorCode.REQ_404_NOT_FOUND})
     @Operation(summary = "요구사항 상세 조회 (REQ-02)", description = "기획 직무만. 지금 문장 · 직전 문장 · 바꾼 결정 · 섹션 · 미결 이슈")
     @GetMapping("/requirements/{requirementId}")
     public ApiResponse<RequirementDetailResponse> detail(@AuthenticationPrincipal LoginUser loginUser,
@@ -65,6 +78,11 @@ public class RequirementController {
         return ApiResponse.success(requirementQueryService.detail(loginUser.id(), requirementId));
     }
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND,
+            ErrorCode.REQ_404_NOT_FOUND})
     @Operation(summary = "요구사항 우선순위 변경 (REQ-03)",
             description = "관리자 기획자만. MUST / SHOULD / COULD / EXCLUDED, 고르면 AI 추천이 확정값이 됨")
     @PatchMapping("/requirements/{requirementId}")

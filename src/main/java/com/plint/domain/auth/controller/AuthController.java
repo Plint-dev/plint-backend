@@ -29,9 +29,11 @@ import com.plint.domain.auth.dto.LoginResult;
 import com.plint.domain.auth.dto.SignupRequest;
 import com.plint.domain.auth.dto.SignupResponse;
 import com.plint.domain.auth.dto.TokenRefreshResponse;
-import com.plint.domain.auth.service.AuthService;
 import com.plint.domain.auth.repository.OAuthStateRepository;
+import com.plint.domain.auth.service.AuthService;
 import com.plint.domain.auth.service.GoogleLoginService;
+import com.plint.global.error.ApiErrors;
+import com.plint.global.error.ErrorCode;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
 import com.plint.global.security.jwt.OAuthStateCookie;
@@ -47,12 +49,25 @@ public class AuthController {
     private final RefreshTokenCookie refreshTokenCookie;
     private final OAuthStateCookie oAuthStateCookie;
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.AUTH_404_USER_NOT_FOUND,
+            ErrorCode.AUTH_409_EMAIL_ALREADY_VERIFIED,
+            ErrorCode.AUTH_409_PASSWORD_ALREADY_SET,
+            ErrorCode.AUTH_429_TOO_MANY_REQUESTS,
+            ErrorCode.AUTH_503_MAIL_SEND_FAILED})
     @Operation(summary = "이메일 인증 코드 보내기 (AUTH-01)")
     @PostMapping("/email/code")
     public ApiResponse<EmailCodeSendResponse> sendEmailCode(@Valid @RequestBody EmailCodeSendRequest request) {
         return ApiResponse.success(authService.sendEmailCode(request));
     }
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.AUTH_400_CODE_INVALID,
+            ErrorCode.AUTH_400_PASSWORD_MISMATCH,
+            ErrorCode.AUTH_400_PASSWORD_TOO_LONG,
+            ErrorCode.AUTH_404_USER_NOT_FOUND,
+            ErrorCode.AUTH_409_PASSWORD_ALREADY_SET,
+            ErrorCode.AUTH_410_CODE_EXPIRED})
     @Operation(summary = "이메일 인증 코드 확인 (AUTH-02)",
             description = "purpose가 ADD_PASSWORD면 Google 계정에 password를 새 비밀번호로 추가. Refresh Token은 httpOnly 쿠키로 내려감")
     @PostMapping("/email/verify")
@@ -60,6 +75,9 @@ public class AuthController {
         return withRefreshCookie(authService.verifyEmail(request));
     }
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.AUTH_400_PASSWORD_TOO_LONG,
+            ErrorCode.AUTH_409_EMAIL_ALREADY_USED})
     @Operation(summary = "이메일 회원가입 (AUTH-03)")
     @PostMapping("/signup")
     @ResponseStatus(HttpStatus.CREATED)
@@ -67,12 +85,18 @@ public class AuthController {
         return ApiResponse.success(authService.signup(request));
     }
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.AUTH_401_LOGIN_FAILED,
+            ErrorCode.AUTH_403_EMAIL_NOT_VERIFIED,
+            ErrorCode.AUTH_429_LOGIN_LOCKED})
     @Operation(summary = "이메일 로그인 (AUTH-04)", description = "Refresh Token은 httpOnly 쿠키로 내려감. 10분 안에 5번 틀리면 잠금")
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
         return withRefreshCookie(authService.login(request));
     }
 
+    @ApiErrors({ErrorCode.INVITE_404_NOT_FOUND,
+            ErrorCode.INVITE_410_EXPIRED})
     @Operation(summary = "Google 로그인 주소 받기 (AUTH-05)",
             description = "받은 authorizeUrl로 브라우저를 이동. state 쿠키가 내려가니 credentials를 포함해 호출")
     @GetMapping("/oauth2/google/authorize")
@@ -86,6 +110,8 @@ public class AuthController {
                 .body(ApiResponse.success(result.response()));
     }
 
+    @ApiErrors({ErrorCode.AUTH_400_INVALID_STATE,
+            ErrorCode.AUTH_401_OAUTH_FAILED})
     @Operation(summary = "Google 로그인 콜백 (AUTH-06)",
             description = "Google이 부르는 주소. Refresh Token 쿠키를 설정하고 프론트엔드로 302 이동 (실패하면 /login?error=코드)")
     @GetMapping("/oauth2/google/callback")
@@ -104,6 +130,7 @@ public class AuthController {
         return response.build();
     }
 
+    @ApiErrors({ErrorCode.AUTH_401_REFRESH_EXPIRED})
     @Operation(summary = "토큰 재발급 (AUTH-07)", description = "refreshToken 쿠키로 새 Access Token 발급, Refresh Token도 새로 바꿈")
     @PostMapping("/refresh")
     public ResponseEntity<ApiResponse<TokenRefreshResponse>> refresh(

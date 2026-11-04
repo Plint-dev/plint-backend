@@ -24,6 +24,8 @@ import com.plint.domain.document.service.ProjectCreateService;
 import com.plint.domain.project.dto.HomeResponse;
 import com.plint.domain.project.dto.ProjectSummaryResponse;
 import com.plint.domain.project.service.ProjectService;
+import com.plint.global.error.ApiErrors;
+import com.plint.global.error.ErrorCode;
 import com.plint.global.response.ApiResponse;
 import com.plint.global.security.LoginUser;
 
@@ -36,6 +38,13 @@ public class ProjectController {
     private final ProjectCreateService projectCreateService;
     private final DocumentQueryService documentQueryService;
 
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.FILE_413_TOO_LARGE,
+            ErrorCode.FILE_415_NOT_PDF,
+            ErrorCode.DOC_422_PDF_ENCRYPTED,
+            ErrorCode.DOC_422_PDF_NO_TEXT})
     @Operation(summary = "프로젝트 만들기 · 첫 기획서 올리기 (DOC-01)",
             description = "관리자 기획자만. form-data로 name과 file(PDF, 50MB 이하) 또는 text 중 하나")
     @PostMapping(value = "/teams/{teamId}/projects", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -48,6 +57,7 @@ public class ProjectController {
         return ApiResponse.success(projectCreateService.create(loginUser.id(), teamId, name, file, text));
     }
 
+    @ApiErrors({ErrorCode.TEAM_403_NOT_MEMBER})
     @Operation(summary = "프로젝트 목록 조회 (TEAM-19)", description = "최근에 만든 순, 각 프로젝트의 최신 기획서 버전")
     @GetMapping("/teams/{teamId}/projects")
     public ApiResponse<List<ProjectSummaryResponse>> getProjects(@AuthenticationPrincipal LoginUser loginUser,
@@ -55,6 +65,8 @@ public class ProjectController {
         return ApiResponse.success(projectService.getProjects(loginUser.id(), teamId));
     }
 
+    @ApiErrors({ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND})
     @Operation(summary = "홈 조회 (TEAM-20)", description = "역할 · 직무에 해당하지 않는 칸은 null")
     @GetMapping("/projects/{projectId}/home")
     public ApiResponse<HomeResponse> getHome(@AuthenticationPrincipal LoginUser loginUser,
@@ -62,6 +74,9 @@ public class ProjectController {
         return ApiResponse.success(projectService.getHome(loginUser.id(), projectId));
     }
 
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND})
     @Operation(summary = "버전 목록 조회 (DOC-03)", description = "기획 직무만. 최신순, 새 버전 확인이 남은 버전은 selectable false")
     @GetMapping("/projects/{projectId}/versions")
     public ApiResponse<List<VersionSummaryResponse>> getVersions(@AuthenticationPrincipal LoginUser loginUser,
