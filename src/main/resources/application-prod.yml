@@ -18,9 +18,12 @@ spring:
 server:
   forward-headers-strategy: native # Nginx가 넘긴 X-Forwarded-* 로 https · 실제 IP 인식
 
+# 운영에서는 API 문서를 열지 않음 (외부에 API 목록 · 에러 코드 노출 방지). 문서는 로컬 · 개발 서버에서
 springdoc:
+  api-docs:
+    enabled: false
   swagger-ui:
-    persist-authorization: false # 운영에선 Authorize 토큰을 브라우저에 남기지 않음
+    enabled: false
 
 jwt:
   secret: ${JWT_SECRET}

@@ -1,9 +1,19 @@
 # 운영 서버용 (EC2). 실행: docker compose -f compose.prod.yaml up -d
+# 처음 띄울 때는 인증서가 없어 nginx가 뜨지 않음 → nginx/default.conf 맨 위 "처음 인증서 받기" 순서대로
 # 값은 같은 폴더의 .env에서 읽음 (.env.prod.example 참고)
 # Postgres · Redis는 외부 포트를 열지 않음 → 같은 네트워크의 app만 접속
 
+# 컨테이너 로그는 파일 3개 × 10MB까지만 남김 (디스크 가득 참 방지)
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
 services:
   app:
+    <<: *logging
     build: .
     image: plint-backend:latest
     restart: unless-stopped
@@ -14,8 +24,8 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       STORAGE_LOCAL_DIR: /app/storage
-      # 서버 메모리가 2GB라 컨테이너 한도의 75%까지만 힙으로 사용
-      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
+      # 힙은 컨테이너 한도의 60%. 나머지는 힙 밖 메모리(클래스 정보 · 스레드 · 버퍼)용 → 1GB를 넘겨 강제 종료되지 않게
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60
     mem_limit: 1g
     volumes:
       - storage-data:/app/storage # 업로드 PDF (재배포해도 유지)
@@ -26,6 +36,7 @@ services:
         condition: service_healthy
 
   postgres:
+    <<: *logging
     image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
@@ -41,6 +52,7 @@ services:
       retries: 10
 
   redis:
+    <<: *logging
     image: redis:7-alpine
     restart: unless-stopped
     # requirepass: 비밀번호 / appendonly: 재시작해도 Refresh Token 유지 / maxmemory: 메모리 상한
@@ -61,6 +73,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
 
   nginx:
+    <<: *logging
     image: nginx:1.29-alpine
     restart: unless-stopped
     ports:
