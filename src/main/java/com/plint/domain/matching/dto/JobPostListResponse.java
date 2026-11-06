@@ -1,0 +1,28 @@
+package com.plint.domain.matching.dto;
+
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * 모집 공고 목록 (MAT-03). page는 1부터
+ */
+public record JobPostListResponse(
+        List<Item> items,
+        int page,
+        int size,
+        long totalElements,
+        int totalPages
+) {
+
+    /**
+     * @param match   역할 · 기술 · 가능 시간 · 진행 방식 중 내 프로필과 맞는 수
+     * @param applied 내가 이미 지원했는지
+     */
+    public record Item(Long postId, String teamName, List<PostRole> roles, String stage, String workType,
+                       Integer hoursPerWeek, Period period, List<String> skills, Match match, LocalDate deadline,
+                       boolean applied) {
+    }
+
+    public record Match(int matched, int total) {
+    }
+}

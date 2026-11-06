@@ -79,7 +79,9 @@ public enum ErrorCode {
     AI_409_ALREADY_RUNNING(HttpStatus.CONFLICT, "이 버전의 분석이 이미 진행 중입니다."),
     AI_409_NOT_FAILED(HttpStatus.CONFLICT, "실패한 작업만 다시 시도할 수 있습니다."),
     DOC_422_PDF_NO_TEXT(HttpStatus.UNPROCESSABLE_CONTENT, "글자를 읽을 수 없는 PDF입니다. 스캔본은 올릴 수 없습니다."),
-    DOC_422_PDF_ENCRYPTED(HttpStatus.UNPROCESSABLE_CONTENT, "암호가 걸린 PDF입니다. 암호를 풀고 다시 올려 주세요.");
+    DOC_422_PDF_ENCRYPTED(HttpStatus.UNPROCESSABLE_CONTENT, "암호가 걸린 PDF입니다. 암호를 풀고 다시 올려 주세요."),
+    MATCH_404_POST_NOT_FOUND(HttpStatus.NOT_FOUND, "공고를 찾을 수 없습니다."),
+    MATCH_409_POST_CLOSED(HttpStatus.CONFLICT, "마감된 공고는 고칠 수 없습니다.");
 
     // 도메인별 에러는 아래에 주석으로 구분해서 추가 (예: ISSUE_404_NOT_FOUND, ISSUE_409_ALREADY_DECIDED)
 
