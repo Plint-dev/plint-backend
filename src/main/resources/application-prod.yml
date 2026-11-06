@@ -34,6 +34,10 @@ oauth:
     client-id: ${GOOGLE_CLIENT_ID}
     client-secret: ${GOOGLE_CLIENT_SECRET}
     redirect-uri: ${GOOGLE_REDIRECT_URI}
+  github: # 팀 찾기 프로필 GitHub 연결 (MAT-09 · 10). 비우면 연결 시작 때 에러 (서버는 뜸)
+    client-id: ${GITHUB_CLIENT_ID:}
+    client-secret: ${GITHUB_CLIENT_SECRET:}
+    redirect-uri: ${GITHUB_REDIRECT_URI:}
 
 frontend:
   url: ${FRONTEND_URL}

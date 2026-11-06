@@ -23,6 +23,7 @@ import com.plint.domain.matching.dto.JobPostUpdateRequest;
 import com.plint.domain.matching.dto.Period;
 import com.plint.domain.matching.dto.PostRole;
 import com.plint.domain.matching.dto.TeamJobPostResponse;
+import com.plint.domain.matching.repository.ApplicationRepository;
 import com.plint.domain.matching.repository.JobPostRepository;
 import com.plint.domain.matching.repository.JobPostRepository.Fields;
 import com.plint.domain.matching.repository.JobPostRepository.Post;
@@ -56,6 +57,7 @@ public class JobPostService {
     private static final List<String> COUNTED = List.of("APPLIED", "DOC_PASSED", "INTERVIEW", "ACCEPTED", "REJECTED");
 
     private final JobPostRepository jobPostRepository;
+    private final ApplicationRepository applicationRepository;
     private final TeamPermission teamPermission;
 
     // ---- MAT-01 작성
@@ -239,6 +241,11 @@ public class JobPostService {
             jobPostRepository.syncRoles(postId, roles);
         }
         jobPostRepository.update(postId, fields, status);
+        if (CLOSED.equals(status)) {
+            // 마감한 공고의 (합격하지 않은) 지원서는 30일 뒤 삭제
+            applicationRepository.schedulePurgeForClosedPost(postId,
+                    LocalDate.now(KstTime.ZONE).plusDays(ApplicationService.PURGE_DAYS));
+        }
         return new JobPostStatusResponse(postId, status);
     }
 

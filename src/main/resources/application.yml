@@ -47,6 +47,10 @@ oauth:
     client-id: ${GOOGLE_CLIENT_ID:}
     client-secret: ${GOOGLE_CLIENT_SECRET:}
     redirect-uri: ${GOOGLE_REDIRECT_URI:http://localhost:8080/api/v1/auth/oauth2/google/callback}
+  github: # 팀 찾기 프로필 GitHub 연결 (MAT-09 · 10, GitHub OAuth App). 비우면 연결 시작 때 에러 (서버는 뜸)
+    client-id: ${GITHUB_CLIENT_ID:}
+    client-secret: ${GITHUB_CLIENT_SECRET:}
+    redirect-uri: ${GITHUB_REDIRECT_URI:http://localhost:8080/api/v1/me/profile/github/callback}
 
 frontend:
   url: ${FRONTEND_URL:http://localhost:3000} # Google 로그인 후 돌아갈 주소
