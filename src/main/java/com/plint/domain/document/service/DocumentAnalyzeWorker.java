@@ -5,7 +5,6 @@ import java.util.List;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -13,6 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import com.plint.domain.ai.entity.AiJob;
 import com.plint.domain.ai.repository.AiJobRepository;
+import com.plint.domain.ai.service.AiJobLauncher;
 import com.plint.domain.document.entity.DocumentVersion;
 import com.plint.domain.document.repository.DocumentChunkRepository;
 import com.plint.domain.document.repository.DocumentVersionRepository;
@@ -26,7 +26,6 @@ import com.plint.domain.requirement.repository.RequirementWriteRepository;
 import com.plint.domain.requirement.service.ConflictJudge;
 import com.plint.domain.requirement.service.RequirementExtractor;
 import com.plint.domain.requirement.service.RequirementExtractor.Extracted;
-import com.plint.global.config.AsyncConfig;
 import com.plint.infra.ai.OpenAiEmbeddingClient;
 
 /**
@@ -57,12 +56,13 @@ public class DocumentAnalyzeWorker {
     private final ConflictJudge conflictJudge;
     private final AiIssueCreator aiIssueCreator;
     private final TransactionTemplate transactionTemplate;
+    private final AiJobLauncher aiJobLauncher;
     private final ObjectMapper objectMapper;
 
-    @Async(AsyncConfig.AI_EXECUTOR)
+    // 작업 커밋 뒤 AI 실행기로 (대기열이 꽉 차면 작업을 바로 실패로)
     @TransactionalEventListener
     public void onRequested(DocumentAnalyzeRequested event) {
-        run(event.jobId());
+        aiJobLauncher.launch(event.jobId(), () -> run(event.jobId()));
     }
 
     public void run(Long jobId) {

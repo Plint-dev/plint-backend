@@ -5,20 +5,19 @@ import java.util.List;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.plint.domain.ai.entity.AiJob;
 import com.plint.domain.ai.repository.AiJobRepository;
+import com.plint.domain.ai.service.AiJobLauncher;
 import com.plint.domain.issue.repository.IssueOptionRepository;
 import com.plint.domain.issue.repository.IssueQueryRepository;
 import com.plint.domain.issue.repository.IssueQueryRepository.Detail;
 import com.plint.domain.issue.service.IssueOptionGenerator.Generated;
 import com.plint.domain.issue.service.IssueOptionService.IssueOptionsRequested;
 import com.plint.domain.issue.service.IssueOptionsPrompt.Input;
-import com.plint.global.config.AsyncConfig;
 
 /**
  * 참고 선택지 작업 실행 (② 이슈를 처음 열 때). AI 호출 동안은 트랜잭션을 잡지 않음
@@ -35,11 +34,12 @@ public class IssueOptionsWorker {
     private final IssueOptionRepository issueOptionRepository;
     private final IssueOptionGenerator issueOptionGenerator;
     private final TransactionTemplate transactionTemplate;
+    private final AiJobLauncher aiJobLauncher;
 
-    @Async(AsyncConfig.AI_EXECUTOR)
+    // 작업 커밋 뒤 AI 실행기로 (대기열이 꽉 차면 작업을 바로 실패로)
     @TransactionalEventListener
     public void onRequested(IssueOptionsRequested event) {
-        run(event.jobId());
+        aiJobLauncher.launch(event.jobId(), () -> run(event.jobId()));
     }
 
     public void run(Long jobId) {
