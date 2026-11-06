@@ -83,11 +83,11 @@ public class ApplicationRepository {
     }
 
     /**
-     * 공고의 제출된 지원서 (임시 저장 제외, 먼저 낸 순)
+     * 공고의 제출된 지원서 (임시 저장 · 지원 취소 제외, 먼저 낸 순)
      */
     public List<Application> findSubmittedByPost(Long postId) {
         return jdbcClient.sql(SELECT_APPLICATION + """
-                         WHERE r.job_post_id = :postId AND a.status <> 'DRAFT'
+                         WHERE r.job_post_id = :postId AND a.status NOT IN ('DRAFT', 'CANCELED')
                         ORDER BY a.consent_at, a.application_id
                         """)
                 .param("postId", postId)
@@ -118,7 +118,7 @@ public class ApplicationRepository {
                             Map<Integer, String> answers, boolean consent) {
         jdbcClient.sql("""
                         UPDATE applications SET status = :status, profile_snapshot = CAST(:snapshot AS jsonb),
-                                                answers = CAST(:answers AS jsonb),
+                                                answers = CAST(:answers AS jsonb), purge_after = NULL,
                                                 consent_at = CASE WHEN :consent THEN now() ELSE consent_at END
                         WHERE application_id = :id
                         """)
@@ -140,6 +140,15 @@ public class ApplicationRepository {
                         """)
                 .param("status", status)
                 .param("purgeAfter", purgeAfter)
+                .param("id", applicationId)
+                .update();
+    }
+
+    /**
+     * 지원을 취소하면 아직 안 고른 면접 시간은 닫음
+     */
+    public void expireOpenSlots(Long applicationId) {
+        jdbcClient.sql("UPDATE interview_slots SET status = 'EXPIRED' WHERE application_id = :id AND status = 'OPEN'")
                 .param("id", applicationId)
                 .update();
     }

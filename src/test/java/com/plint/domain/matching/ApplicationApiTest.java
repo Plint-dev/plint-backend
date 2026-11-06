@@ -151,10 +151,33 @@ class ApplicationApiTest {
                 .andExpect(jsonPath("$.data[0].action.kind").value("PICK_INTERVIEW"))
                 .andExpect(jsonPath("$.data[0].action.until").isString());
 
+        // 취소하면 CANCELED로 남고(30일 뒤 삭제) 팀 목록에서 빠지며, 모집 중이면 다시 지원할 수 있음
         perform(delete("/api/v1/applications/" + draftId), member).andExpect(status().isNotFound());
         perform(delete("/api/v1/applications/" + draftId), applicant).andExpect(status().isOk());
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM applications WHERE applicant_id = ?",
-                Integer.class, applicant.getId())).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM applications WHERE application_id = ?",
+                String.class, draftId)).isEqualTo("CANCELED");
+        assertThat(purgeAfter(draftId)).isEqualTo(today().plusDays(30));
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM interview_slots WHERE application_id = ?",
+                String.class, draftId)).isEqualTo("EXPIRED");
+        perform(get("/api/v1/me/applications"), applicant)
+                .andExpect(jsonPath("$.data[0].status").value("CANCELED"))
+                .andExpect(jsonPath("$.data[0].action").doesNotExist());
+        perform(get("/api/v1/job-posts/" + postId + "/applications"), owner)
+                .andExpect(jsonPath("$.data.counts.APPLIED").value(0));
+        perform(get("/api/v1/applications/" + draftId), owner).andExpect(status().isNotFound());
+        perform(delete("/api/v1/applications/" + draftId), applicant).andExpect(status().isConflict());
+        apply(applicant, qaRoleId, true, true).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.applicationId").value(draftId))
+                .andExpect(jsonPath("$.data.status").value("APPLIED"));
+        assertThat(purgeAfter(draftId)).isNull();
+
+        // 임시 저장만 한 지원은 취소하면 지움
+        long backendRole = jdbcTemplate.queryForObject(
+                "SELECT job_post_role_id FROM job_post_roles WHERE job_post_id = ? AND role = 'BACKEND'", Long.class, postId);
+        long draftOnly = data(apply(applicant, backendRole, false, false)).get("applicationId").asLong();
+        perform(delete("/api/v1/applications/" + draftOnly), applicant).andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM applications WHERE application_id = ?",
+                Integer.class, draftOnly)).isZero();
     }
 
     @Test
@@ -218,14 +241,24 @@ class ApplicationApiTest {
                 .andExpect(jsonPath("$.data.profile.email").value("chaewon" + DOMAIN))
                 .andExpect(jsonPath("$.data.notes").isEmpty());
 
-        // 단계: 대표만, 앞으로만
+        // 단계: 대표만, 한 단계씩, 면접은 면접 시간을 연 뒤에만
         stage(member, applicationId, "DOC_PASSED").andExpect(status().isForbidden());
         stage(owner, applicationId, "APPLIED").andExpect(status().isBadRequest());
-        stage(owner, applicationId, "INTERVIEW").andExpect(status().isOk())
+        stage(owner, applicationId, "INTERVIEW").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("순차적으로 전형 단계를 변경해 주세요."));
+        stage(owner, applicationId, "DOC_PASSED").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.inviteId").doesNotExist());
+        stage(owner, applicationId, "ACCEPTED").andExpect(status().isConflict());   // 면접 있는 공고라 면접 먼저
+        stage(owner, applicationId, "INTERVIEW").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("면접 시간표를 먼저 설정해 주세요."));
+        jdbcTemplate.update("""
+                INSERT INTO interview_slots (application_id, start_at, duration_min, mode, status)
+                VALUES (?, now() + interval '1 day', 30, 'ONLINE', 'OPEN')
+                """, applicationId);
+        stage(owner, applicationId, "INTERVIEW").andExpect(status().isOk());
         stage(owner, applicationId, "DOC_PASSED").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MATCH_409_INVALID_STAGE"));
-        assertThat(notifications(applicant, "APPLICATION_STAGE")).hasSize(1);
+        assertThat(notifications(applicant, "APPLICATION_STAGE")).hasSize(2);
 
         // 합격하면 팀 초대가 생기고, 내 지원 현황에 합류 토큰
         long inviteId = data(stage(owner, applicationId, "ACCEPTED").andExpect(status().isOk())).get("inviteId").asLong();

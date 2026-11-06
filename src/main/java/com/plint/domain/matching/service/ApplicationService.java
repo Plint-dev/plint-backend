@@ -44,7 +44,8 @@ import com.plint.global.util.KstTime;
 
 /**
  * 지원 (MAT-11 ~ 17).
- * 단계는 앞으로만 (APPLIED → DOC_PASSED → INTERVIEW → ACCEPTED, 건너뛰기 가능, 어느 단계에서나 REJECTED). 합격 · 불합격은 되돌릴 수 없음.
+ * 단계는 한 단계씩 (APPLIED → DOC_PASSED → (면접 있는 공고만) INTERVIEW → ACCEPTED, 정책서 17d), 어느 단계에서나 REJECTED.
+ * 면접 단계는 면접 시간을 연 뒤에만. 합격 · 불합격은 되돌릴 수 없음. 지원 취소는 CANCELED로 남기고(정책서 18e) 모집 중이면 다시 지원 가능.
  * 합격하면 지원자 이메일 · 지원 역할로 팀 초대를 만들고(수락 후 일반 초대처럼 승인 대기),
  * 지원서는 불합격 확정 또는 공고 마감 중 늦은 날 + 30일에 삭제
  */
@@ -61,8 +62,10 @@ public class ApplicationService {
     private static final String ACCEPTED = "ACCEPTED";
     private static final String REJECTED = "REJECTED";
     private static final String INTERVIEW = "INTERVIEW";
-    private static final List<String> STAGES = List.of(APPLIED, "DOC_PASSED", INTERVIEW, ACCEPTED);
-    private static final List<String> TABS = List.of(APPLIED, "DOC_PASSED", INTERVIEW, ACCEPTED, REJECTED);
+    private static final String DOC_PASSED = "DOC_PASSED";
+    private static final String CANCELED = "CANCELED";
+    private static final List<String> STAGES = List.of(APPLIED, DOC_PASSED, INTERVIEW, ACCEPTED);
+    private static final List<String> TABS = List.of(APPLIED, DOC_PASSED, INTERVIEW, ACCEPTED, REJECTED);
 
     private final ApplicationRepository applicationRepository;
     private final JobPostRepository jobPostRepository;
@@ -106,7 +109,8 @@ public class ApplicationService {
         Optional<Application> existing = applicationRepository.findByRoleAndApplicant(role.postRoleId(), userId);
         Long applicationId;
         if (existing.isPresent()) {
-            if (!DRAFT.equals(existing.get().status())) {
+            // 임시 저장했거나 취소했던 지원서는 다시 씀 (취소 뒤 다시 지원)
+            if (!DRAFT.equals(existing.get().status()) && !CANCELED.equals(existing.get().status())) {
                 throw new BusinessException(ErrorCode.MATCH_409_ALREADY_APPLIED);
             }
             applicationId = existing.get().applicationId();
@@ -127,17 +131,25 @@ public class ApplicationService {
     // ---- MAT-12 지원 취소
 
     /**
-     * 지원자 본인만. 지원서는 바로 삭제 (합격한 지원은 취소 못 함)
+     * 지원자 본인만. 임시 저장은 지움, 제출한 지원은 CANCELED로 남기고 30일 뒤 삭제 (열린 면접 시간은 닫음).
+     * 합격 · 불합격한 지원은 취소 못 함
      */
     @Transactional
     public void cancel(Long userId, Long applicationId) {
         Application application = applicationRepository.findForUpdate(applicationId)
                 .filter(found -> found.applicantId().equals(userId))
                 .orElseThrow(ApplicationService::notFound);
-        if (ACCEPTED.equals(application.status())) {
-            throw new BusinessException(ErrorCode.MATCH_409_ALREADY_ACCEPTED);
+        switch (application.status()) {
+            case DRAFT -> applicationRepository.delete(applicationId);
+            case ACCEPTED -> throw new BusinessException(ErrorCode.MATCH_409_ALREADY_ACCEPTED);
+            case REJECTED, CANCELED -> throw new BusinessException(ErrorCode.MATCH_409_INVALID_STAGE,
+                    "이미 결과가 나왔거나 취소한 지원입니다.");
+            default -> {
+                applicationRepository.updateStatus(applicationId, CANCELED,
+                        LocalDate.now(KstTime.ZONE).plusDays(PURGE_DAYS));
+                applicationRepository.expireOpenSlots(applicationId);
+            }
         }
-        applicationRepository.delete(applicationId);
     }
 
     // ---- MAT-13 내 지원 현황
@@ -162,7 +174,8 @@ public class ApplicationService {
                     .map(token -> new MyApplicationResponse.Action("JOIN_TEAM", null, token))
                     .orElse(null);
         }
-        if (DRAFT.equals(application.status()) || REJECTED.equals(application.status())) {
+        if (DRAFT.equals(application.status()) || REJECTED.equals(application.status())
+                || CANCELED.equals(application.status())) {
             return null;
         }
         List<InterviewSlotResponse> slots = applicationRepository.slots(application.applicationId());
@@ -221,7 +234,7 @@ public class ApplicationService {
         boolean self = application.applicantId().equals(userId);
         TeamMembership membership = null;
         if (!self) {
-            if (DRAFT.equals(application.status())) {
+            if (DRAFT.equals(application.status()) || CANCELED.equals(application.status())) {
                 throw notFound();
             }
             membership = teamPermission.requireMember(userId, application.teamId());
@@ -252,20 +265,21 @@ public class ApplicationService {
     @Transactional
     public StageResponse changeStage(Long userId, Long applicationId, String status) {
         Application application = applicationRepository.findForUpdate(applicationId)
-                .filter(found -> !DRAFT.equals(found.status()))
+                .filter(found -> !DRAFT.equals(found.status()) && !CANCELED.equals(found.status()))
                 .orElseThrow(ApplicationService::notFound);
         teamPermission.requireOwner(userId, application.teamId());
         if (status == null || !(STAGES.contains(status) || REJECTED.equals(status)) || APPLIED.equals(status)) {
             throw invalid("status는 DOC_PASSED / INTERVIEW / ACCEPTED / REJECTED 중에서 보내 주세요.");
         }
         String current = application.status();
-        boolean finished = ACCEPTED.equals(current) || REJECTED.equals(current);
-        boolean forward = REJECTED.equals(status) || STAGES.indexOf(status) > STAGES.indexOf(current);
-        if (finished || !forward) {
-            throw new BusinessException(ErrorCode.MATCH_409_INVALID_STAGE);
+        if (ACCEPTED.equals(current) || REJECTED.equals(current)) {
+            throw new BusinessException(ErrorCode.MATCH_409_INVALID_STAGE, "결과가 나온 지원은 단계를 바꿀 수 없습니다.");
         }
-        if (INTERVIEW.equals(status) && !application.hasInterview()) {
-            throw new BusinessException(ErrorCode.MATCH_409_INVALID_STAGE, "면접이 없는 공고입니다.");
+        if (!REJECTED.equals(status) && !status.equals(nextStage(current, application.hasInterview()))) {
+            throw new BusinessException(ErrorCode.MATCH_409_INVALID_STAGE, "순차적으로 전형 단계를 변경해 주세요.");
+        }
+        if (INTERVIEW.equals(status) && applicationRepository.slots(applicationId).isEmpty()) {
+            throw new BusinessException(ErrorCode.MATCH_409_INVALID_STAGE, "면접 시간표를 먼저 설정해 주세요.");
         }
 
         LocalDate purgeAfter = REJECTED.equals(status) && "CLOSED".equals(application.postStatus())
@@ -276,6 +290,16 @@ public class ApplicationService {
                 "applicationId", applicationId, "postId", application.postId(), "teamName", application.teamName(),
                 "role", application.role(), "status", status));
         return new StageResponse(applicationId, status, inviteId);
+    }
+
+    // 한 단계씩: 지원 → 서류 통과 → (면접 있는 공고만) 면접 → 합격
+    private static String nextStage(String current, boolean hasInterview) {
+        return switch (current) {
+            case APPLIED -> DOC_PASSED;
+            case DOC_PASSED -> hasInterview ? INTERVIEW : ACCEPTED;
+            case INTERVIEW -> ACCEPTED;
+            default -> null;
+        };
     }
 
     // 합격자 이메일 · 지원 역할로 팀 초대 (이미 팀에 있으면 만들지 않고, 살아 있는 초대가 있으면 그 초대)
@@ -301,7 +325,7 @@ public class ApplicationService {
     @Transactional
     public NoteResponse addNote(Long userId, Long applicationId, String body) {
         Application application = applicationRepository.find(applicationId)
-                .filter(found -> !DRAFT.equals(found.status()))
+                .filter(found -> !DRAFT.equals(found.status()) && !CANCELED.equals(found.status()))
                 .orElseThrow(ApplicationService::notFound);
         teamPermission.requireMember(userId, application.teamId());
         String text = body == null ? "" : body.strip();
