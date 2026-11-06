@@ -91,7 +91,8 @@ public enum ErrorCode {
     MATCH_409_INVALID_STAGE(HttpStatus.CONFLICT, "이 단계로 바꿀 수 없습니다."),
     MATCH_404_SLOT_NOT_FOUND(HttpStatus.NOT_FOUND, "면접 시간을 찾을 수 없습니다."),
     MATCH_409_SLOT_ALREADY_TAKEN(HttpStatus.CONFLICT, "이미 면접 시간을 골랐습니다."),
-    MATCH_410_SLOT_EXPIRED(HttpStatus.GONE, "지난 면접 시간입니다. 다른 시간을 골라 주세요.");
+    MATCH_410_SLOT_EXPIRED(HttpStatus.GONE, "지난 면접 시간입니다. 다른 시간을 골라 주세요."),
+    RULE_404_NOT_FOUND(HttpStatus.NOT_FOUND, "규칙을 찾을 수 없습니다.");
 
     // 도메인별 에러는 아래에 주석으로 구분해서 추가 (예: ISSUE_404_NOT_FOUND, ISSUE_409_ALREADY_DECIDED)
 
