@@ -1,6 +1,9 @@
 package com.plint.domain.requirement.repository;
 
+import java.sql.Types;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BiFunction;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -84,6 +87,55 @@ public class RequirementWriteRepository {
                     .param("embedding", vectorLiteral(embeddings.get(i)))
                     .update();
         }
+    }
+
+    /**
+     * 바뀐 문장 (임베딩이 없으면 null로 저장)
+     */
+    public record RevisedText(String text, float[] embedding) {
+    }
+
+    /**
+     * 앞 버전의 요구사항 문장을 새 버전으로 옮김. 위치는 offsets로 다시 매기고, revised에 있는 요구사항은 문장 · 임베딩을 바꿈
+     *
+     * @param offsets 앞 위치 [start, end] → 새 위치 [start, end] (위치가 없던 문장은 부르지 않음)
+     */
+    public void copyRevisions(Long fromVersionId, Long toVersionId, Map<Long, RevisedText> revised,
+                              BiFunction<Long, int[], int[]> offsets) {
+        List<StoredRevision> revisions = jdbcClient.sql("""
+                        SELECT requirement_revision_id, requirement_id, start_offset, end_offset
+                        FROM requirement_revisions WHERE document_version_id = :versionId
+                        """)
+                .param("versionId", fromVersionId)
+                .query((rs, rowNum) -> new StoredRevision(rs.getLong("requirement_revision_id"),
+                        rs.getLong("requirement_id"), (Integer) rs.getObject("start_offset"),
+                        (Integer) rs.getObject("end_offset")))
+                .list();
+        for (StoredRevision revision : revisions) {
+            int[] moved = revision.start() == null || revision.end() == null ? null
+                    : offsets.apply(revision.requirementId(), new int[]{revision.start(), revision.end()});
+            RevisedText text = revised.get(revision.requirementId());
+            jdbcClient.sql("""
+                            INSERT INTO requirement_revisions
+                                (requirement_id, document_version_id, section_title, text, start_offset, end_offset, embedding, created_at)
+                            SELECT requirement_id, :toVersionId, section_title,
+                                   CASE WHEN :revised THEN :text ELSE text END, :start, :end,
+                                   CASE WHEN :revised THEN CAST(:embedding AS vector) ELSE embedding END, now()
+                            FROM requirement_revisions WHERE requirement_revision_id = :id
+                            """)
+                    .param("toVersionId", toVersionId)
+                    .param("revised", text != null)
+                    .param("text", text == null ? null : text.text(), Types.VARCHAR)
+                    .param("embedding", text == null || text.embedding() == null ? null : vectorLiteral(text.embedding()),
+                            Types.VARCHAR)
+                    .param("start", moved == null ? null : moved[0], Types.INTEGER)
+                    .param("end", moved == null ? null : moved[1], Types.INTEGER)
+                    .param("id", revision.revisionId())
+                    .update();
+        }
+    }
+
+    private record StoredRevision(Long revisionId, Long requirementId, Integer start, Integer end) {
     }
 
     // pgvector 입력 형식 "[0.1,0.2,...]"

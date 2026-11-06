@@ -28,10 +28,12 @@ public class DecisionController {
             ErrorCode.ISSUE_403_CANNOT_DECIDE,
             ErrorCode.TEAM_403_NOT_MEMBER,
             ErrorCode.ISSUE_404_NOT_FOUND,
-            ErrorCode.ISSUE_409_ALREADY_DECIDED})
+            ErrorCode.ISSUE_409_ALREADY_DECIDED,
+            ErrorCode.DOC_409_NOT_ANALYZED})
     @Operation(summary = "이슈 결정 (ISS-10)",
             description = "요구사항이 걸린 이슈는 관리자 기획자만, 안 걸린 이슈는 관리자 누구나. "
-                    + "승인 + 요구사항이 걸린 이슈는 수정안(changes) 필수. 보류한 이슈는 다시 결정할 수 있음")
+                    + "승인 + 요구사항이 걸린 이슈는 수정안(changes) 필수. 수정안은 바로 원문에 반영해 작은 버전(v2 → v2.1)을 "
+                    + "만들고 이슈는 APPLIED (최신 버전 분석이 끝나야 함). 보류한 이슈는 다시 결정할 수 있음")
     @PostMapping("/issues/{issueId}/decision")
     public ApiResponse<DecisionResponse> decide(@AuthenticationPrincipal LoginUser loginUser,
                                                 @PathVariable Long issueId,

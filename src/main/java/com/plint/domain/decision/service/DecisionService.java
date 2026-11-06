@@ -9,12 +9,14 @@ import java.util.Optional;
 import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.plint.domain.decision.dto.DecisionRequest;
 import com.plint.domain.decision.dto.DecisionResponse;
+import com.plint.domain.document.entity.DocumentVersion;
 import com.plint.domain.issue.repository.IssueQueryRepository;
 import com.plint.domain.issue.repository.IssueQueryRepository.Detail;
 import com.plint.domain.issue.repository.IssueQueryRepository.LinkedRequirement;
@@ -24,12 +26,16 @@ import com.plint.global.auth.TeamMembership;
 import com.plint.global.auth.TeamPermission;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
+import com.plint.infra.ai.AiCallException;
+import com.plint.infra.ai.OpenAiEmbeddingClient;
 
 /**
  * 이슈 결정 (ISS-10). 요구사항이 걸린 이슈는 관리자 기획자만, 안 걸린 이슈는 관리자 누구나.
  * 보류한 이슈는 다시 결정할 수 있고 결정 내용을 덮어씀.
- * 수정안은 저장만 하고, 원문 반영 · 작은 버전 · 재검증 · 태스크 갱신안은 그 기능에서 이어서 함
+ * 수정안과 함께 승인하면 바로 원문에 반영해 작은 버전(v2 → v2.1)을 만들고 이슈는 APPLIED.
+ * 재검증 · 태스크 갱신안은 그 기능(#37 · #42)에서 이어서 함
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class DecisionService {
@@ -41,11 +47,72 @@ public class DecisionService {
     private final IssueQueryRepository issueQueryRepository;
     private final TeamPermission teamPermission;
     private final NotificationRepository notificationRepository;
+    private final DecisionApplier decisionApplier;
+    private final OpenAiEmbeddingClient embeddingClient;
+    private final TransactionTemplate transactionTemplate;
     private final JdbcClient jdbcClient;
 
-    @Transactional
+    /**
+     * 바꾼 문장 임베딩은 잠그기 전에 미리 구함 (AI 호출 동안 트랜잭션을 잡지 않게).
+     * 임베딩이 실패해도 결정은 저장하고 그 문장의 임베딩만 비워 둠
+     */
     public DecisionResponse decide(Long userId, Long issueId, DecisionRequest request) {
+        List<Change> checked = transactionTemplate.execute(status -> {
+            status.setRollbackOnly();
+            return validate(userId, issueQueryRepository.detail(issueId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.ISSUE_404_NOT_FOUND)), request).changes();
+        });
+        Map<String, float[]> embeddings = embed(checked);
+        return transactionTemplate.execute(status -> decideLocked(userId, issueId, request, embeddings));
+    }
+
+    private DecisionResponse decideLocked(Long userId, Long issueId, DecisionRequest request,
+                                          Map<String, float[]> embeddings) {
         Detail issue = lockedIssue(issueId);
+        Validated validated = validate(userId, issue, request);
+        String result = validated.result();
+        List<Change> changes = validated.changes();
+
+        Long decisionId = save(issueId, userId, result, validated.reason(), request.optionId());
+        jdbcClient.sql("DELETE FROM decision_changes WHERE decision_id = :id").param("id", decisionId).update();
+        for (Change change : changes) {
+            jdbcClient.sql("""
+                            INSERT INTO decision_changes (decision_id, requirement_id, before_text, after_text)
+                            VALUES (:decisionId, :requirementId, :before, :after)
+                            """)
+                    .param("decisionId", decisionId)
+                    .param("requirementId", change.requirementId())
+                    .param("before", change.beforeText())
+                    .param("after", change.afterText())
+                    .update();
+        }
+
+        String status = result;
+        DocumentVersion applied = null;
+        if (!changes.isEmpty()) {
+            applied = decisionApplier.apply(issue.projectId(), userId, changes.stream()
+                    .map(change -> new DecisionApplier.Change(change.requirementId(), change.reqNo(),
+                            change.afterText(), embeddings.get(change.afterText())))
+                    .toList());
+            jdbcClient.sql("UPDATE decisions SET applied_version_id = :versionId WHERE decision_id = :id")
+                    .param("versionId", applied.getId())
+                    .param("id", decisionId)
+                    .update();
+            status = "APPLIED";
+        }
+        jdbcClient.sql("UPDATE issues SET status = :status, updated_at = now() WHERE issue_id = :issueId")
+                .param("status", status)
+                .param("issueId", issueId)
+                .update();
+        notifyDone(issue, userId, result, changes);
+        return new DecisionResponse(decisionId, status, applied == null ? null : applied.label(), null, null);
+    }
+
+    private record Validated(String result, String reason, List<Change> changes) {
+    }
+
+    private Validated validate(Long userId, Detail issue, DecisionRequest request) {
+        Long issueId = issue.issueId();
         List<LinkedRequirement> requirements = issueQueryRepository.requirements(issueId);
         requireDecider(userId, issue.teamId(), !requirements.isEmpty());
         if (!OPEN.contains(issue.status())) {
@@ -66,30 +133,28 @@ public class DecisionService {
                 .query(Integer.class).list().isEmpty()) {
             throw invalid("이 이슈의 참고 선택지가 아닙니다.");
         }
-        List<Change> changes = changes(result, request.changes(), requirements);
-
-        Long decisionId = save(issueId, userId, result, reason, request.optionId());
-        jdbcClient.sql("DELETE FROM decision_changes WHERE decision_id = :id").param("id", decisionId).update();
-        for (Change change : changes) {
-            jdbcClient.sql("""
-                            INSERT INTO decision_changes (decision_id, requirement_id, before_text, after_text)
-                            VALUES (:decisionId, :requirementId, :before, :after)
-                            """)
-                    .param("decisionId", decisionId)
-                    .param("requirementId", change.requirementId())
-                    .param("before", change.beforeText())
-                    .param("after", change.afterText())
-                    .update();
-        }
-        jdbcClient.sql("UPDATE issues SET status = :status, updated_at = now() WHERE issue_id = :issueId")
-                .param("status", result)
-                .param("issueId", issueId)
-                .update();
-        notifyDone(issue, userId, result, changes);
-        return new DecisionResponse(decisionId, result, null, null, null);
+        return new Validated(result, reason, changes(result, request.changes(), requirements));
     }
 
-    private record Change(Long requirementId, String beforeText, String afterText) {
+    private Map<String, float[]> embed(List<Change> changes) {
+        if (changes.isEmpty()) {
+            return Map.of();
+        }
+        List<String> texts = changes.stream().map(Change::afterText).distinct().toList();
+        try {
+            List<float[]> vectors = embeddingClient.embed(texts);
+            Map<String, float[]> embeddings = new HashMap<>();
+            for (int i = 0; i < texts.size(); i++) {
+                embeddings.put(texts.get(i), vectors.get(i));
+            }
+            return embeddings;
+        } catch (AiCallException e) {
+            log.warn("수정안 임베딩 실패, 임베딩 없이 반영함: {}", e.getMessage());
+            return Map.of();
+        }
+    }
+
+    private record Change(Long requirementId, int reqNo, String beforeText, String afterText) {
     }
 
     private void requireDecider(Long userId, Long teamId, boolean hasRequirements) {
@@ -147,7 +212,8 @@ public class DecisionService {
             if (after.equals(requirement.text() == null ? null : requirement.text().trim())) {
                 throw invalid("R-%02d 문장이 바뀌지 않았습니다. 바꾼 문장을 고쳐 주세요.".formatted(requirement.reqNo()));
             }
-            changes.put(change.requirementId(), new Change(change.requirementId(), requirement.text(), after));
+            changes.put(change.requirementId(),
+                    new Change(change.requirementId(), requirement.reqNo(), requirement.text(), after));
         }
         return List.copyOf(changes.values());
     }
