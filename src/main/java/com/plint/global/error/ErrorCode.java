@@ -79,7 +79,19 @@ public enum ErrorCode {
     AI_409_ALREADY_RUNNING(HttpStatus.CONFLICT, "이 버전의 분석이 이미 진행 중입니다."),
     AI_409_NOT_FAILED(HttpStatus.CONFLICT, "실패한 작업만 다시 시도할 수 있습니다."),
     DOC_422_PDF_NO_TEXT(HttpStatus.UNPROCESSABLE_CONTENT, "글자를 읽을 수 없는 PDF입니다. 스캔본은 올릴 수 없습니다."),
-    DOC_422_PDF_ENCRYPTED(HttpStatus.UNPROCESSABLE_CONTENT, "암호가 걸린 PDF입니다. 암호를 풀고 다시 올려 주세요.");
+    DOC_422_PDF_ENCRYPTED(HttpStatus.UNPROCESSABLE_CONTENT, "암호가 걸린 PDF입니다. 암호를 풀고 다시 올려 주세요."),
+    MATCH_404_POST_NOT_FOUND(HttpStatus.NOT_FOUND, "공고를 찾을 수 없습니다."),
+    MATCH_409_POST_CLOSED(HttpStatus.CONFLICT, "마감된 공고는 고칠 수 없습니다."),
+    MATCH_400_PROFILE_REQUIRED(HttpStatus.BAD_REQUEST, "팀 찾기 프로필을 먼저 저장해 주세요."),
+    MATCH_400_CONSENT_REQUIRED(HttpStatus.BAD_REQUEST, "개인정보 수집 · 이용에 동의해 주세요."),
+    MATCH_401_GITHUB_FAILED(HttpStatus.UNAUTHORIZED, "GitHub 연결에 실패했습니다. 다시 시도해 주세요."),
+    MATCH_404_APPLICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "지원서를 찾을 수 없습니다."),
+    MATCH_409_ALREADY_APPLIED(HttpStatus.CONFLICT, "이미 지원한 역할입니다."),
+    MATCH_409_ALREADY_ACCEPTED(HttpStatus.CONFLICT, "합격한 지원은 취소할 수 없습니다."),
+    MATCH_409_INVALID_STAGE(HttpStatus.CONFLICT, "이 단계로 바꿀 수 없습니다."),
+    MATCH_404_SLOT_NOT_FOUND(HttpStatus.NOT_FOUND, "면접 시간을 찾을 수 없습니다."),
+    MATCH_409_SLOT_ALREADY_TAKEN(HttpStatus.CONFLICT, "이미 면접 시간을 골랐습니다."),
+    MATCH_410_SLOT_EXPIRED(HttpStatus.GONE, "지난 면접 시간입니다. 다른 시간을 골라 주세요.");
 
     // 도메인별 에러는 아래에 주석으로 구분해서 추가 (예: ISSUE_404_NOT_FOUND, ISSUE_409_ALREADY_DECIDED)
 

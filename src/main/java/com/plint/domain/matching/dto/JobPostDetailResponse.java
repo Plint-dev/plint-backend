@@ -1,0 +1,32 @@
+package com.plint.domain.matching.dto;
+
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * 모집 공고 상세 (MAT-04)
+ *
+ * @param status      DRAFT / OPEN / CLOSED
+ * @param matchDetail 조건별로 내 프로필과 맞는지
+ */
+public record JobPostDetailResponse(
+        Long postId,
+        String teamName,
+        String intro,
+        List<PostRole> roles,
+        String stage,
+        String workType,
+        Integer hoursPerWeek,
+        Period period,
+        List<String> skills,
+        List<String> questions,
+        boolean hasInterview,
+        LocalDate deadline,
+        String status,
+        MatchDetail matchDetail,
+        boolean applied
+) {
+
+    public record MatchDetail(boolean role, boolean skills, boolean hours, boolean workType) {
+    }
+}
