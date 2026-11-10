@@ -100,7 +100,8 @@ public class ApplicationController {
             ErrorCode.MATCH_404_APPLICATION_NOT_FOUND,
             ErrorCode.MATCH_409_INVALID_STAGE})
     @Operation(summary = "지원 단계 변경 (MAT-16)",
-            description = "대표 관리자만. 앞으로만(APPLIED → DOC_PASSED → INTERVIEW → ACCEPTED, 건너뛰기 가능), "
+            description = "대표 관리자만. 한 단계씩 앞으로만(APPLIED → DOC_PASSED → (면접 있는 공고만) INTERVIEW → ACCEPTED, "
+                    + "면접 단계는 면접 시간을 연 뒤에만), "
                     + "어느 단계에서나 REJECTED. 합격하면 팀 초대(inviteId)를 만들고 지원자에게 APPLICATION_STAGE 알림")
     @PatchMapping("/applications/{applicationId}/status")
     public ApiResponse<StageResponse> changeStage(@AuthenticationPrincipal LoginUser loginUser,
