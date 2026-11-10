@@ -1,0 +1,8 @@
+# 테스트에서만 덧씌우는 설정 (classpath:/config/가 기본 application.yml보다 우선)
+# 테스트 클래스마다 목(mock) 조합이 달라 스프링 컨텍스트가 여러 개 떠 있음.
+# 컨텍스트마다 연결 풀(기본 10개)을 잡으면 Postgres 기본 한도(100)를 넘어서 풀을 작게
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 3
+      minimum-idle: 1
