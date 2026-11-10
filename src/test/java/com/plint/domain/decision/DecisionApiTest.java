@@ -3,6 +3,8 @@ package com.plint.domain.decision;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -23,18 +25,22 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import com.plint.domain.document.service.DocumentSegmenter;
 import com.plint.domain.user.entity.User;
 import com.plint.domain.user.repository.UserRepository;
 import com.plint.global.security.jwt.JwtTokenProvider;
 import com.plint.global.util.KstTime;
+import com.plint.infra.ai.AiCallException;
+import com.plint.infra.ai.OpenAiEmbeddingClient;
 
 /**
- * 이슈 결정 (ISS-10) · 홈의 결정할 이슈 · 나에게 온 의견 요청 (TEAM-20).
+ * 이슈 결정 (ISS-10) · 승인된 수정안 원문 반영 · 홈의 결정할 이슈 · 나에게 온 의견 요청 (TEAM-20).
  * 팀: 대표(관리자 기획자) · 관리자 개발자 · QA 멤버 · 디자인 멤버
  */
 @SpringBootTest
@@ -43,6 +49,8 @@ class DecisionApiTest {
 
     private static final String DOMAIN = "@decision.test.plint";
     private static final String R1_TEXT = "가입 시 SMS 2단계 인증을 필수로 한다.";
+    private static final String R2_TEXT = "가입은 30초 안에 끝나야 한다.";
+    private static final String SOURCE = "1. 회원\n" + R1_TEXT + " " + R2_TEXT + "\n2. 결제\n카드로만 결제한다.";
 
     @Autowired
     private MockMvc mockMvc;
@@ -58,6 +66,9 @@ class DecisionApiTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @MockitoBean
+    private OpenAiEmbeddingClient embeddingClient;
 
     private User owner;
     private User developer;
@@ -79,7 +90,7 @@ class DecisionApiTest {
                 .content("{\"name\": \"그로서리랩\"}"))).get("teamId").asLong();
         JsonNode created = data(mockMvc.perform(multipart("/api/v1/teams/" + teamId + "/projects")
                 .param("name", "반찬앱")
-                .param("text", "1. 회원\n가입 정책")
+                .param("text", SOURCE)
                 .header(HttpHeaders.AUTHORIZATION, bearer(owner))));
         projectId = created.get("projectId").asLong();
         versionId = created.get("versionId").asLong();
@@ -87,6 +98,9 @@ class DecisionApiTest {
         developer = member("dev", "정개발", "BACKEND", true);
         qa = member("qa", "오큐에이", "QA", false);
         designer = member("design", "오지수", "DESIGN", false);
+
+        when(embeddingClient.embed(anyList())).thenAnswer(invocation -> ((List<?>) invocation.getArgument(0)).stream()
+                .map(text -> vector(0.5f)).toList());
 
         r1 = requirement(1, R1_TEXT);
         issueId = issue(1, "가입 30초 ↔ 2단계 인증", qa, today().plusDays(5));
@@ -107,6 +121,10 @@ class DecisionApiTest {
             jdbcTemplate.update("DELETE FROM requirement_revisions WHERE requirement_id IN "
                     + "(SELECT requirement_id FROM requirements WHERE project_id IN (" + projects + "))");
             jdbcTemplate.update("DELETE FROM requirements WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM document_sentences WHERE document_version_id IN "
+                    + "(SELECT document_version_id FROM document_versions WHERE project_id IN (" + projects + "))");
+            jdbcTemplate.update("DELETE FROM document_chunks WHERE document_version_id IN "
+                    + "(SELECT document_version_id FROM document_versions WHERE project_id IN (" + projects + "))");
             jdbcTemplate.update("DELETE FROM document_versions WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM projects WHERE team_id = ?", id);
             jdbcTemplate.update("DELETE FROM team_member_jobs WHERE team_member_id IN "
@@ -132,12 +150,12 @@ class DecisionApiTest {
                 """.formatted(optionId, r1))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.decisionId").isNumber())
-                .andExpect(jsonPath("$.data.issueStatus").value("APPROVED"))
-                .andExpect(jsonPath("$.data.appliedVersion").doesNotExist())
+                .andExpect(jsonPath("$.data.issueStatus").value("APPLIED"))
+                .andExpect(jsonPath("$.data.appliedVersion").value("v1.1"))
                 .andExpect(jsonPath("$.data.reverifyJobId").doesNotExist())
                 .andExpect(jsonPath("$.data.taskUpdateBatchId").doesNotExist());
 
-        assertThat(issueStatus(issueId)).isEqualTo("APPROVED");
+        assertThat(issueStatus(issueId)).isEqualTo("APPLIED");
         Map<String, Object> decision = jdbcTemplate.queryForMap(
                 "SELECT decision_id, result, reason, issue_option_id, decided_by FROM decisions WHERE issue_id = ?", issueId);
         assertThat(decision).containsEntry("result", "APPROVED")
@@ -208,7 +226,7 @@ class DecisionApiTest {
                 """.formatted(r1))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.decisionId").value(decisionId))
-                .andExpect(jsonPath("$.data.issueStatus").value("APPROVED"));
+                .andExpect(jsonPath("$.data.issueStatus").value("APPLIED"));
         assertThat(jdbcTemplate.queryForMap("SELECT result, reason FROM decisions WHERE issue_id = ?", issueId))
                 .containsEntry("result", "APPROVED").containsEntry("reason", "일정 확인함");
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM decision_changes WHERE decision_id = ?",
@@ -245,6 +263,106 @@ class DecisionApiTest {
         decide(owner, "{\"result\": \"HELD\", \"reason\": \"요구사항 검토 먼저\"}").andExpect(status().isOk());
 
         decide(-1L, owner, "{\"result\": \"HELD\", \"reason\": \"이유\"}").andExpect(status().isNotFound());
+    }
+
+    // ---- 승인된 수정안 원문 반영 · 작은 버전
+
+    @Test
+    void 수정안과_함께_승인하면_원문을_바꾼_작은_버전을_만들고_모든_요구사항을_옮긴다() throws Exception {
+        long r2 = requirement(2, R2_TEXT);
+        long manual = requirement(3, "원문에 없는 문장");
+        String after = "2단계 인증은 결제할 때만 요구한다.";
+
+        decide(owner, change("APPROVED", r1, after))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.issueStatus").value("APPLIED"))
+                .andExpect(jsonPath("$.data.appliedVersion").value("v1.1"));
+
+        Map<String, Object> applied = jdbcTemplate.queryForMap("""
+                SELECT v.document_version_id, v.major, v.minor, v.source, v.status, v.file_key, v.created_by
+                FROM decisions d JOIN document_versions v ON v.document_version_id = d.applied_version_id
+                WHERE d.issue_id = ?
+                """, issueId);
+        assertThat(applied).containsEntry("major", 1).containsEntry("minor", 1).containsEntry("source", "DECISION")
+                .containsEntry("status", "READY").containsEntry("file_key", null)
+                .containsEntry("created_by", owner.getId());
+        long newVersion = (Long) applied.get("document_version_id");
+
+        // 원문은 R-01 자리만 바뀌고, 이전 버전 원문은 그대로
+        String newPlain = plain(newVersion);
+        assertThat(newPlain).isEqualTo("1. 회원\n" + after + " " + R2_TEXT + "\n2. 결제\n카드로만 결제한다.");
+        assertThat(plain(versionId)).isEqualTo(SOURCE);
+
+        // R-01은 바꾼 문장 · 새 위치 · 새 임베딩, R-02는 위치만 밀림, 위치 없던 문장은 그대로 옮김
+        Map<String, Object> rev1 = revision(r1, newVersion);
+        assertThat(rev1).containsEntry("text", after).containsEntry("section_title", "1. 회원");
+        assertThat(newPlain.substring((Integer) rev1.get("start_offset"), (Integer) rev1.get("end_offset"))).isEqualTo(after);
+        assertThat(rev1.get("first_dim")).isEqualTo(0.5f);
+        Map<String, Object> rev2 = revision(r2, newVersion);
+        assertThat(rev2).containsEntry("text", R2_TEXT);
+        assertThat(newPlain.substring((Integer) rev2.get("start_offset"), (Integer) rev2.get("end_offset"))).isEqualTo(R2_TEXT);
+        assertThat(rev2.get("first_dim")).isEqualTo(0.1f);
+        assertThat(revision(manual, newVersion)).containsEntry("start_offset", null).containsEntry("text", "원문에 없는 문장");
+
+        // 새 버전도 조각 · 문장으로 나뉘어 있음
+        assertThat(jdbcTemplate.queryForList("SELECT text FROM document_sentences WHERE document_version_id = ? ORDER BY seq",
+                String.class, newVersion)).contains(after);
+
+        // 요구사항 목록 · 상세는 새 버전 문장
+        mockMvc.perform(get("/api/v1/requirements/" + r1).header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.text").value(after))
+                .andExpect(jsonPath("$.data.previous.version").value("v1"))
+                .andExpect(jsonPath("$.data.previous.text").value(R1_TEXT))
+                .andExpect(jsonPath("$.data.decision.label").value("I-01"));
+    }
+
+    @Test
+    void 두_번째_승인은_다음_작은_버전을_만든다() throws Exception {
+        long r2 = requirement(2, R2_TEXT);
+        long second = issue(2, "가입 시간", qa, null);
+        link(second, r2);
+
+        decide(owner, change("APPROVED", r1, "2단계 인증은 결제할 때만 요구한다.")).andExpect(status().isOk());
+        decide(second, owner, change("APPROVED", r2, "가입은 1분 안에 끝나야 한다."))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appliedVersion").value("v1.2"));
+
+        long latest = jdbcTemplate.queryForObject("""
+                SELECT document_version_id FROM document_versions WHERE project_id = ? ORDER BY major DESC, minor DESC LIMIT 1
+                """, Long.class, projectId);
+        assertThat(plain(latest)).isEqualTo(
+                "1. 회원\n2단계 인증은 결제할 때만 요구한다. 가입은 1분 안에 끝나야 한다.\n2. 결제\n카드로만 결제한다.");
+    }
+
+    @Test
+    void 최신_버전_분석이_안_끝났거나_원문에서_못_찾으면_승인하지_않는다() throws Exception {
+        jdbcTemplate.update("UPDATE document_versions SET status = 'ANALYZING' WHERE document_version_id = ?", versionId);
+        decide(owner, change("APPROVED", r1, "바꾼 문장")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DOC_409_NOT_ANALYZED"));
+        jdbcTemplate.update("UPDATE document_versions SET status = 'READY' WHERE document_version_id = ?", versionId);
+
+        jdbcTemplate.update("UPDATE requirement_revisions SET start_offset = NULL, end_offset = NULL WHERE requirement_id = ?", r1);
+        decide(owner, change("APPROVED", r1, "바꾼 문장")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("R-01 문장을 최신 기획서에서 찾을 수 없어")));
+
+        assertThat(issueStatus(issueId)).isEqualTo("DISCUSSION");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM decisions WHERE issue_id = ?", Integer.class, issueId))
+                .isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM document_versions WHERE project_id = ?", Integer.class,
+                projectId)).isEqualTo(1);
+    }
+
+    @Test
+    void 임베딩이_실패해도_반영하고_바뀐_문장의_임베딩만_비운다() throws Exception {
+        when(embeddingClient.embed(anyList())).thenThrow(new AiCallException("임베딩 호출 실패"));
+
+        decide(owner, change("APPROVED", r1, "2단계 인증은 결제할 때만 요구한다."))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appliedVersion").value("v1.1"));
+        long newVersion = jdbcTemplate.queryForObject("SELECT applied_version_id FROM decisions WHERE issue_id = ?",
+                Long.class, issueId);
+        assertThat(revision(r1, newVersion)).containsEntry("first_dim", null);
     }
 
     // ---- TEAM-20 홈: 결정할 이슈 · 나에게 온 의견 요청
@@ -337,16 +455,40 @@ class DecisionApiTest {
         return mockMvc.perform(get("/api/v1/projects/" + projectId + "/home").header(HttpHeaders.AUTHORIZATION, bearer(user)));
     }
 
+    // 원문에 같은 문장이 있으면 그 위치로, 없으면 위치 없이
     private long requirement(int reqNo, String text) {
         long id = jdbcTemplate.queryForObject("""
                 INSERT INTO requirements (project_id, req_no, fields, priority_confirmed, created_via, created_at)
                 VALUES (?, ?, '{POLICY}', false, 'AI', now()) RETURNING requirement_id
                 """, Long.class, projectId, reqNo);
+        int start = plain(versionId).indexOf(text);
         jdbcTemplate.update("""
-                INSERT INTO requirement_revisions (requirement_id, document_version_id, section_title, text, start_offset, end_offset, created_at)
-                VALUES (?, ?, '1. 회원', ?, 0, ?, now())
-                """, id, versionId, text, text.length());
+                INSERT INTO requirement_revisions (requirement_id, document_version_id, section_title, text, start_offset,
+                                                   end_offset, embedding, created_at)
+                VALUES (?, ?, '1. 회원', ?, ?, ?, CAST(? AS vector), now())
+                """, id, versionId, text, start < 0 ? null : start, start < 0 ? null : start + text.length(),
+                vectorLiteral(vector(0.1f)));
         return id;
+    }
+
+    private String plain(long versionId) {
+        String content = jdbcTemplate.queryForObject(
+                "SELECT content::text FROM document_versions WHERE document_version_id = ?", String.class, versionId);
+        return DocumentSegmenter.segment(content, "반찬앱", objectMapper).plainText();
+    }
+
+    private static float[] vector(float value) {
+        float[] vector = new float[OpenAiEmbeddingClient.DIMENSIONS];
+        java.util.Arrays.fill(vector, value);
+        return vector;
+    }
+
+    private static String vectorLiteral(float[] vector) {
+        StringBuilder literal = new StringBuilder("[");
+        for (int i = 0; i < vector.length; i++) {
+            literal.append(i == 0 ? "" : ",").append(vector[i]);
+        }
+        return literal.append(']').toString();
     }
 
     private long issue(int issueNo, String title, User requester, LocalDate deadline) {
@@ -381,6 +523,13 @@ class DecisionApiTest {
                 INSERT INTO opinions (opinion_request_id, user_id, body, answered_at)
                 VALUES (?, ?, ?, CASE WHEN CAST(? AS text) IS NULL THEN NULL ELSE now() END)
                 """, requestId, by.getId(), body, body);
+    }
+
+    private Map<String, Object> revision(long requirementId, long versionId) {
+        return jdbcTemplate.queryForMap("""
+                SELECT text, section_title, start_offset, end_offset, CAST((embedding::real[])[1] AS real) AS first_dim
+                FROM requirement_revisions WHERE requirement_id = ? AND document_version_id = ?
+                """, requirementId, versionId);
     }
 
     private String issueStatus(long issueId) {

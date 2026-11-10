@@ -53,7 +53,13 @@ public final class DocumentSegmenter {
     public record Layout(List<String> sections, Map<Integer, int[]> checkRanges) {
     }
 
-    private record Block(String text, int start, int end, int headingLevel, Integer check) {
+    /**
+     * 원문 블록 하나의 위치. nodeIndex는 편집기 JSON 최상위 content 안의 순서 (빈 블록도 셈)
+     */
+    public record Span(int nodeIndex, String text, int start, int end, boolean heading) {
+    }
+
+    private record Block(int nodeIndex, String text, int start, int end, int headingLevel, Integer check) {
         boolean isHeading() {
             return headingLevel > 0;
         }
@@ -111,11 +117,22 @@ public final class DocumentSegmenter {
         return new Layout(List.copyOf(sections), checkRanges);
     }
 
+    /**
+     * 위치는 segment와 같은 기준. 원문 일부를 바꿀 때 블록을 찾는 데 씀
+     */
+    public static List<Span> spans(String content, ObjectMapper objectMapper) {
+        return blocks(objectMapper.readTree(content)).stream()
+                .map(block -> new Span(block.nodeIndex(), block.text(), block.start(), block.end(), block.isHeading()))
+                .toList();
+    }
+
     // 편집기 JSON의 문단 · 제목을 순서대로 꺼내 위치를 매김 (마크다운 제목은 # 을 뗀 글로)
     private static List<Block> blocks(JsonNode doc) {
         List<Block> blocks = new ArrayList<>();
         int offset = 0;
+        int nodeIndex = -1;
         for (JsonNode node : doc.path("content")) {
+            nodeIndex++;
             String text = text(node).strip();
             if (text.isEmpty()) {
                 continue;
@@ -130,7 +147,8 @@ public final class DocumentSegmenter {
                 offset++; // 블록 사이 줄바꿈
             }
             JsonNode check = node.path("attrs").path("extractionCheck");
-            blocks.add(new Block(text, offset, offset + text.length(), level, check.isNumber() ? check.asInt() : null));
+            blocks.add(new Block(nodeIndex, text, offset, offset + text.length(), level,
+                    check.isNumber() ? check.asInt() : null));
             offset += text.length();
         }
         return blocks;

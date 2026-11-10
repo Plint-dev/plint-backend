@@ -71,6 +71,23 @@ public class DocumentVersion extends BaseCreatedTimeEntity {
         return version;
     }
 
+    /**
+     * 승인된 수정안을 반영한 작은 버전 (v2 → v2.1). 분석을 거치지 않고 바로 READY.
+     * 원본 파일과 글이 달라지므로 파일은 잇지 않음
+     */
+    public static DocumentVersion nextMinor(DocumentVersion base, DocumentSource source, String content,
+                                            Long createdBy) {
+        DocumentVersion version = new DocumentVersion();
+        version.projectId = base.projectId;
+        version.major = base.major;
+        version.minor = base.minor + 1;
+        version.source = source;
+        version.content = content;
+        version.status = DocumentVersionStatus.READY;
+        version.createdBy = createdBy;
+        return version;
+    }
+
     public void startAnalyzing() {
         this.status = DocumentVersionStatus.ANALYZING;
     }
