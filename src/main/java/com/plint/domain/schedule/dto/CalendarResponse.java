@@ -1,0 +1,42 @@
+package com.plint.domain.schedule.dto;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+
+/**
+ * 캘린더 (CAL-01). 보이는 기간에 걸친 일정 · 기획서 버전 · 결정 · 태스크
+ *
+ * @param tasks 개발 직무(FRONTEND · BACKEND)에게만, 아니면 빈 배열
+ */
+public record CalendarResponse(List<Event> events, List<Version> versions, List<Decision> decisions, List<Task> tasks) {
+
+    /**
+     * @param visibility TEAM / PERSONAL (개인 일정은 만든 사람에게만 보임)
+     * @param startTime  종일 일정이면 null
+     * @param interview  면접 자동 일정인지 (팀원 모집에서만 바꿀 수 있음)
+     * @param mine       내가 만든 일정인지 (고치기 · 지우기 가능)
+     */
+    public record Event(Long eventId, String title, String visibility, LocalDate startDate, LocalDate endDate,
+                        @JsonFormat(pattern = "HH:mm") LocalTime startTime,
+                        @JsonFormat(pattern = "HH:mm") LocalTime endTime, String memo, boolean interview,
+                        boolean mine) {
+    }
+
+    /**
+     * @param changeCount 바로 앞 READY 버전보다 바뀐(수정 · 추가 · 삭제) 요구사항 수 (첫 버전은 0)
+     */
+    public record Version(LocalDate date, String version, Long versionId, int changeCount) {
+    }
+
+    /**
+     * @param kind DECIDED(결정됨) / DEADLINE(결정 기한)
+     */
+    public record Decision(LocalDate date, String label, String kind, Long issueId) {
+    }
+
+    public record Task(Long taskId, String label, String title, LocalDate startDate, LocalDate endDate, boolean mine) {
+    }
+}

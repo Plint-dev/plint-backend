@@ -98,7 +98,10 @@ public enum ErrorCode {
     FEEDBACK_403_FORM_CLOSED(HttpStatus.FORBIDDEN, "지금은 피드백을 받지 않습니다."),
     FEEDBACK_404_FORM_NOT_FOUND(HttpStatus.NOT_FOUND, "피드백 폼을 찾을 수 없습니다."),
     FEEDBACK_429_TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "잠시 뒤 다시 보내 주세요."),
-    FEEDBACK_503_APP_STORE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "앱스토어에서 앱을 찾지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+    FEEDBACK_503_APP_STORE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "앱스토어에서 앱을 찾지 못했습니다. 잠시 뒤 다시 시도해 주세요."),
+    SCHEDULE_400_RANGE_TOO_LONG(HttpStatus.BAD_REQUEST, "한 번에 6개월까지 조회할 수 있습니다."),
+    SCHEDULE_404_EVENT_NOT_FOUND(HttpStatus.NOT_FOUND, "일정을 찾을 수 없습니다."),
+    SCHEDULE_409_INTERVIEW_EVENT(HttpStatus.CONFLICT, "면접 일정은 팀원 모집에서 바꿔 주세요.");
 
     // 도메인별 에러는 아래에 주석으로 구분해서 추가 (예: ISSUE_404_NOT_FOUND, ISSUE_409_ALREADY_DECIDED)
 
