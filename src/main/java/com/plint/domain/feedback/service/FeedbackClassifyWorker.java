@@ -76,7 +76,10 @@ public class FeedbackClassifyWorker {
                     break;
                 }
                 List<Result> results = feedbackClassifier.classify(feedbackRepository.topicNames(projectId), batch);
-                transactionTemplate.executeWithoutResult(status -> save(projectId, results));
+                transactionTemplate.executeWithoutResult(status -> {
+                    feedbackRepository.countClassifyAttempt(batch.stream().map(Unclassified::feedbackId).toList());
+                    save(projectId, results);
+                });
                 classified += results.size();
                 if (results.isEmpty()) {
                     break; // 답이 모두 틀리면 같은 묶음을 계속 묻지 않음

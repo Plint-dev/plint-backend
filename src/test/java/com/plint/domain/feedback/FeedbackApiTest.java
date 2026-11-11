@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -39,6 +40,7 @@ import com.plint.domain.feedback.service.FeedbackClassifyWorker;
 import com.plint.domain.user.entity.User;
 import com.plint.domain.user.repository.UserRepository;
 import com.plint.global.security.jwt.JwtTokenProvider;
+import com.plint.global.util.KstTime;
 import com.plint.infra.ai.ClaudeClient;
 import com.plint.infra.appstore.AppStoreClient;
 import com.plint.infra.appstore.AppStoreClient.App;
@@ -221,6 +223,37 @@ class FeedbackApiTest {
         perform(get("/api/v1/projects/" + projectId + "/feedbacks").param("sources", "EMAIL"), member)
                 .andExpect(status().isBadRequest());
         perform(get(settingsUrl()), owner).andExpect(jsonPath("$.data.lastCollectedAt").isString());
+    }
+
+    @Test
+    void 늦게_올라온_리뷰를_위해_조금_앞부터_읽고_앱을_바꾸면_처음부터_모은다() throws Exception {
+        patchSettings("{\"autoCollect\": true, \"appStoreId\": \"1234567\"}").andExpect(status().isOk());
+        when(appStoreClient.reviewsAfter(anyString(), any())).thenReturn(List.of());
+        jdbcTemplate.update("UPDATE feedback_settings SET last_collected_at = '2026-11-10 03:00' WHERE project_id = ?",
+                projectId);
+
+        appStoreCollectJob.collect(feedbackRepository.find(projectId).orElseThrow());
+        verify(appStoreClient).reviewsAfter(eq("1234567"),
+                eq(LocalDateTime.of(2026, 11, 8, 3, 0).atZone(KstTime.ZONE).toOffsetDateTime()));
+
+        patchSettings("{\"appStoreId\": \"7654321\"}").andExpect(status().isOk());
+        assertThat(feedbackRepository.find(projectId).orElseThrow().lastCollectedAt()).isNull();
+    }
+
+    @Test
+    void AI가_계속_틀리게_답한_피드백은_세_번까지만_묻는다() throws Exception {
+        when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong())).thenReturn("{\"results\": []}");
+        jdbcTemplate.update("""
+                INSERT INTO feedbacks (project_id, source, content, written_at) VALUES (?, 'FORM', '알 수 없는 내용', now())
+                """, projectId);
+
+        for (int i = 0; i < FeedbackRepository.MAX_CLASSIFY_ATTEMPTS; i++) {
+            assertThat(feedbackRepository.projectsWithUnclassified()).contains(projectId);
+            jdbcTemplate.update("DELETE FROM ai_jobs WHERE project_id = ?", projectId);
+            feedbackClassifyWorker.start(projectId);
+            waitUntilClassified();
+        }
+        assertThat(feedbackRepository.projectsWithUnclassified()).doesNotContain(projectId);
     }
 
     @Test
