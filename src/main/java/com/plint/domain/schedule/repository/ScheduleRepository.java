@@ -51,21 +51,28 @@ public class ScheduleRepository {
     }
 
     /**
-     * 기간 안에 나온 기획서 버전과 바로 앞 버전보다 문장이 바뀐 요구사항 수 (날짜는 한국 시간)
+     * 기간 안에 나온 기획서 버전(분석이 끝난 READY만)과 바로 앞 READY 버전보다 바뀐(수정 · 추가 · 삭제) 요구사항 수.
+     * 첫 버전은 0. 날짜는 한국 시간
      */
     public List<CalendarResponse.Version> versions(Long projectId, LocalDate from, LocalDate to) {
         return jdbcClient.sql("""
                         SELECT v.document_version_id, v.major, v.minor,
                                (v.created_at AT TIME ZONE 'Asia/Seoul')::date AS day,
-                               (SELECT COUNT(*) FROM requirement_revisions cur
-                                JOIN requirement_revisions prev ON prev.requirement_id = cur.requirement_id
-                                WHERE cur.document_version_id = v.document_version_id AND prev.text <> cur.text
-                                  AND prev.document_version_id = (
-                                      SELECT p.document_version_id FROM document_versions p
-                                      WHERE p.project_id = v.project_id AND (p.major, p.minor) < (v.major, v.minor)
-                                      ORDER BY p.major DESC, p.minor DESC LIMIT 1)) AS change_count
+                               COALESCE((SELECT COUNT(*)
+                                         FROM (SELECT requirement_id, text FROM requirement_revisions
+                                               WHERE document_version_id = v.document_version_id) cur
+                                         FULL JOIN (SELECT requirement_id, text FROM requirement_revisions
+                                                    WHERE document_version_id = prev.document_version_id) old
+                                           ON old.requirement_id = cur.requirement_id
+                                         WHERE cur.text IS DISTINCT FROM old.text
+                                           AND prev.document_version_id IS NOT NULL), 0) AS change_count
                         FROM document_versions v
-                        WHERE v.project_id = :projectId
+                        LEFT JOIN LATERAL (
+                            SELECT p.document_version_id FROM document_versions p
+                            WHERE p.project_id = v.project_id AND p.status = 'READY'
+                              AND (p.major, p.minor) < (v.major, v.minor)
+                            ORDER BY p.major DESC, p.minor DESC LIMIT 1) prev ON true
+                        WHERE v.project_id = :projectId AND v.status = 'READY'
                           AND (v.created_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN :from AND :to
                         ORDER BY v.major, v.minor
                         """)

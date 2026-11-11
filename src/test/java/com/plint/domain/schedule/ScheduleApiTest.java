@@ -86,6 +86,9 @@ class ScheduleApiTest {
             jdbcTemplate.update("DELETE FROM decisions WHERE issue_id IN (SELECT issue_id FROM issues WHERE project_id IN ("
                     + projects + "))");
             jdbcTemplate.update("DELETE FROM issues WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM requirement_revisions WHERE requirement_id IN "
+                    + "(SELECT requirement_id FROM requirements WHERE project_id IN (" + projects + "))");
+            jdbcTemplate.update("DELETE FROM requirements WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM document_versions WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM projects WHERE team_id = ?", id);
             jdbcTemplate.update("DELETE FROM team_member_jobs WHERE team_member_id IN "
@@ -157,6 +160,53 @@ class ScheduleApiTest {
     }
 
     @Test
+    void 분석이_끝난_버전만_보이고_앞_READY_버전보다_수정_추가_삭제된_요구사항을_센다() throws Exception {
+        long v1 = version(1, 0, "READY", "2026-11-03 10:00+09");
+        version(1, 1, "FAILED", "2026-11-04 10:00+09");
+        long v2 = version(2, 0, "READY", "2026-11-05 10:00+09");
+        version(3, 0, "ANALYZING", "2026-11-06 10:00+09");
+        long kept = requirement(1);
+        long edited = requirement(2);
+        long removed = requirement(3);
+        long added = requirement(4);
+        revision(kept, v1, "그대로");
+        revision(edited, v1, "옛 문장");
+        revision(removed, v1, "지운 문장");
+        revision(kept, v2, "그대로");
+        revision(edited, v2, "새 문장");
+        revision(added, v2, "추가한 문장");
+
+        calendar(developer, "")
+                .andExpect(jsonPath("$.data.versions.length()").value(2))
+                .andExpect(jsonPath("$.data.versions[0].version").value("v1"))
+                .andExpect(jsonPath("$.data.versions[0].changeCount").value(0))
+                .andExpect(jsonPath("$.data.versions[1].version").value("v2"))
+                .andExpect(jsonPath("$.data.versions[1].changeCount").value(3));
+    }
+
+    private long version(int major, int minor, String status, String createdAt) {
+        return jdbcTemplate.queryForObject("""
+                INSERT INTO document_versions (project_id, major, minor, source, content, status, created_by, created_at)
+                VALUES (?, ?, ?, 'PASTE', '{"type": "doc", "content": []}', ?, ?, ?::timestamptz)
+                RETURNING document_version_id
+                """, Long.class, projectId, major, minor, status, owner.getId(), createdAt);
+    }
+
+    private long requirement(int reqNo) {
+        return jdbcTemplate.queryForObject("""
+                INSERT INTO requirements (project_id, req_no, created_via, created_at) VALUES (?, ?, 'AI', now())
+                RETURNING requirement_id
+                """, Long.class, projectId, reqNo);
+    }
+
+    private void revision(long requirementId, long versionId, String text) {
+        jdbcTemplate.update("""
+                INSERT INTO requirement_revisions (requirement_id, document_version_id, text, created_at)
+                VALUES (?, ?, ?, now())
+                """, requirementId, versionId, text);
+    }
+
+    @Test
     void 만든_사람만_고치고_지우며_면접_일정은_건드릴_수_없다() throws Exception {
         long eventId = eventId(create(planner, event("주간 회의", "TEAM", "10:00", "11:00")));
         update(developer, eventId, "{\"title\": \"내가 바꿈\"}").andExpect(status().isForbidden());
@@ -170,6 +220,8 @@ class ScheduleApiTest {
 
         long personal = eventId(create(planner, event("치과", "PERSONAL", null, null)));
         perform(delete("/api/v1/events/" + personal), developer).andExpect(status().isNotFound());
+        // 팀 밖 사람에게도 남의 개인 일정은 404 (403이면 있다는 걸 알게 됨)
+        perform(delete("/api/v1/events/" + personal), user("stranger", "외부인2")).andExpect(status().isNotFound());
         perform(delete("/api/v1/events/" + personal), planner).andExpect(status().isOk());
 
         // 면접 자동 일정: 면접 시간과 연결된 일정
