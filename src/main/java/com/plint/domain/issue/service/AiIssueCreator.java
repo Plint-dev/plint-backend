@@ -48,20 +48,9 @@ public class AiIssueCreator {
                     summary(conflict.reason()), type, conflict.verdict(), conflict.severity(), assigneeId,
                     versionId, conflict.requirementIds()));
             conflictCandidateRepository.linkIssue(conflict.candidateId(), issueId);
-            countAssigned(members, assigneeId);
+            AssigneeRule.countAssigned(members, assigneeId);
         }
         return conflicts.size();
-    }
-
-    // 같은 분석에서 여러 이슈를 맡길 때 한 사람에게 몰리지 않게 맡은 수를 바로 늘림
-    private static void countAssigned(List<Member> members, Long assigneeId) {
-        for (int i = 0; i < members.size(); i++) {
-            Member member = members.get(i);
-            if (member.userId().equals(assigneeId)) {
-                members.set(i, new Member(member.userId(), member.admin(), member.owner(), member.jobs(),
-                        member.openIssues() + 1, member.joinedAt()));
-            }
-        }
     }
 
     private static String summary(String reason) {

@@ -26,7 +26,7 @@ public record CalendarResponse(List<Event> events, List<Version> versions, List<
     }
 
     /**
-     * @param changeCount 바로 앞 버전과 문장이 달라진 요구사항 수
+     * @param changeCount 바로 앞 READY 버전보다 바뀐(수정 · 추가 · 삭제) 요구사항 수 (첫 버전은 0)
      */
     public record Version(LocalDate date, String version, Long versionId, int changeCount) {
     }

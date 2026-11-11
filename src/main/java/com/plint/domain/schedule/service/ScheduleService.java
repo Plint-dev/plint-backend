@@ -95,12 +95,13 @@ public class ScheduleService {
     private Event editable(Long userId, Long eventId, String forbiddenMessage) {
         Event event = scheduleRepository.find(eventId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_404_EVENT_NOT_FOUND));
+        boolean mine = event.ownerId().equals(userId);
+        // 남의 개인 일정은 팀 밖 사람에게도 있는지 알리지 않음 (멤버 확인보다 먼저)
+        if (!mine && "PERSONAL".equals(event.visibility())) {
+            throw new BusinessException(ErrorCode.SCHEDULE_404_EVENT_NOT_FOUND);
+        }
         teamPermission.requireProjectMember(userId, event.projectId());
-        if (!event.ownerId().equals(userId)) {
-            // 남의 개인 일정은 있는지도 알리지 않음
-            if ("PERSONAL".equals(event.visibility())) {
-                throw new BusinessException(ErrorCode.SCHEDULE_404_EVENT_NOT_FOUND);
-            }
+        if (!mine) {
             throw new BusinessException(ErrorCode.COMMON_403_FORBIDDEN, forbiddenMessage);
         }
         if (event.interviewSlotId() != null) {

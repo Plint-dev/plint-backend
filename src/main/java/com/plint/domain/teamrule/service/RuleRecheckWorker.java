@@ -31,7 +31,7 @@ import com.plint.infra.ai.OpenAiEmbeddingClient;
 
 /**
  * 규칙 재검사 작업 (RULE_RECHECK, 프로젝트 하나 · 규칙 하나): 규칙 문장 임베딩 → 최신 버전 요구사항 중 가까운 10개(유사도 0.3 이상)
- * → LLM 판정 → 확신 0.7 이상 위반은 TEAM_RULE 이슈로 (같은 규칙 · 요구사항으로 열린 이슈가 있으면 만들지 않음).
+ * → LLM 판정 → 확신 0.7 이상 위반은 TEAM_RULE(법 · 규제 규칙은 LEGAL) 이슈로 (같은 규칙 · 요구사항으로 열린 이슈가 있으면 만들지 않음).
  * 끝나면 대표 관리자에게 RULE_RECHECK_DONE 알림. AI 호출 동안은 트랜잭션을 잡지 않음
  */
 @Slf4j
@@ -87,7 +87,12 @@ public class RuleRecheckWorker {
             List<Violation> violations = ruleJudge.judge(rule.content(), rule.category(), candidates);
 
             transactionTemplate.executeWithoutResult(status -> {
-                int created = createIssues(target.projectId(), versionId, rule, violations);
+                // AI를 기다리는 사이 규칙을 끄거나 지우거나 고쳤으면 옛 규칙으로 이슈를 만들지 않음 (수정 · 삭제와 같은 행 잠금)
+                boolean unchanged = teamRuleRepository.findForUpdate(rule.ruleId())
+                        .filter(current -> current.active() && current.content().equals(rule.content())
+                                && current.category().equals(rule.category()))
+                        .isPresent();
+                int created = unchanged ? createIssues(target.projectId(), versionId, rule, violations) : 0;
                 AiJob job = job(jobId);
                 job.finish(LocalDateTime.now());
                 notifyOwner(rule, target.projectId(), created);
@@ -118,11 +123,17 @@ public class RuleRecheckWorker {
             IssueType type = IssueType.fromFields(violation.requirement().fields());
             Long assigneeId = AssigneeRule.choose(type, true, members);
             Long issueId = issueWriteRepository.insert(NewIssue.ai(projectId, violation.title(), violation.reason(),
-                    summary(violation.reason()), type, "TEAM_RULE", violation.severity(), assigneeId, versionId,
+                    summary(violation.reason()), type, detectType(rule), violation.severity(), assigneeId, versionId,
                     List.of(violation.requirement().requirementId())));
             ruleCheckRepository.linkRule(issueId, rule.ruleId());
+            AssigneeRule.countAssigned(members, assigneeId);
         }
         return fresh.size();
+    }
+
+    // 법 · 규제 규칙 위반은 LEGAL, 팀 규칙 위반은 TEAM_RULE
+    private static String detectType(Rule rule) {
+        return "LEGAL".equals(rule.category()) ? "LEGAL" : "TEAM_RULE";
     }
 
     private void notifyOwner(Rule rule, Long projectId, int created) {

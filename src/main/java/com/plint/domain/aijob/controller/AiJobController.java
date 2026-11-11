@@ -41,6 +41,7 @@ public class AiJobController {
             ErrorCode.DOC_404_VERSION_NOT_FOUND,
             ErrorCode.ISSUE_404_NOT_FOUND,
             ErrorCode.PROJECT_404_NOT_FOUND,
+            ErrorCode.RULE_404_NOT_FOUND,
             ErrorCode.AI_409_ALREADY_RUNNING,
             ErrorCode.AI_409_NOT_FAILED,
             ErrorCode.DOC_409_ALREADY_ANALYZED,

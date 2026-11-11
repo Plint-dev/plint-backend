@@ -18,6 +18,8 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 public class FeedbackRepository {
 
+    public static final int MAX_CLASSIFY_ATTEMPTS = 3;
+
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String SLUG_CHARS = "abcdefghijkmnpqrstuvwxyz23456789";
     private static final int SLUG_LENGTH = 10;
@@ -68,11 +70,16 @@ public class FeedbackRepository {
                 .optional();
     }
 
+    /**
+     * 앱스토어 앱을 바꾸면 마지막 수집 시각을 비워 새 앱의 리뷰를 처음부터 모음
+     */
     public void updateSettings(Long projectId, boolean formReceiving, boolean autoCollect, String appStoreId,
                                String playStoreId) {
         jdbcClient.sql("""
                         UPDATE feedback_settings SET form_receiving = :formReceiving, auto_collect = :autoCollect,
-                                                     app_store_id = :appStoreId, play_store_id = :playStoreId
+                                                     app_store_id = :appStoreId, play_store_id = :playStoreId,
+                                                     last_collected_at = CASE WHEN app_store_id IS DISTINCT FROM :appStoreId
+                                                                              THEN NULL ELSE last_collected_at END
                         WHERE project_id = :projectId
                         """)
                 .param("formReceiving", formReceiving)
@@ -189,19 +196,35 @@ public class FeedbackRepository {
      */
     public List<Long> projectsWithUnclassified() {
         return jdbcClient.sql("""
-                        SELECT DISTINCT project_id FROM feedbacks WHERE category IS NULL AND NOT is_spam ORDER BY project_id
+                        SELECT DISTINCT project_id FROM feedbacks
+                        WHERE category IS NULL AND NOT is_spam AND classify_attempts < :maxAttempts ORDER BY project_id
                         """)
+                .param("maxAttempts", MAX_CLASSIFY_ATTEMPTS)
                 .query(Long.class)
                 .list();
+    }
+
+    /**
+     * AI에 보낸 피드백의 시도 횟수를 늘림 (MAX_CLASSIFY_ATTEMPTS번 넘게 답이 틀리면 더 묻지 않고 미분류로 둠)
+     */
+    public void countClassifyAttempt(List<Long> feedbackIds) {
+        if (feedbackIds.isEmpty()) {
+            return;
+        }
+        jdbcClient.sql("UPDATE feedbacks SET classify_attempts = classify_attempts + 1 WHERE feedback_id IN (:ids)")
+                .param("ids", feedbackIds)
+                .update();
     }
 
     public List<Unclassified> unclassified(Long projectId, int limit) {
         return jdbcClient.sql("""
                         SELECT feedback_id, content FROM feedbacks
                         WHERE project_id = :projectId AND category IS NULL AND NOT is_spam
+                          AND classify_attempts < :maxAttempts
                         ORDER BY written_at, feedback_id LIMIT :limit
                         """)
                 .param("projectId", projectId)
+                .param("maxAttempts", MAX_CLASSIFY_ATTEMPTS)
                 .param("limit", limit)
                 .query((rs, rowNum) -> new Unclassified(rs.getLong("feedback_id"), rs.getString("content")))
                 .list();
