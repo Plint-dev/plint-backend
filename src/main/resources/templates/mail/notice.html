@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<!-- 알림 메일 공통 (멤버 승인 MAIL-03 · 지원 단계 변경 MAIL-04). 메일 앱 호환을 위해 표 레이아웃 + 인라인 스타일만 사용.
+     색 · 여백은 team-invite.html과 피그마 "와이어프레임_메일 형식"에 맞춤 -->
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${heading}">Plint 알림</title>
+</head>
+<body style="margin:0; padding:0; background-color:#f7f7f5;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f7f7f5; padding:32px 16px;">
+    <tr>
+        <td align="center">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                   style="max-width:480px; background-color:#ffffff; border-radius:8px; overflow:hidden;
+                          font-family:-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;">
+                <tr>
+                    <td style="background-color:#1f56d4; padding:20px 32px;">
+                        <span style="color:#ffffff; font-size:20px; font-weight:700; letter-spacing:0.5px;">Plint</span>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="padding:32px 32px 8px;">
+                        <p style="margin:0 0 8px; color:#1a1a19; font-size:18px; font-weight:700;"
+                           th:text="${heading}">그로서리랩 팀에 합류했어요</p>
+                        <p style="margin:0; color:#73726c; font-size:14px; line-height:1.6;"
+                           th:text="${body}">한서윤님이 합류를 승인했어요. 지금 바로 팀 공간에 들어갈 수 있어요.</p>
+                    </td>
+                </tr>
+                <tr th:if="${boxValue != null}">
+                    <td style="padding:16px 32px 0;">
+                        <div style="background-color:#eef4ff; border-radius:8px; padding:12px 16px;
+                                    color:#1a1a19; font-size:14px;">
+                            <span th:text="${boxLabel}">맡을 직무</span> · <strong th:text="${boxValue}" style="color:#1f56d4;">QA</strong>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td align="center" style="padding:24px 32px;">
+                        <a th:href="${buttonUrl}" href="https://plint.site/"
+                           style="display:inline-block; background-color:#1f56d4; color:#ffffff; text-decoration:none;
+                                  font-size:15px; font-weight:700; padding:14px 32px; border-radius:8px;"
+                           th:text="${buttonText}">팀 공간으로 가기</a>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="padding:0 32px 32px;">
+                        <p style="margin:0; color:#73726c; font-size:14px; line-height:1.6;">
+                            <th:block th:if="${note != null}"><span th:text="${note}">초대는 3일 동안만 쓸 수 있어요.</span><br></th:block>
+                            버튼이 눌리지 않으면 아래 주소를 브라우저에 붙여 넣어 주세요.<br>
+                            <span th:text="${buttonUrl}" style="color:#1f56d4; word-break:break-all;">https://plint.site/</span>
+                        </p>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="border-top:1px solid #e4e2dd; padding:16px 32px; color:#73726c; font-size:12px;">
+                        © Plint · 발신 전용 메일이라 회신할 수 없어요.
+                    </td>
+                </tr>
+            </table>
+        </td>
+    </tr>
+</table>
+</body>
+</html>

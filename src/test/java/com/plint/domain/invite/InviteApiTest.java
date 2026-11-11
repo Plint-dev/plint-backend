@@ -208,6 +208,7 @@ class InviteApiTest {
                 .andExpect(jsonPath("$.data.memberId").isNumber())
                 .andExpect(jsonPath("$.data.memberStatus").value("ACTIVE"))
                 .andExpect(jsonPath("$.data.role").value("PROPOSER"));
+        verify(mailService).send(eq("jiwoo" + DOMAIN), eq("[Plint] 그로서리랩 팀 합류가 승인됐어요"), anyString(), anyString());
         mockMvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, bearer(jiwoo)))
                 .andExpect(jsonPath("$.data.teams[0].teamId").value(teamId))
                 .andExpect(jsonPath("$.data.teams[0].jobs", contains("QA")));
@@ -344,6 +345,19 @@ class InviteApiTest {
         teamDelete(owner, accepted.get("inviteId").asLong())
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVITE_409_ALREADY_ACCEPTED"));
+    }
+
+    @Test
+    void 승인_메일을_못_보내도_승인은_된다() throws Exception {
+        User jiwoo = user("jiwoo", "김지우");
+        JsonNode created = data(invite(owner, emailInvite("jiwoo")));
+        accept(jiwoo, tokenOf(created));
+        doThrow(new MailSendException("fail")).when(mailService).send(anyString(), anyString(), anyString(), anyString());
+
+        teamAction(owner, created.get("inviteId").asLong(), "approve")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.memberStatus").value("ACTIVE"));
+        assertThat(memberStatus(jiwoo)).isEqualTo("ACTIVE");
     }
 
     @Test
