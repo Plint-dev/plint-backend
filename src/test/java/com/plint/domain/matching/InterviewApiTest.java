@@ -23,6 +23,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -33,6 +34,7 @@ import com.plint.domain.user.entity.User;
 import com.plint.domain.user.repository.UserRepository;
 import com.plint.global.security.jwt.JwtTokenProvider;
 import com.plint.global.util.KstTime;
+import com.plint.infra.mail.MailService;
 
 /**
  * 면접 시간 (MAT-18 ~ 20). 대표가 헤더에서 고른 프로젝트(반찬앱) 기준으로 시간을 열고 지원자가 고름
@@ -57,6 +59,10 @@ class InterviewApiTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    // 단계 변경 메일이 실제로 나가지 않게
+    @MockitoBean
+    private MailService mailService;
 
     private User owner;
     private User applicant;
