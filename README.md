@@ -56,8 +56,8 @@
 | 충돌 후보 검색 | 요구사항 문장 임베딩(pgvector, `VECTOR(1536)`) 유사도로 후보를 좁힌 뒤 AI 판단 |
 | 이슈 · 결정 | 담당자 기본값 자동 지정, 의견 요청 · 의견, 승인 시 수정안을 원문 새 버전에 반영 |
 | 태스크 · GitHub | 기획 변경 → 태스크 갱신안 생성, 적용 · 실행 취소(5초), GitHub 웹훅으로 PR 상태 동기화 |
-| 사용자 피드백 | 공개 폼 수신, 스토어 리뷰 매일 03:00 자동 수집, 스팸 · 급증 계산 |
-| 팀 규칙 | 규칙 변경 시 전체 자동 재검사, 위반이 풀린 이슈 자동 종료 |
+| 사용자 피드백 | 공개 폼 수신, 앱스토어 리뷰 매일 03:00 자동 수집 (구글 플레이는 후기능), AI 분류 · 주제 묶기 · 스팸 · 급증 계산 |
+| 팀 규칙 | 규칙 추가 · 수정 시 팀의 모든 프로젝트 자동 재검사, 수정 · 끄기 · 삭제 시 위반 이슈 담당자에게 알림 (이슈는 사람이 닫음) |
 | 알림 | 화면 알림 + 메일 발송함(`mail_outbox`), 종류별 즉시 / 요약 / 끄기 · 방해 금지 시간 |
 | 팀원 모집 · 팀 찾기 | 공고 · 지원 · 면접 시간, 합격 시 팀 초대 자동 생성, 보관 기간 지난 지원서 삭제 배치 |
 
@@ -92,7 +92,7 @@
 | Security | Spring Security, OAuth2 Client (Google), JWT |
 | ORM | Spring Data JPA (Hibernate)                  |
 | Database | PostgreSQL `16` + pgvector                   |
-| AI | OpenAI API (분석 · 임베딩)                        |
+| AI | Anthropic Claude (분석) · OpenAI (임베딩)        |
 | Storage | AWS S3 (기획서 원본 PDF · 팀 로고)                   |
 | Mail | Spring Mail                                  |
 | API 문서 | springdoc-openapi (Swagger UI)               |
@@ -482,8 +482,12 @@ docker compose up -d
 | `JWT_SECRET` | ✅ | JWT 서명 키 (32바이트 이상) |
 | `GOOGLE_CLIENT_ID` | ✅ | Google OAuth2 클라이언트 ID |
 | `GOOGLE_CLIENT_SECRET` | ✅ | Google OAuth2 클라이언트 시크릿 |
-| `FRONTEND_URL` | ✅ | 로그인 후 리다이렉트 · CORS 허용 주소 |
-| `OPENAI_API_KEY` | ✅ | OpenAI API 키 |
+| `FRONTEND_URL` | ✅ | 로그인 후 리다이렉트 · CORS 허용 주소 · 공개 피드백 폼 링크 앞부분 |
+| `GITHUB_CLIENT_ID` | | 팀 찾기 프로필 GitHub 연결용 GitHub OAuth App 클라이언트 ID (비우면 연결만 안 됨) |
+| `GITHUB_CLIENT_SECRET` | | 위 GitHub OAuth App 시크릿 |
+| `GITHUB_REDIRECT_URI` | | GitHub OAuth App의 Authorization callback URL (`…/api/v1/me/profile/github/callback`) |
+| `ANTHROPIC_API_KEY` | ✅ | Claude API 키 (요구사항 추출 · 충돌 판정 · 피드백 분류 등) |
+| `OPENAI_API_KEY` | ✅ | OpenAI API 키 (임베딩) |
 | `AWS_S3_BUCKET` | ✅ | 기획서 원본 · 로고 버킷 |
 | `AWS_REGION` | ✅ | S3 리전 |
 | `AWS_ACCESS_KEY` | ✅ | AWS 액세스 키 |
