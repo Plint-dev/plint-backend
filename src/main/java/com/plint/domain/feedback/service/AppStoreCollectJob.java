@@ -1,5 +1,6 @@
 package com.plint.domain.feedback.service;
 
+import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +33,8 @@ public class AppStoreCollectJob {
     private final NotificationRepository notificationRepository;
     private final JdbcClient jdbcClient;
 
+    static final Duration LATE_REVIEW_OVERLAP = Duration.ofDays(2);
+
     @Scheduled(cron = "0 0 3 * * *", zone = "Asia/Seoul")
     public void collectAll() {
         feedbackRepository.autoCollectTargets().forEach(this::collect);
@@ -42,9 +45,10 @@ public class AppStoreCollectJob {
      */
     public int collect(Settings settings) {
         try {
+            // 피드에 늦게 올라오는 리뷰도 놓치지 않게 마지막 수집보다 조금 앞부터 읽음 (이미 저장한 리뷰는 건너뜀)
             List<Review> reviews = appStoreClient.reviewsAfter(settings.appStoreId(),
                     settings.lastCollectedAt() == null ? null
-                            : settings.lastCollectedAt().atZone(KstTime.ZONE).toOffsetDateTime());
+                            : settings.lastCollectedAt().minus(LATE_REVIEW_OVERLAP).atZone(KstTime.ZONE).toOffsetDateTime());
             int saved = 0;
             for (Review review : reviews) {
                 if (feedbackRepository.insert(settings.projectId(), "APP_STORE", review.externalId(), review.content(),
@@ -60,6 +64,11 @@ public class AppStoreCollectJob {
             return saved;
         } catch (AppStoreClient.AppStoreException e) {
             log.warn("앱스토어 리뷰 수집 실패: projectId={} {}", settings.projectId(), e.getMessage());
+            notifyFailed(settings.projectId());
+            return -1;
+        } catch (RuntimeException e) {
+            // DB 오류 등으로 한 프로젝트가 실패해도 나머지 프로젝트는 계속 수집
+            log.error("앱스토어 리뷰 수집 실패: projectId={}", settings.projectId(), e);
             notifyFailed(settings.projectId());
             return -1;
         }
