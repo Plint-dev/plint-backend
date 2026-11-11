@@ -213,6 +213,17 @@ class MemberApiTest {
     }
 
     @Test
+    void 조회_순서와_상관없이_대표를_넘길_수_있다() throws Exception {
+        long adminId = addMember(user("admin", "정민호"), true, "PLANNER");
+        // 대표 행을 다시 써서 표의 뒤로 보냄 → 멤버 조회 때 새 대표가 될 사람이 먼저 나옴
+        jdbcTemplate.update("UPDATE team_members SET joined_at = joined_at WHERE team_id = ? AND is_owner", teamId);
+
+        perform(owner, post("/api/v1/teams/" + teamId + "/owner"), "{\"memberId\": " + adminId + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.ownerMemberId").value(adminId));
+    }
+
+    @Test
     void 대표가_동시에_두_명에게_위임해도_한_번만_넘어간다() throws Exception {
         long firstId = addMember(user("first", "첫째"), true, "PLANNER");
         long secondId = addMember(user("second", "둘째"), true, "PLANNER");
