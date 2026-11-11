@@ -45,14 +45,14 @@ public class RequirementQueryRepository {
     }
 
     /**
-     * 최신 · 바로 앞 버전 id (없으면 null)
+     * 분석이 끝난(READY) 최신 · 바로 앞 버전 id (없으면 null). 새 버전을 확인하는 중에는 그 앞 버전까지
      */
     public record Versions(Long latest, Long previous) {
     }
 
     public Versions versions(Long projectId) {
         List<Long> ids = jdbcClient.sql("""
-                        SELECT document_version_id FROM document_versions WHERE project_id = :projectId
+                        SELECT document_version_id FROM document_versions WHERE project_id = :projectId AND status = 'READY'
                         ORDER BY major DESC, minor DESC LIMIT 2
                         """)
                 .param("projectId", projectId)

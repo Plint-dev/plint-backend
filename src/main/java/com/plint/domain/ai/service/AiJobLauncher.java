@@ -49,7 +49,7 @@ public class AiJobLauncher {
         jdbcClient.sql("""
                         UPDATE ai_jobs SET status = 'FAILED', error_message = :message, finished_at = now()
                         WHERE ai_job_id = :id AND status = 'QUEUED'
-                        RETURNING CASE WHEN kind = 'DOC_ANALYZE' THEN target_id END AS version_id
+                        RETURNING CASE WHEN kind IN ('DOC_ANALYZE', 'VERSION_MATCH') THEN target_id END AS version_id
                         """)
                 .param("message", REJECTED_MESSAGE)
                 .param("id", jobId)

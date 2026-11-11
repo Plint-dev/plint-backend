@@ -34,7 +34,7 @@ public class AiJobRecovery {
         List<Long> versionIds = jdbcClient.sql("""
                         UPDATE ai_jobs SET status = 'FAILED', error_message = :message, finished_at = now()
                         WHERE status IN ('QUEUED', 'RUNNING') AND created_at < :startedAt
-                        RETURNING CASE WHEN kind = 'DOC_ANALYZE' THEN target_id END AS version_id
+                        RETURNING CASE WHEN kind IN ('DOC_ANALYZE', 'VERSION_MATCH') THEN target_id END AS version_id
                         """)
                 .param("message", STOPPED_MESSAGE)
                 .param("startedAt", OffsetDateTime.ofInstant(

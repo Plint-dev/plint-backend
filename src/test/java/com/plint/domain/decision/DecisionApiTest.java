@@ -37,6 +37,7 @@ import com.plint.domain.user.repository.UserRepository;
 import com.plint.global.security.jwt.JwtTokenProvider;
 import com.plint.global.util.KstTime;
 import com.plint.infra.ai.AiCallException;
+import com.plint.infra.ai.ClaudeClient;
 import com.plint.infra.ai.OpenAiEmbeddingClient;
 
 /**
@@ -69,6 +70,10 @@ class DecisionApiTest {
 
     @MockitoBean
     private OpenAiEmbeddingClient embeddingClient;
+
+    // 결정 반영 뒤 재검사(REVERIFY)가 실제 AI를 부르지 않게
+    @MockitoBean
+    private ClaudeClient claudeClient;
 
     private User owner;
     private User developer;
@@ -115,6 +120,10 @@ class DecisionApiTest {
         for (Long id : teamIds) {
             String projects = "SELECT project_id FROM projects WHERE team_id = " + id;
             String issues = "SELECT issue_id FROM issues WHERE project_id IN (" + projects + ")";
+            waitForJobs(projects);
+            jdbcTemplate.update("DELETE FROM ai_jobs WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM conflict_candidates WHERE document_version_id IN "
+                    + "(SELECT document_version_id FROM document_versions WHERE project_id IN (" + projects + "))");
             jdbcTemplate.update("DELETE FROM notifications WHERE team_id = ?", id);
             jdbcTemplate.update("DELETE FROM decisions WHERE issue_id IN (" + issues + ")");
             jdbcTemplate.update("DELETE FROM issues WHERE project_id IN (" + projects + ")");
@@ -152,7 +161,7 @@ class DecisionApiTest {
                 .andExpect(jsonPath("$.data.decisionId").isNumber())
                 .andExpect(jsonPath("$.data.issueStatus").value("APPLIED"))
                 .andExpect(jsonPath("$.data.appliedVersion").value("v1.1"))
-                .andExpect(jsonPath("$.data.reverifyJobId").doesNotExist())
+                .andExpect(jsonPath("$.data.reverifyJobId").isNumber())
                 .andExpect(jsonPath("$.data.taskUpdateBatchId").doesNotExist());
 
         assertThat(issueStatus(issueId)).isEqualTo("APPLIED");
@@ -570,5 +579,22 @@ class DecisionApiTest {
 
     private String bearer(User user) {
         return "Bearer " + jwtTokenProvider.createAccessToken(user.getId());
+    }
+
+    // 비동기 재검사가 끝난 뒤 지움 (도는 중에 지우면 작업이 실패 로그를 남김)
+    private void waitForJobs(String projects) {
+        for (int i = 0; i < 50; i++) {
+            Integer running = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ai_jobs WHERE project_id IN ("
+                    + projects + ") AND status IN ('QUEUED', 'RUNNING')", Integer.class);
+            if (running == null || running == 0) {
+                return;
+            }
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 }

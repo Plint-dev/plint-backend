@@ -362,9 +362,10 @@ public class IssueService {
         return new IssueWriteRepository.Quote(quote.start(), quote.end(), quote.text(), proposed);
     }
 
+    // 분석이 끝난 최신 버전 (새 버전을 올려 확인하는 중이면 그 앞 버전)
     private Long latestVersionId(Long projectId) {
         return jdbcClient.sql("""
-                        SELECT document_version_id FROM document_versions WHERE project_id = :projectId
+                        SELECT document_version_id FROM document_versions WHERE project_id = :projectId AND status = 'READY'
                         ORDER BY major DESC, minor DESC LIMIT 1
                         """)
                 .param("projectId", projectId)

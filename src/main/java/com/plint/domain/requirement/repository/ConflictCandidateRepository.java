@@ -83,6 +83,94 @@ public class ConflictCandidateRepository {
                 .update();
     }
 
+    /**
+     * 재검사(새 버전 · 결정 반영 뒤): 바뀐 문장이 한쪽이라도 들어간 쌍만 후보로.
+     * 이웃 기준으로 고른 쌍에 더해, 바뀐 요구사항이 걸린 열린 충돌 이슈의 쌍도 다시 판정하도록 넣음 (풀렸는지 확인용)
+     *
+     * @param changedRevisionIds 이 버전에서 바뀌었거나 새로 생긴 문장
+     * @return 저장한 쌍 수
+     */
+    public int replaceForChanged(Long versionId, List<Long> changedRevisionIds) {
+        jdbcClient.sql("DELETE FROM conflict_candidates WHERE document_version_id = :versionId")
+                .param("versionId", versionId).update();
+        if (changedRevisionIds.isEmpty()) {
+            return 0;
+        }
+        return jdbcClient.sql("""
+                        INSERT INTO conflict_candidates (document_version_id, revision_a_id, revision_b_id, similarity, created_at)
+                        WITH pairs AS (
+                            SELECT a.requirement_revision_id AS a_id, b.requirement_revision_id AS b_id,
+                                   1 - (a.embedding <=> b.embedding) AS similarity
+                            FROM requirement_revisions a
+                            JOIN requirement_revisions b
+                              ON b.document_version_id = a.document_version_id
+                             AND b.requirement_revision_id <> a.requirement_revision_id
+                             AND b.embedding IS NOT NULL
+                            WHERE a.document_version_id = :versionId AND a.embedding IS NOT NULL
+                              AND (a.requirement_revision_id IN (:changed) OR b.requirement_revision_id IN (:changed))
+                        ), ranked AS (
+                            SELECT a_id, b_id, similarity,
+                                   row_number() OVER (PARTITION BY a_id ORDER BY similarity DESC, b_id) AS nth
+                            FROM pairs
+                        ), chosen AS (
+                            SELECT LEAST(a_id, b_id) AS a_id, GREATEST(a_id, b_id) AS b_id, MAX(similarity) AS similarity
+                            FROM ranked
+                            WHERE nth <= :neighbors AND similarity >= :minSimilarity
+                            GROUP BY LEAST(a_id, b_id), GREATEST(a_id, b_id)
+                            ORDER BY MAX(similarity) DESC
+                            LIMIT :maxPairs
+                        ), issue_pairs AS (
+                            SELECT LEAST(ra.requirement_revision_id, rb.requirement_revision_id) AS a_id,
+                                   GREATEST(ra.requirement_revision_id, rb.requirement_revision_id) AS b_id,
+                                   COALESCE(1 - (ra.embedding <=> rb.embedding), 0) AS similarity
+                            FROM issues i
+                            JOIN issue_requirements xa ON xa.issue_id = i.issue_id
+                            JOIN issue_requirements xb ON xb.issue_id = i.issue_id AND xb.requirement_id > xa.requirement_id
+                            JOIN requirement_revisions ra
+                              ON ra.requirement_id = xa.requirement_id AND ra.document_version_id = :versionId
+                            JOIN requirement_revisions rb
+                              ON rb.requirement_id = xb.requirement_id AND rb.document_version_id = :versionId
+                            WHERE i.status IN ('DISCUSSION', 'REQUESTING', 'HELD')
+                              AND i.detect_type IN ('CONTRADICTION', 'NUMERIC', 'PRIORITY', 'AMBIGUOUS')
+                              AND (ra.requirement_revision_id IN (:changed) OR rb.requirement_revision_id IN (:changed))
+                        ), merged AS (
+                            SELECT a_id, b_id, MAX(similarity) AS similarity
+                            FROM (SELECT * FROM chosen UNION ALL SELECT * FROM issue_pairs) all_pairs
+                            GROUP BY a_id, b_id
+                        )
+                        SELECT :versionId, a_id, b_id, ROUND(GREATEST(similarity, 0)::numeric, 3), now()
+                        FROM merged
+                        """)
+                .param("versionId", versionId)
+                .param("changed", changedRevisionIds)
+                .param("neighbors", neighbors)
+                .param("minSimilarity", minSimilarity)
+                .param("maxPairs", maxPairs)
+                .update();
+    }
+
+    /**
+     * 충돌로 판정된 쌍 중 같은 두 요구사항을 이미 다루는 열린 이슈가 있으면 그 이슈에 잇고 새로 만들지 않음
+     */
+    public void linkExistingIssues(Long versionId) {
+        jdbcClient.sql("""
+                        UPDATE conflict_candidates c
+                        SET issue_id = (
+                            SELECT i.issue_id FROM issues i
+                            JOIN issue_requirements xa ON xa.issue_id = i.issue_id
+                            JOIN issue_requirements xb ON xb.issue_id = i.issue_id
+                            JOIN requirement_revisions ra ON ra.requirement_revision_id = c.revision_a_id
+                            JOIN requirement_revisions rb ON rb.requirement_revision_id = c.revision_b_id
+                            WHERE xa.requirement_id = ra.requirement_id AND xb.requirement_id = rb.requirement_id
+                              AND i.status IN ('DISCUSSION', 'REQUESTING', 'HELD')
+                            ORDER BY i.issue_id LIMIT 1)
+                        WHERE c.document_version_id = :versionId AND c.verdict IS NOT NULL AND c.verdict <> 'NONE'
+                          AND c.issue_id IS NULL
+                        """)
+                .param("versionId", versionId)
+                .update();
+    }
+
     public List<Candidate> findByVersion(Long versionId) {
         return jdbcClient.sql("""
                         SELECT revision_a_id, revision_b_id, similarity FROM conflict_candidates
