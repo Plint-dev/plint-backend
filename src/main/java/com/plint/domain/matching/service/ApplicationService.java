@@ -28,7 +28,6 @@ import com.plint.domain.matching.dto.MyApplicationResponse;
 import com.plint.domain.matching.dto.NoteResponse;
 import com.plint.domain.matching.dto.PostRole;
 import com.plint.domain.matching.dto.ProfileResponse;
-import com.plint.domain.matching.dto.StageResponse;
 import com.plint.domain.matching.repository.ApplicationRepository;
 import com.plint.domain.matching.repository.ApplicationRepository.Application;
 import com.plint.domain.matching.repository.JobPostRepository;
@@ -263,7 +262,7 @@ public class ApplicationService {
     // ---- MAT-16 지원 단계 변경
 
     @Transactional
-    public StageResponse changeStage(Long userId, Long applicationId, String status) {
+    public StageChange changeStage(Long userId, Long applicationId, String status) {
         Application application = applicationRepository.findForUpdate(applicationId)
                 .filter(found -> !DRAFT.equals(found.status()) && !CANCELED.equals(found.status()))
                 .orElseThrow(ApplicationService::notFound);
@@ -285,11 +284,13 @@ public class ApplicationService {
         LocalDate purgeAfter = REJECTED.equals(status) && "CLOSED".equals(application.postStatus())
                 ? LocalDate.now(KstTime.ZONE).plusDays(PURGE_DAYS) : null;
         applicationRepository.updateStatus(applicationId, status, purgeAfter);
-        Long inviteId = ACCEPTED.equals(status) ? invite(application) : null;
+        TeamInvite invite = ACCEPTED.equals(status) ? invite(application) : null;
         notificationRepository.save(application.applicantId(), null, "APPLICATION_STAGE", Map.of(
                 "applicationId", applicationId, "postId", application.postId(), "teamName", application.teamName(),
                 "role", application.role(), "status", status));
-        return new StageResponse(applicationId, status, inviteId);
+        return new StageChange(applicationId, status, invite == null ? null : invite.getId(),
+                invite == null ? null : invite.getToken(), (String) application.snapshot().get("email"),
+                application.teamName(), application.role(), application.hasInterview());
     }
 
     // 한 단계씩: 지원 → 서류 통과 → (면접 있는 공고만) 면접 → 합격
@@ -303,7 +304,7 @@ public class ApplicationService {
     }
 
     // 합격자 이메일 · 지원 역할로 팀 초대 (이미 팀에 있으면 만들지 않고, 살아 있는 초대가 있으면 그 초대)
-    private Long invite(Application application) {
+    private TeamInvite invite(Application application) {
         String email = (String) application.snapshot().get("email");
         if (email == null || applicationRepository.isJoinedOrPending(application.teamId(), application.applicantId())) {
             return null;
@@ -314,10 +315,9 @@ public class ApplicationService {
                         List.of(com.plint.domain.invite.entity.TeamInviteStatus.SENT,
                                 com.plint.domain.invite.entity.TeamInviteStatus.ACCEPTED)).stream()
                 .filter(invite -> normalized.equals(invite.getEmail()) && invite.getExpiresAt().isAfter(now))
-                .map(TeamInvite::getId)
                 .findFirst()
                 .orElseGet(() -> teamInviteRepository.save(TeamInvite.create(application.teamId(), normalized,
-                        List.of(Job.valueOf(application.role())), List.of(), newToken(), now)).getId());
+                        List.of(Job.valueOf(application.role())), List.of(), newToken(), now)));
     }
 
     // ---- MAT-17 메모
