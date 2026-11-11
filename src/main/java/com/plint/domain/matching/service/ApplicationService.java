@@ -288,9 +288,9 @@ public class ApplicationService {
         notificationRepository.save(application.applicantId(), null, "APPLICATION_STAGE", Map.of(
                 "applicationId", applicationId, "postId", application.postId(), "teamName", application.teamName(),
                 "role", application.role(), "status", status));
-        return new StageChange(applicationId, status, invite == null ? null : invite.getId(),
-                invite == null ? null : invite.getToken(), (String) application.snapshot().get("email"),
-                application.teamName(), application.role(), application.hasInterview());
+        return new StageChange(applicationId, status, invite == null ? null : StageChange.Invite.of(invite),
+                (String) application.snapshot().get("email"), application.teamName(), application.role(),
+                application.hasInterview());
     }
 
     // 한 단계씩: 지원 → 서류 통과 → (면접 있는 공고만) 면접 → 합격
@@ -303,7 +303,8 @@ public class ApplicationService {
         };
     }
 
-    // 합격자 이메일 · 지원 역할로 팀 초대 (이미 팀에 있으면 만들지 않고, 살아 있는 초대가 있으면 그 초대)
+    // 합격자 이메일 · 지원 역할로 팀 초대 (이미 팀에 있거나 승인 대기면 만들지 않고, 아직 수락 전인 살아 있는 초대가 있으면 그 초대.
+    // 다른 계정이 이미 수락한 초대는 링크가 열리지 않으므로 다시 쓰지 않음)
     private TeamInvite invite(Application application) {
         String email = (String) application.snapshot().get("email");
         if (email == null || applicationRepository.isJoinedOrPending(application.teamId(), application.applicantId())) {
@@ -312,8 +313,7 @@ public class ApplicationService {
         String normalized = email.trim().toLowerCase(Locale.ROOT);
         LocalDateTime now = LocalDateTime.now();
         return teamInviteRepository.findByTeamIdAndStatusInOrderByCreatedAtDesc(application.teamId(),
-                        List.of(com.plint.domain.invite.entity.TeamInviteStatus.SENT,
-                                com.plint.domain.invite.entity.TeamInviteStatus.ACCEPTED)).stream()
+                        List.of(com.plint.domain.invite.entity.TeamInviteStatus.SENT)).stream()
                 .filter(invite -> normalized.equals(invite.getEmail()) && invite.getExpiresAt().isAfter(now))
                 .findFirst()
                 .orElseGet(() -> teamInviteRepository.save(TeamInvite.create(application.teamId(), normalized,

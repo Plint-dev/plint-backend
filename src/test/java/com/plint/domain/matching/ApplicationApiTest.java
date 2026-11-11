@@ -273,10 +273,18 @@ class ApplicationApiTest {
                 .andExpect(jsonPath("$.code").value("MATCH_409_INVALID_STAGE"));
         assertThat(notifications(applicant, "APPLICATION_STAGE")).hasSize(2);
 
+        // 다른 계정이 이미 수락한 같은 이메일 초대는 링크가 안 열리므로 다시 쓰지 않음
+        long acceptedByOther = jdbcTemplate.queryForObject("""
+                INSERT INTO team_invites (team_id, email, jobs, fields, token, status, expires_at, created_at)
+                VALUES (?, ?, '{DESIGN}', '{}', 'accepted-by-other-token', 'ACCEPTED', now() + interval '1 day', now())
+                RETURNING team_invite_id
+                """, Long.class, teamId, "chaewon" + DOMAIN);
+
         // 합격하면 팀 초대가 생기고, 내 지원 현황에 합류 토큰
         long inviteId = data(stage(owner, applicationId, "ACCEPTED").andExpect(status().isOk())).get("inviteId").asLong();
         Map<String, Object> invite = jdbcTemplate.queryForMap(
                 "SELECT email, jobs::text AS jobs, status, token FROM team_invites WHERE team_invite_id = ?", inviteId);
+        assertThat(inviteId).isNotEqualTo(acceptedByOther);
         assertThat(invite).containsEntry("email", "chaewon" + DOMAIN).containsEntry("jobs", "{QA}")
                 .containsEntry("status", "SENT");
         // 합격 메일 한 통에 초대 수락 링크

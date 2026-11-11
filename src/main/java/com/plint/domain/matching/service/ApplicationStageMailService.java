@@ -1,10 +1,12 @@
 package com.plint.domain.matching.service;
 
+import java.time.format.DateTimeFormatter;
+import java.util.stream.Collectors;
+
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import com.plint.domain.invite.entity.TeamInvite;
 import com.plint.global.auth.Job;
 import com.plint.infra.mail.NoticeMail;
 import com.plint.infra.mail.NoticeMailSender;
@@ -17,6 +19,7 @@ import com.plint.infra.mail.NoticeMailSender;
 public class ApplicationStageMailService {
 
     private static final String MY_APPLICATIONS = "/find-team/applications";
+    private static final DateTimeFormatter EXPIRES_AT = DateTimeFormatter.ofPattern("M월 d일 HH:mm");
 
     private final NoticeMailSender noticeMailSender;
     private final String frontendUrl;
@@ -51,7 +54,7 @@ public class ApplicationStageMailService {
                     "[Plint] %s 팀 서류 전형을 통과했어요".formatted(team),
                     "서류를 통과했어요",
                     change.hasInterview()
-                            ? "%s 팀에서 지원서를 확인했어요. 팀이 면접 시간을 열면 다시 메일로 알려 드려요.".formatted(team)
+                            ? "%s 팀에서 지원서를 확인했어요. 면접 시간을 고를 수 있게 되면 다시 메일로 알려 드려요.".formatted(team)
                             : "%s 팀에서 지원서를 확인했어요. 결과가 나오면 다시 메일로 알려 드려요.".formatted(team),
                     "지원 역할", role, "내 지원 현황 보기", frontendUrl + MY_APPLICATIONS, null);
             case "INTERVIEW" -> new NoticeMail(change.email(),
@@ -71,16 +74,19 @@ public class ApplicationStageMailService {
         };
     }
 
-    // 초대가 새로 생겼거나 살아 있는 초대가 있으면 수락 링크, 이미 팀에 있거나 승인 대기면 내 지원 현황
+    // 수락 전 초대가 있으면 수락 링크(실제 만료 시각 · 초대에 정한 직무), 이미 팀에 있거나 승인 대기면 내 지원 현황
     private NoticeMail accepted(StageChange change, String team, String role) {
-        if (change.inviteToken() == null) {
+        StageChange.Invite invite = change.invite();
+        if (invite == null) {
             return new NoticeMail(change.email(), "[Plint] %s 팀에 합격했어요".formatted(team), "합격했어요",
                     "%s 팀에 합격했어요. 함께하게 되어 반가워요.".formatted(team),
                     "맡을 직무", role, "내 지원 현황 보기", frontendUrl + MY_APPLICATIONS, null);
         }
+        String jobs = invite.jobs().isEmpty() ? role
+                : invite.jobs().stream().map(Job::displayName).collect(Collectors.joining(" · "));
         return new NoticeMail(change.email(), "[Plint] %s 팀에 합격했어요".formatted(team), "합격했어요",
                 "%s 팀에 합격했어요. 초대를 수락하고 대표 관리자가 승인하면 팀에 들어가요.".formatted(team),
-                "맡을 직무", role, "초대 수락하기", frontendUrl + "/invite/" + change.inviteToken(),
-                "초대는 %d일 동안만 쓸 수 있어요.".formatted(TeamInvite.VALIDITY.toDays()));
+                "맡을 직무", jobs, "초대 수락하기", frontendUrl + "/invite/" + invite.token(),
+                "초대는 %s까지 쓸 수 있어요.".formatted(EXPIRES_AT.format(invite.expiresAt())));
     }
 }
