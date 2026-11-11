@@ -1,0 +1,76 @@
+package com.plint.domain.teamrule.controller;
+
+import java.util.List;
+
+import io.swagger.v3.oas.annotations.Operation;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.plint.domain.teamrule.dto.RuleRequest;
+import com.plint.domain.teamrule.dto.RuleResponse;
+import com.plint.domain.teamrule.dto.RuleSaveResponse;
+import com.plint.domain.teamrule.service.TeamRuleService;
+import com.plint.global.error.ApiErrors;
+import com.plint.global.error.ErrorCode;
+import com.plint.global.response.ApiResponse;
+import com.plint.global.security.LoginUser;
+
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/v1")
+public class TeamRuleController {
+
+    private final TeamRuleService teamRuleService;
+
+    @ApiErrors({ErrorCode.TEAM_403_NOT_MEMBER})
+    @Operation(summary = "팀 규칙 목록 조회 (RULE-01)", description = "멤버 누구나. 삭제한 규칙은 빼고, 규칙별 위반 미결 이슈")
+    @GetMapping("/teams/{teamId}/rules")
+    public ApiResponse<List<RuleResponse>> list(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long teamId) {
+        return ApiResponse.success(teamRuleService.list(loginUser.id(), teamId));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER})
+    @Operation(summary = "팀 규칙 추가 (RULE-02)",
+            description = "대표 관리자만. 팀의 모든 프로젝트(분석이 끝난 최신 기획서)를 새 규칙으로 재검사 → recheckJobs (프로젝트별 작업)")
+    @PostMapping("/teams/{teamId}/rules")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<RuleSaveResponse> create(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long teamId,
+                                                @RequestBody RuleRequest request) {
+        return ApiResponse.success(teamRuleService.create(loginUser.id(), teamId, request));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.RULE_404_NOT_FOUND})
+    @Operation(summary = "팀 규칙 수정 · 켜고 끄기 (RULE-03)",
+            description = "대표 관리자만. 문장 · 분류를 고치거나 다시 켜면 재검사. 고치거나 끄면 기존 위반 이슈는 그대로 두고 "
+                    + "담당자에게 RULE_CHANGED 알림")
+    @PatchMapping("/rules/{ruleId}")
+    public ApiResponse<RuleSaveResponse> update(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long ruleId,
+                                                @RequestBody RuleRequest request) {
+        return ApiResponse.success(teamRuleService.update(loginUser.id(), ruleId, request));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.RULE_404_NOT_FOUND})
+    @Operation(summary = "팀 규칙 삭제 (RULE-04)",
+            description = "대표 관리자만. 삭제 시각만 기록(이력 유지). 기존 위반 이슈는 그대로, 담당자에게 RULE_CHANGED 알림")
+    @DeleteMapping("/rules/{ruleId}")
+    public ApiResponse<RuleSaveResponse> delete(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long ruleId) {
+        return ApiResponse.success(teamRuleService.delete(loginUser.id(), ruleId));
+    }
+}

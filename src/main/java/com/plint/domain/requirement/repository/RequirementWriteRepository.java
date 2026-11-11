@@ -139,7 +139,7 @@ public class RequirementWriteRepository {
     }
 
     // pgvector 입력 형식 "[0.1,0.2,...]"
-    private static String vectorLiteral(float[] vector) {
+    public static String vectorLiteral(float[] vector) {
         StringBuilder literal = new StringBuilder(vector.length * 12).append('[');
         for (int i = 0; i < vector.length; i++) {
             if (i > 0) {

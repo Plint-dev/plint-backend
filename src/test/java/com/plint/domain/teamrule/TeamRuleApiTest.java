@@ -1,0 +1,340 @@
+package com.plint.domain.teamrule;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import com.plint.domain.user.entity.User;
+import com.plint.domain.user.repository.UserRepository;
+import com.plint.global.security.jwt.JwtTokenProvider;
+import com.plint.infra.ai.ClaudeClient;
+import com.plint.infra.ai.OpenAiEmbeddingClient;
+
+/**
+ * 팀 규칙 (RULE-01 ~ 04) · 규칙 재검사 (RULE_RECHECK).
+ * 팀: 대표(관리자 기획자) · 멤버. 프로젝트 반찬앱(분석 끝) · 쇼핑앱(분석 전)
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class TeamRuleApiTest {
+
+    private static final String DOMAIN = "@rule.test.plint";
+    private static final String RULE = "마케팅 수신 동의는 필수 동의와 따로 받는다";
+    private static final String R1_TEXT = "가입할 때 약관 · 개인정보 · 마케팅 동의를 한 번에 받는다.";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @MockitoBean
+    private ClaudeClient claudeClient;
+
+    // 규칙 문장과 R-01은 같은 방향(유사도 1), R-02는 직각(유사도 0)이라고 둠
+    @MockitoBean
+    private OpenAiEmbeddingClient embeddingClient;
+
+    private User owner;
+    private User member;
+    private long teamId;
+    private long projectId;
+    private long otherProjectId;
+    private long r1;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        cleanUp();
+        owner = user("owner", "한서윤");
+        teamId = data(perform(post("/api/v1/teams").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\": \"그로서리랩\"}"), owner)).get("teamId").asLong();
+        jdbcTemplate.update("""
+                INSERT INTO team_member_jobs (team_member_id, job)
+                SELECT team_member_id, 'PLANNER' FROM team_members WHERE team_id = ? AND user_id = ?
+                ON CONFLICT DO NOTHING
+                """, teamId, owner.getId());
+        member = user("member", "정민호");
+        jdbcTemplate.update("""
+                INSERT INTO team_members (team_id, user_id, is_admin, is_owner, status, joined_at, created_at)
+                VALUES (?, ?, false, false, 'ACTIVE', now(), now())
+                """, teamId, member.getId());
+        projectId = project("반찬앱", "READY");
+        otherProjectId = project("쇼핑앱", "EXTRACTED");
+        long versionId = jdbcTemplate.queryForObject(
+                "SELECT document_version_id FROM document_versions WHERE project_id = ?", Long.class, projectId);
+        r1 = requirement(versionId, 1, R1_TEXT, 0);
+        requirement(versionId, 2, "픽업 2시간 전까지 취소할 수 있다.", 1);
+
+        when(embeddingClient.embed(anyList())).thenReturn(List.of(vector(0)));
+        when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong())).thenReturn("""
+                {"judgments": [{"requirement": 1, "violates": true, "confidence": 0.9, "severity": "HIGH",
+                  "title": "가입 동의 일괄 ↔ 마케팅 동의 분리", "reason": "마케팅 동의를 필수 동의와 한 번에 받는다."}]}
+                """);
+    }
+
+    @AfterEach
+    void cleanUp() {
+        String users = "SELECT user_id FROM users WHERE email LIKE '%" + DOMAIN + "'";
+        List<Long> teamIds = jdbcTemplate.queryForList(
+                "SELECT DISTINCT team_id FROM team_members WHERE user_id IN (" + users + ")", Long.class);
+        jdbcTemplate.update("DELETE FROM notifications WHERE user_id IN (" + users + ")");
+        for (Long id : teamIds) {
+            String projects = "SELECT project_id FROM projects WHERE team_id = " + id;
+            jdbcTemplate.update("DELETE FROM ai_jobs WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM issues WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM requirement_revisions WHERE requirement_id IN "
+                    + "(SELECT requirement_id FROM requirements WHERE project_id IN (" + projects + "))");
+            jdbcTemplate.update("DELETE FROM requirements WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM document_versions WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM projects WHERE team_id = ?", id);
+            jdbcTemplate.update("DELETE FROM team_rules WHERE team_id = ?", id);
+            jdbcTemplate.update("DELETE FROM team_member_jobs WHERE team_member_id IN "
+                    + "(SELECT team_member_id FROM team_members WHERE team_id = ?)", id);
+            jdbcTemplate.update("DELETE FROM team_members WHERE team_id = ?", id);
+            jdbcTemplate.update("DELETE FROM teams WHERE team_id = ?", id);
+        }
+        jdbcTemplate.update("DELETE FROM users WHERE email LIKE '%" + DOMAIN + "'");
+    }
+
+    @Test
+    void 규칙을_추가하면_분석이_끝난_프로젝트를_재검사해_가까운_요구사항의_위반을_이슈로_만든다() throws Exception {
+        JsonNode created = data(create(owner, "{\"content\": \" " + RULE + " \", \"category\": \"LEGAL\"}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.recheckJobs.length()").value(1))
+                .andExpect(jsonPath("$.data.recheckJobs[0].projectId").value(projectId)));
+        long ruleId = created.get("ruleId").asLong();
+        long jobId = created.get("recheckJobs").get(0).get("jobId").asLong();
+        assertThat(jdbcTemplate.queryForMap("SELECT project_id, kind, target_id FROM ai_jobs WHERE ai_job_id = ?", jobId))
+                .containsEntry("project_id", projectId).containsEntry("kind", "RULE_RECHECK")
+                .containsEntry("target_id", ruleId);
+        assertThat(waitForJob(jobId)).isEqualTo("DONE");
+
+        // 유사도 0.3 이상인 R-01만 AI에 보냄
+        verify(claudeClient).askJson(anyString(), contains(R1_TEXT), anyMap(), anyLong());
+        verify(claudeClient, never()).askJson(anyString(), contains("픽업 2시간"), anyMap(), anyLong());
+        Map<String, Object> issue = jdbcTemplate.queryForMap("""
+                SELECT i.issue_id, i.title, i.source, i.detect_type, i.severity, i.team_rule_id, i.assignee_id,
+                       ir.requirement_id
+                FROM issues i JOIN issue_requirements ir ON ir.issue_id = i.issue_id WHERE i.project_id = ?
+                """, projectId);
+        assertThat(issue).containsEntry("title", "가입 동의 일괄 ↔ 마케팅 동의 분리").containsEntry("source", "AI")
+                .containsEntry("detect_type", "LEGAL").containsEntry("severity", "HIGH")
+                .containsEntry("team_rule_id", ruleId).containsEntry("requirement_id", r1)
+                .containsEntry("assignee_id", owner.getId());
+        assertThat(notifications(owner, "RULE_RECHECK_DONE")).hasSize(1);
+
+        perform(get("/api/v1/teams/" + teamId + "/rules"), member)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].ruleId").value(ruleId))
+                .andExpect(jsonPath("$.data[0].content").value(RULE))
+                .andExpect(jsonPath("$.data[0].category").value("LEGAL"))
+                .andExpect(jsonPath("$.data[0].active").value(true))
+                .andExpect(jsonPath("$.data[0].violationCount").value(1))
+                .andExpect(jsonPath("$.data[0].violationIssueIds", org.hamcrest.Matchers.contains(((Number) issue.get("issue_id")).intValue())));
+
+        // 같은 위반은 다시 만들지 않음
+        long again = data(update(owner, ruleId, "{\"category\": \"TEAM\"}")).get("recheckJobs").get(0).get("jobId").asLong();
+        assertThat(waitForJob(again)).isEqualTo("DONE");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM issues WHERE project_id = ?", Integer.class,
+                projectId)).isEqualTo(1);
+    }
+
+    @Test
+    void 끄거나_지우면_재검사하지_않고_위반_이슈는_그대로_두고_담당자에게_알린다() throws Exception {
+        long ruleId = data(create(owner, "{\"content\": \"" + RULE + "\"}")).get("ruleId").asLong();
+        waitForJob(jdbcTemplate.queryForObject("SELECT MAX(ai_job_id) FROM ai_jobs WHERE target_id = ?", Long.class, ruleId));
+
+        update(owner, ruleId, "{\"active\": false}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.recheckJobs").isEmpty());
+        assertThat(notifications(owner, "RULE_CHANGED")).hasSize(1);
+        assertThat(notifications(owner, "RULE_CHANGED").getFirst()).contains("DISABLED");
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM issues WHERE team_rule_id = ?", String.class, ruleId))
+                .isEqualTo("DISCUSSION");
+
+        // 다시 켜면 재검사
+        long reenabled = data(update(owner, ruleId, "{\"active\": true}")
+                .andExpect(jsonPath("$.data.recheckJobs.length()").value(1))).get("recheckJobs").get(0).get("jobId").asLong();
+        assertThat(waitForJob(reenabled)).isEqualTo("DONE");
+
+        perform(delete("/api/v1/rules/" + ruleId), owner)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.recheckJobs").isEmpty());
+        assertThat(jdbcTemplate.queryForObject("SELECT deleted_at IS NOT NULL FROM team_rules WHERE team_rule_id = ?",
+                Boolean.class, ruleId)).isTrue();
+        perform(get("/api/v1/teams/" + teamId + "/rules"), owner).andExpect(jsonPath("$.data").isEmpty());
+        update(owner, ruleId, "{\"active\": true}").andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RULE_404_NOT_FOUND"));
+    }
+
+    @Test
+    void 대표만_규칙을_바꾸고_입력을_검사한다() throws Exception {
+        create(member, "{\"content\": \"" + RULE + "\"}").andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("COMMON_403_FORBIDDEN"));
+        create(owner, "{\"content\": \"  \"}").andExpect(status().isBadRequest());
+        create(owner, "{\"content\": \"" + "가".repeat(301) + "\"}").andExpect(status().isBadRequest());
+        create(owner, "{\"content\": \"" + RULE + "\", \"category\": \"ETC\"}").andExpect(status().isBadRequest());
+        JsonNode created = data(create(owner, "{\"content\": \"" + RULE + "\"}"));
+        long ruleId = created.get("ruleId").asLong();
+        waitForJob(created.get("recheckJobs").get(0).get("jobId").asLong());
+        update(member, ruleId, "{\"active\": false}").andExpect(status().isForbidden());
+        update(owner, ruleId, "{}").andExpect(status().isBadRequest());
+        perform(delete("/api/v1/rules/" + ruleId), member).andExpect(status().isForbidden());
+        perform(get("/api/v1/teams/" + teamId + "/rules"), user("outsider", "외부인")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void 실패한_재검사는_다시_시도할_수_있다() throws Exception {
+        when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong()))
+                .thenThrow(new com.plint.infra.ai.AiCallException("AI 호출 실패"));
+        long ruleId = data(create(owner, "{\"content\": \"" + RULE + "\"}")).get("ruleId").asLong();
+        long jobId = jdbcTemplate.queryForObject("SELECT MAX(ai_job_id) FROM ai_jobs WHERE target_id = ?", Long.class, ruleId);
+        assertThat(waitForJob(jobId)).isEqualTo("FAILED");
+
+        perform(post("/api/v1/ai-jobs/" + jobId + "/retry"), member).andExpect(status().isForbidden());
+        // 꺼진 규칙: 대표가 아니면 규칙 상태를 알리지 않고 403, 대표는 404
+        jdbcTemplate.update("UPDATE team_rules SET active = false WHERE team_rule_id = ?", ruleId);
+        perform(post("/api/v1/ai-jobs/" + jobId + "/retry"), member).andExpect(status().isForbidden());
+        perform(post("/api/v1/ai-jobs/" + jobId + "/retry"), owner).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RULE_404_NOT_FOUND"));
+        jdbcTemplate.update("UPDATE team_rules SET active = true WHERE team_rule_id = ?", ruleId);
+        perform(post("/api/v1/ai-jobs/" + jobId + "/retry"), owner)
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.kind").value("RULE_RECHECK"));
+    }
+
+    @Test
+    void AI를_기다리는_사이_규칙이_바뀌면_옛_규칙으로_이슈를_만들지_않는다() throws Exception {
+        String judged = """
+                {"judgments": [{"requirement": 1, "violates": true, "confidence": 0.9, "severity": "HIGH",
+                  "title": "가입 동의 일괄 ↔ 마케팅 동의 분리", "reason": "마케팅 동의를 필수 동의와 한 번에 받는다."}]}
+                """;
+        when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong())).thenAnswer(invocation -> {
+            jdbcTemplate.update("UPDATE team_rules SET content = '바뀐 규칙' WHERE team_id = ?", teamId);
+            return judged;
+        });
+        long ruleId = data(create(owner, "{\"content\": \"" + RULE + "\"}")).get("ruleId").asLong();
+        long jobId = jdbcTemplate.queryForObject("SELECT MAX(ai_job_id) FROM ai_jobs WHERE target_id = ?", Long.class, ruleId);
+
+        assertThat(waitForJob(jobId)).isEqualTo("DONE");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM issues WHERE project_id = ?", Integer.class,
+                projectId)).isZero();
+    }
+
+    private ResultActions create(User user, String body) throws Exception {
+        return perform(post("/api/v1/teams/" + teamId + "/rules").contentType(MediaType.APPLICATION_JSON).content(body), user);
+    }
+
+    private ResultActions update(User user, long ruleId, String body) throws Exception {
+        return perform(patch("/api/v1/rules/" + ruleId).contentType(MediaType.APPLICATION_JSON).content(body), user);
+    }
+
+    private long project(String name, String versionStatus) {
+        long id = jdbcTemplate.queryForObject(
+                "INSERT INTO projects (team_id, name, created_at) VALUES (?, ?, now()) RETURNING project_id",
+                Long.class, teamId, name);
+        jdbcTemplate.update("""
+                INSERT INTO document_versions (project_id, major, minor, source, content, status, created_by, created_at)
+                VALUES (?, 1, 0, 'PASTE', '{"type": "doc", "content": []}', ?, ?, now())
+                """, id, versionStatus, owner.getId());
+        return id;
+    }
+
+    // axis 방향 단위 벡터를 임베딩으로
+    private long requirement(long versionId, int reqNo, String text, int axis) {
+        long id = jdbcTemplate.queryForObject("""
+                INSERT INTO requirements (project_id, req_no, fields, priority_confirmed, created_via, created_at)
+                VALUES (?, ?, '{POLICY}', false, 'AI', now()) RETURNING requirement_id
+                """, Long.class, projectId, reqNo);
+        jdbcTemplate.update("""
+                INSERT INTO requirement_revisions (requirement_id, document_version_id, section_title, text, embedding, created_at)
+                VALUES (?, ?, '1. 회원', ?, CAST(? AS vector), now())
+                """, id, versionId, text, literal(vector(axis)));
+        return id;
+    }
+
+    private static float[] vector(int axis) {
+        float[] vector = new float[OpenAiEmbeddingClient.DIMENSIONS];
+        vector[axis] = 1f;
+        return vector;
+    }
+
+    private static String literal(float[] vector) {
+        StringBuilder literal = new StringBuilder("[");
+        for (int i = 0; i < vector.length; i++) {
+            literal.append(i == 0 ? "" : ",").append(vector[i]);
+        }
+        return literal.append(']').toString();
+    }
+
+    private String waitForJob(long jobId) throws InterruptedException {
+        for (int i = 0; i < 50; i++) {
+            String status = jdbcTemplate.queryForObject("SELECT status FROM ai_jobs WHERE ai_job_id = ?", String.class, jobId);
+            if ("DONE".equals(status) || "FAILED".equals(status)) {
+                return status;
+            }
+            Thread.sleep(100);
+        }
+        return "TIMEOUT";
+    }
+
+    private List<String> notifications(User user, String type) {
+        return jdbcTemplate.queryForList("SELECT payload::text FROM notifications WHERE user_id = ? AND type = ?",
+                String.class, user.getId(), type);
+    }
+
+    private ResultActions perform(MockHttpServletRequestBuilder request, User user) throws Exception {
+        return mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtTokenProvider.createAccessToken(user.getId())));
+    }
+
+    private JsonNode data(ResultActions result) throws Exception {
+        return objectMapper.readTree(result.andReturn().getResponse().getContentAsString()).get("data");
+    }
+
+    private User user(String localPart, String name) {
+        User user = User.createWithEmail(localPart + DOMAIN, "hash", name);
+        user.verifyEmail(LocalDateTime.now());
+        return userRepository.save(user);
+    }
+}
