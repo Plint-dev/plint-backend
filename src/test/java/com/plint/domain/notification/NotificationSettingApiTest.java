@@ -114,6 +114,12 @@ class NotificationSettingApiTest {
         save(admin, "{\"digestTimes\": [\"09:00\"], \"dnd\": {\"enabled\": false}}").andExpect(status().isOk());
         perform(get(url()), admin).andExpect(jsonPath("$.data.dnd.enabled").value(false))
                 .andExpect(jsonPath("$.data.dnd.start").doesNotExist());
+
+        // 종류만 보내도 저장되고 요약 시간 · 방해 금지는 그대로
+        save(admin, "{\"items\": [{\"type\": \"NEW_ISSUE\", \"mode\": \"INSTANT\"}]}").andExpect(status().isOk());
+        perform(get(url()), admin)
+                .andExpect(jsonPath("$.data.digestTimes", Matchers.contains("09:00")))
+                .andExpect(jsonPath("$.data.items[?(@.type == 'NEW_ISSUE')].mode", Matchers.contains("INSTANT")));
     }
 
     @Test
@@ -137,6 +143,12 @@ class NotificationSettingApiTest {
         save(admin, "{\"digestTimes\": [\"9시\"]}").andExpect(status().isBadRequest());
         save(admin, "{\"digestTimes\": [\"09:00\"], \"dnd\": {\"enabled\": true, \"start\": \"22:00\"}}")
                 .andExpect(status().isBadRequest());
+        // enabled 없이 보내면 지우지 않고 400
+        save(admin, "{\"dnd\": {\"start\": \"22:00\", \"end\": \"08:00\"}}").andExpect(status().isBadRequest());
+        save(admin, "{\"items\": [{\"type\": \"NEW_ISSUE\", \"mode\": \"OFF\"}, {\"type\": \"NEW_ISSUE\", \"mode\": \"INSTANT\"}]}")
+                .andExpect(status().isBadRequest());
+        save(admin, "{\"items\": [{\"type\": \"ISSUE_ASSIGNED\", \"mode\": \"DIGEST\"}]}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("담당 이슈 알림은 늘 즉시 받으며 바꿀 수 없습니다."));
     }
 
     private String url() {

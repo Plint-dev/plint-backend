@@ -3,6 +3,7 @@ package com.plint.domain.notification.service;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -60,22 +61,32 @@ public class NotificationSettingService {
             throw invalid("알림 설정을 보내 주세요.");
         }
         List<NotificationSettingsRequest.Item> items = request.items() == null ? List.of() : request.items();
+        Set<String> types = new HashSet<>();
         for (NotificationSettingsRequest.Item item : items) {
             Type type = item == null ? null : NotificationCatalog.find(item.type())
                     .orElseThrow(() -> invalid("알림 종류가 올바르지 않습니다: " + item.type()));
             if (type == null || item.mode() == null || !MODES.contains(item.mode())) {
                 throw invalid("mode는 INSTANT / DIGEST / OFF 중에서 보내 주세요.");
             }
+            if (!types.add(type.type())) {
+                throw invalid("같은 알림 종류를 두 번 보냈습니다: " + type.type());
+            }
             if (type.locked() && !type.defaultMode().equals(item.mode())) {
                 throw new BusinessException(ErrorCode.NOTIFICATION_400_LOCKED_TYPE);
             }
         }
-        List<String> digestTimes = digestTimes(request.digestTimes());
         TeamTimes current = notificationSettingRepository.times(teamId);
+        // 요약 시간을 안 보내면 지금 값 그대로 (저장한 적 없으면 기본값)
+        List<String> digestTimes = request.digestTimes() != null ? digestTimes(request.digestTimes())
+                : current.digestTimes().isEmpty() ? NotificationCatalog.DEFAULT_DIGEST_TIMES
+                : current.digestTimes().stream().map(HH_MM::format).toList();
         LocalTime dndStart = current.dndStart();
         LocalTime dndEnd = current.dndEnd();
         if (request.dnd() != null) {
-            if (Boolean.TRUE.equals(request.dnd().enabled())) {
+            if (request.dnd().enabled() == null) {
+                throw invalid("dnd.enabled를 보내 주세요. (켜기 true / 끄기 false)");
+            }
+            if (request.dnd().enabled()) {
                 dndStart = time(request.dnd().start(), "방해 금지 시작 시간");
                 dndEnd = time(request.dnd().end(), "방해 금지 끝 시간");
                 if (dndStart.equals(dndEnd)) {

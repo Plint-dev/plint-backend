@@ -40,7 +40,8 @@ public class NotificationSettingController {
             ErrorCode.COMMON_403_FORBIDDEN,
             ErrorCode.TEAM_403_NOT_MEMBER})
     @Operation(summary = "알림 설정 저장 (TEAM-18)",
-            description = "관리자 누구나. items는 바꿀 종류만 보내도 됨, 요약 시간 1~3개(중복 불가), dnd를 안 보내면 그대로")
+            description = "관리자 누구나. items는 바꿀 종류만 보내도 됨(같은 종류 두 번 불가), 요약 시간 1~3개(중복 불가) · 안 보내면 그대로, "
+                    + "dnd를 안 보내면 그대로 (보낼 때 enabled 필수)")
     @PutMapping
     public ApiResponse<Void> save(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long teamId,
                                   @RequestBody NotificationSettingsRequest request) {
