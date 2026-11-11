@@ -2,6 +2,10 @@ package com.plint.domain.matching;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -23,6 +27,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mail.MailSendException;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -34,6 +40,7 @@ import com.plint.domain.user.entity.User;
 import com.plint.domain.user.repository.UserRepository;
 import com.plint.global.security.jwt.JwtTokenProvider;
 import com.plint.global.util.KstTime;
+import com.plint.infra.mail.MailService;
 
 /**
  * 지원 (MAT-11 ~ 17). 팀: 대표 · 멤버. 팀 밖: 지원자(프로필 있음) · 프로필 없는 사람
@@ -61,6 +68,9 @@ class ApplicationApiTest {
 
     @Autowired
     private ApplicationPurgeJob applicationPurgeJob;
+
+    @MockitoBean
+    private MailService mailService;
 
     private User owner;
     private User member;
@@ -247,7 +257,10 @@ class ApplicationApiTest {
         stage(owner, applicationId, "INTERVIEW").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("순차적으로 전형 단계를 변경해 주세요."));
         stage(owner, applicationId, "DOC_PASSED").andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.inviteId").doesNotExist());
+                .andExpect(jsonPath("$.data.inviteId").doesNotExist())
+                .andExpect(jsonPath("$.data.mailSent").value(true));
+        verify(mailService).send(eq("chaewon" + DOMAIN), eq("[Plint] 그로서리랩 팀 서류 전형을 통과했어요"),
+                anyString(), anyString());
         stage(owner, applicationId, "ACCEPTED").andExpect(status().isConflict());   // 면접 있는 공고라 면접 먼저
         stage(owner, applicationId, "INTERVIEW").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("면접 시간표를 먼저 설정해 주세요."));
@@ -260,18 +273,41 @@ class ApplicationApiTest {
                 .andExpect(jsonPath("$.code").value("MATCH_409_INVALID_STAGE"));
         assertThat(notifications(applicant, "APPLICATION_STAGE")).hasSize(2);
 
+        // 다른 계정이 이미 수락한 같은 이메일 초대는 링크가 안 열리므로 다시 쓰지 않음
+        long acceptedByOther = jdbcTemplate.queryForObject("""
+                INSERT INTO team_invites (team_id, email, jobs, fields, token, status, expires_at, created_at)
+                VALUES (?, ?, '{DESIGN}', '{}', 'accepted-by-other-token', 'ACCEPTED', now() + interval '1 day', now())
+                RETURNING team_invite_id
+                """, Long.class, teamId, "chaewon" + DOMAIN);
+
         // 합격하면 팀 초대가 생기고, 내 지원 현황에 합류 토큰
         long inviteId = data(stage(owner, applicationId, "ACCEPTED").andExpect(status().isOk())).get("inviteId").asLong();
         Map<String, Object> invite = jdbcTemplate.queryForMap(
                 "SELECT email, jobs::text AS jobs, status, token FROM team_invites WHERE team_invite_id = ?", inviteId);
+        assertThat(inviteId).isNotEqualTo(acceptedByOther);
         assertThat(invite).containsEntry("email", "chaewon" + DOMAIN).containsEntry("jobs", "{QA}")
                 .containsEntry("status", "SENT");
+        // 합격 메일 한 통에 초대 수락 링크
+        verify(mailService).send(eq("chaewon" + DOMAIN), eq("[Plint] 그로서리랩 팀에 합격했어요"),
+                org.mockito.ArgumentMatchers.contains("/invite/" + invite.get("token")), anyString());
         perform(get("/api/v1/me/applications"), applicant)
                 .andExpect(jsonPath("$.data[0].action.kind").value("JOIN_TEAM"))
                 .andExpect(jsonPath("$.data[0].action.inviteToken").value(invite.get("token")));
         stage(owner, applicationId, "REJECTED").andExpect(status().isConflict());
         perform(delete("/api/v1/applications/" + applicationId), applicant).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MATCH_409_ALREADY_ACCEPTED"));
+    }
+
+    @Test
+    void 메일을_못_보내도_단계는_바뀌고_mailSent가_false() throws Exception {
+        long applicationId = data(apply(applicant, qaRoleId, true, true)).get("applicationId").asLong();
+        doThrow(new MailSendException("fail")).when(mailService).send(anyString(), anyString(), anyString(), anyString());
+
+        stage(owner, applicationId, "REJECTED").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("REJECTED"))
+                .andExpect(jsonPath("$.data.mailSent").value(false));
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM applications WHERE application_id = ?",
+                String.class, applicationId)).isEqualTo("REJECTED");
     }
 
     @Test

@@ -52,17 +52,7 @@ public class InviteMailService {
         if (jobs.isEmpty()) {
             return null;
         }
-        return jobs.stream().map(InviteMailService::jobName).collect(Collectors.joining(" · "));
-    }
-
-    private static String jobName(Job job) {
-        return switch (job) {
-            case PLANNER -> "기획";
-            case FRONTEND -> "프론트엔드";
-            case BACKEND -> "백엔드";
-            case DESIGN -> "디자인";
-            case QA -> "QA";
-        };
+        return jobs.stream().map(Job::displayName).collect(Collectors.joining(" · "));
     }
 
     // HTML을 못 보는 메일 앱용

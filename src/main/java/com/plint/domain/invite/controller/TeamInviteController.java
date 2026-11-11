@@ -87,7 +87,8 @@ public class TeamInviteController {
             ErrorCode.TEAM_403_NOT_MEMBER,
             ErrorCode.INVITE_404_NOT_FOUND,
             ErrorCode.INVITE_409_NOT_ACCEPTED})
-    @Operation(summary = "승인 대기 멤버 승인 (TEAM-15)", description = "대표 관리자만")
+    @Operation(summary = "승인 대기 멤버 승인 (TEAM-15)",
+            description = "대표 관리자만. 승인되면 본인에게 승인 메일 (메일이 실패해도 승인은 그대로)")
     @PostMapping("/{inviteId}/approve")
     public ApiResponse<TeamInviteApproveResponse> approve(@AuthenticationPrincipal LoginUser loginUser,
                                                           @PathVariable Long teamId, @PathVariable Long inviteId) {
