@@ -139,7 +139,9 @@ public class MemberService {
         if (!target.isAdmin()) {
             throw new BusinessException(ErrorCode.TEAM_409_TARGET_NOT_ADMIN);
         }
+        // 팀당 대표 1명(uq_team_members_owner)이라 내려오는 쪽을 먼저 DB에 씀 (반영 순서는 조회 순서를 따라 바뀜)
         me.stepDownOwner();
+        teamMemberRepository.flush();
         target.becomeOwner();
         notificationRepository.save(target.getUserId(), teamId, OWNER_TRANSFERRED,
                 Map.of("fromUserId", me.getUserId()));
