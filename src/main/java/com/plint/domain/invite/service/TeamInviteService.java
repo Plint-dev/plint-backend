@@ -4,10 +4,12 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,18 +51,20 @@ public class TeamInviteService {
     private final UserRepository userRepository;
     private final TeamPermission teamPermission;
     private final InviteMailService inviteMailService;
+    private final ApplicationEventPublisher eventPublisher;
     private final String frontendUrl;
 
     public TeamInviteService(TeamInviteRepository teamInviteRepository, TeamRepository teamRepository,
                              TeamMemberRepository teamMemberRepository, UserRepository userRepository,
                              TeamPermission teamPermission, InviteMailService inviteMailService,
-                             @Value("${frontend.url}") String frontendUrl) {
+                             ApplicationEventPublisher eventPublisher, @Value("${frontend.url}") String frontendUrl) {
         this.teamInviteRepository = teamInviteRepository;
         this.teamRepository = teamRepository;
         this.teamMemberRepository = teamMemberRepository;
         this.userRepository = userRepository;
         this.teamPermission = teamPermission;
         this.inviteMailService = inviteMailService;
+        this.eventPublisher = eventPublisher;
         this.frontendUrl = frontendUrl;
     }
 
@@ -153,6 +157,8 @@ public class TeamInviteService {
         TeamMember member = findPendingMember(invite);
         member.approve(LocalDateTime.now());
         invite.approve();
+        eventPublisher.publishEvent(new MemberApproved(teamId, member.getUserId(), userId,
+                member.getJobs().stream().sorted(Comparator.naturalOrder()).toList()));
         return new TeamInviteApproveResponse(member.getId(), member.getStatus(), NEW_MEMBER_ROLE);
     }
 

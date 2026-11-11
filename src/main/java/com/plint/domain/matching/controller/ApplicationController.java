@@ -27,6 +27,7 @@ import com.plint.domain.matching.dto.NoteResponse;
 import com.plint.domain.matching.dto.StageRequest;
 import com.plint.domain.matching.dto.StageResponse;
 import com.plint.domain.matching.service.ApplicationService;
+import com.plint.domain.matching.service.ApplicationStageService;
 import com.plint.global.error.ApiErrors;
 import com.plint.global.error.ErrorCode;
 import com.plint.global.response.ApiResponse;
@@ -38,6 +39,7 @@ import com.plint.global.security.LoginUser;
 public class ApplicationController {
 
     private final ApplicationService applicationService;
+    private final ApplicationStageService applicationStageService;
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
             ErrorCode.MATCH_400_CONSENT_REQUIRED,
@@ -102,12 +104,14 @@ public class ApplicationController {
     @Operation(summary = "지원 단계 변경 (MAT-16)",
             description = "대표 관리자만. 한 단계씩 앞으로만(APPLIED → DOC_PASSED → (면접 있는 공고만) INTERVIEW → ACCEPTED, "
                     + "면접 단계는 면접 시간을 연 뒤에만), "
-                    + "어느 단계에서나 REJECTED. 합격하면 팀 초대(inviteId)를 만들고 지원자에게 APPLICATION_STAGE 알림")
+                    + "어느 단계에서나 REJECTED. 합격하면 팀 초대(inviteId)를 만들고 지원자에게 APPLICATION_STAGE 알림. "
+                    + "저장 뒤 지원자에게 단계 메일(합격은 초대 수락 링크 포함). 메일만 실패하면 단계는 바뀐 채 "
+                    + "mailSent=false (\"단계는 변경되었으나 지원자 이메일 알림 발송에 실패했습니다.\")")
     @PatchMapping("/applications/{applicationId}/status")
     public ApiResponse<StageResponse> changeStage(@AuthenticationPrincipal LoginUser loginUser,
                                                   @PathVariable Long applicationId,
                                                   @RequestBody StageRequest request) {
-        return ApiResponse.success(applicationService.changeStage(loginUser.id(), applicationId,
+        return ApiResponse.success(applicationStageService.changeStage(loginUser.id(), applicationId,
                 request == null ? null : request.status()));
     }
 
