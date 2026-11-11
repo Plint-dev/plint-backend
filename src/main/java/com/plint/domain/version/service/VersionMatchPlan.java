@@ -65,11 +65,12 @@ public final class VersionMatchPlan {
         List<Carried> carried = new ArrayList<>();
         List<Revision> pool = new ArrayList<>();
         for (Revision revision : oldRevisions) {
-            ChunkText home = revision.start() == null || revision.end() == null ? null
-                    : oldChunks.stream()
-                            .filter(chunk -> chunk.start() <= revision.start() && revision.end() <= chunk.end())
-                            .findFirst().orElse(null);
-            Integer shift = home == null ? null : shiftByOldSeq.get(home.seq());
+            // 위치가 없는 문장은 원문에서 찾을 수 없어 다시 짝지을 수도 없으므로 그대로 옮김 (지운 것으로 보지 않음)
+            if (revision.start() == null || revision.end() == null) {
+                carried.add(new Carried(revision, null, null));
+                continue;
+            }
+            Integer shift = shift(revision, oldChunks, shiftByOldSeq);
             if (shift == null) {
                 pool.add(revision);
             } else {
@@ -79,8 +80,27 @@ public final class VersionMatchPlan {
         return new Carry(carried, changed, pool);
     }
 
+    // 문장이 걸친 옛 조각이 모두 안 바뀌었고 같은 만큼 밀렸을 때만 그 밀린 양 (여러 조각에 걸쳐도 됨)
+    private static Integer shift(Revision revision, List<ChunkText> oldChunks, Map<Integer, Integer> shiftByOldSeq) {
+        Integer shift = null;
+        boolean overlaps = false;
+        for (ChunkText chunk : oldChunks) {
+            if (chunk.end() <= revision.start() || revision.end() <= chunk.start()) {
+                continue;
+            }
+            overlaps = true;
+            Integer chunkShift = shiftByOldSeq.get(chunk.seq());
+            if (chunkShift == null || (shift != null && !shift.equals(chunkShift))) {
+                return null;
+            }
+            shift = chunkShift;
+        }
+        return overlaps ? shift : null;
+    }
+
+    // 위치 차이로 옮기므로 글은 공백까지 같아야 같은 조각으로 봄
     private static String key(ChunkText chunk) {
-        return chunk.sectionPath() + "\u0000" + chunk.text().strip();
+        return chunk.sectionPath() + "\u0000" + chunk.text();
     }
 
     public record Pair(int oldIndex, int newIndex, double similarity) {

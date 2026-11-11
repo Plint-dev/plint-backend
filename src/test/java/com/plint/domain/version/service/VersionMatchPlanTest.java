@@ -30,16 +30,48 @@ class VersionMatchPlanTest {
         Carry carry = VersionMatchPlan.carry(oldChunks, newChunks,
                 List.of(inOverview, inOrder, acrossChunks, noPosition));
 
-        assertThat(carry.carried()).hasSize(2);
+        assertThat(carry.carried()).hasSize(3);
         assertThat(carry.carried().get(0).revision()).isEqualTo(inOverview);
         assertThat(carry.carried().get(0).start()).isEqualTo(2);
         // 앞에 새 문단이 끼어 5만큼 밀림
         assertThat(carry.carried().get(1).revision()).isEqualTo(inOrder);
         assertThat(carry.carried().get(1).start()).isEqualTo(17);
         assertThat(carry.carried().get(1).end()).isEqualTo(23);
+        // 위치가 없는 문장은 찾을 수 없으므로 그대로 옮김 (지운 것으로 보지 않음)
+        assertThat(carry.carried().get(2).revision()).isEqualTo(noPosition);
+        assertThat(carry.carried().get(2).start()).isNull();
         assertThat(carry.changedChunks()).containsExactly(2);
-        // 두 문단에 걸치거나 위치가 없는 요구사항은 다시 짝지음
-        assertThat(carry.oldPool()).containsExactly(acrossChunks, noPosition);
+        // 두 문단에 걸쳤는데 문단마다 밀린 양이 다르면 다시 짝지음
+        assertThat(carry.oldPool()).containsExactly(acrossChunks);
+    }
+
+    @Test
+    void 두_문단에_걸친_요구사항도_둘_다_안_바뀌고_같이_밀렸으면_옮긴다() {
+        List<ChunkText> oldChunks = List.of(
+                new ChunkText(1, "앱 > 2. 주문", "가", 0, 10),
+                new ChunkText(2, "앱 > 2. 주문", "나", 10, 20));
+        List<ChunkText> newChunks = List.of(
+                new ChunkText(1, "앱 > 1. 개요", "새 소개", 0, 5),
+                new ChunkText(2, "앱 > 2. 주문", "가", 5, 15),
+                new ChunkText(3, "앱 > 2. 주문", "나", 15, 25));
+
+        Carry carry = VersionMatchPlan.carry(oldChunks, newChunks, List.of(revision(1, 8, 12)));
+
+        assertThat(carry.carried()).hasSize(1);
+        assertThat(carry.carried().getFirst().start()).isEqualTo(13);
+        assertThat(carry.carried().getFirst().end()).isEqualTo(17);
+        assertThat(carry.oldPool()).isEmpty();
+    }
+
+    @Test
+    void 앞뒤_공백만_달라도_위치가_어긋나므로_다시_뽑는다() {
+        Carry carry = VersionMatchPlan.carry(
+                List.of(new ChunkText(1, "앱 > 2. 주문", "  가입은 14세 이상", 0, 12)),
+                List.of(new ChunkText(1, "앱 > 2. 주문", "가입은 14세 이상", 0, 10)),
+                List.of(revision(1, 2, 12)));
+
+        assertThat(carry.carried()).isEmpty();
+        assertThat(carry.changedChunks()).containsExactly(1);
     }
 
     @Test

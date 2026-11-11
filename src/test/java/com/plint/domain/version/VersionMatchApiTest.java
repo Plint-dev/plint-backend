@@ -192,14 +192,20 @@ class VersionMatchApiTest {
                 .andExpect(jsonPath("$.data.version").value("v2"))
                 .andExpect(jsonPath("$.data.next").value("ANALYZE")));
         long v2 = uploaded.get("versionId").asLong();
-        // 확인이 끝나기 전에는 다음 버전을 못 올림
+        // 분석 전에는 다음 버전을 못 올림
         upload(V2).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("DOC_409_VERSION_CHECK_REMAINING"));
+                .andExpect(jsonPath("$.code").value("DOC_409_NOT_ANALYZED"));
 
         JsonNode job = analyze(v2);
         assertThat(job.get("kind").asString()).isEqualTo("VERSION_MATCH");
         assertThat(waitForJob(job.get("jobId").asLong())).isEqualTo("DONE");
         assertThat(versionStatus(v2)).isEqualTo("MATCHING");
+        upload(V2).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DOC_409_VERSION_CHECK_REMAINING"));
+        // 확인 중인 v2 문장은 확정 전이라 요구사항 상세에는 v1 문장 그대로
+        perform(get("/api/v1/requirements/" + requirementId(1)), owner)
+                .andExpect(jsonPath("$.data.text").value(CANCEL_V1))
+                .andExpect(jsonPath("$.data.deleted").value(false));
         // 안 바뀐 3. 회원은 다시 뽑지 않음 (v1 때 한 번만)
         verify(claudeClient, times(1)).askJson(anyString(), contains(MEMBER), anyMap(), anyLong());
         assertThat(revisionText(requirementId(3), v2)).isEqualTo(MEMBER);

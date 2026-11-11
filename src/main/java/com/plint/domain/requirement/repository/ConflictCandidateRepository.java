@@ -150,7 +150,8 @@ public class ConflictCandidateRepository {
     }
 
     /**
-     * 충돌로 판정된 쌍 중 같은 두 요구사항을 이미 다루는 열린 이슈가 있으면 그 이슈에 잇고 새로 만들지 않음
+     * 충돌로 판정된 쌍 중 같은 두 요구사항을 이미 다루는 열린 충돌 이슈가 있으면 그 이슈에 잇고 새로 만들지 않음
+     * (팀 규칙 · 직접 올린 이슈는 다른 문제라 잇지 않음)
      */
     public void linkExistingIssues(Long versionId) {
         jdbcClient.sql("""
@@ -163,6 +164,7 @@ public class ConflictCandidateRepository {
                             JOIN requirement_revisions rb ON rb.requirement_revision_id = c.revision_b_id
                             WHERE xa.requirement_id = ra.requirement_id AND xb.requirement_id = rb.requirement_id
                               AND i.status IN ('DISCUSSION', 'REQUESTING', 'HELD')
+                              AND i.detect_type IN ('CONTRADICTION', 'NUMERIC', 'PRIORITY', 'AMBIGUOUS')
                             ORDER BY i.issue_id LIMIT 1)
                         WHERE c.document_version_id = :versionId AND c.verdict IS NOT NULL AND c.verdict <> 'NONE'
                           AND c.issue_id IS NULL

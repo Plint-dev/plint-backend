@@ -43,8 +43,12 @@ public class VersionUploadService {
         // 최신 버전이 분석 · 새 버전 확인까지 끝나야 다음 큰 버전을 올림
         DocumentVersion latest = documentVersionRepository.findFirstByProjectIdOrderByMajorDescMinorDesc(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.DOC_409_NOT_ANALYZED));
-        if (latest.getStatus() != DocumentVersionStatus.READY) {
+        if (latest.getStatus() == DocumentVersionStatus.MATCHING) {
             throw new BusinessException(ErrorCode.DOC_409_VERSION_CHECK_REMAINING);
+        }
+        if (latest.getStatus() != DocumentVersionStatus.READY) {
+            throw new BusinessException(ErrorCode.DOC_409_NOT_ANALYZED,
+                    "최신 버전의 추출 확인 · 분석을 먼저 끝내 주세요.");
         }
         Extraction extraction = documentExtractor.extract(file, text);
 

@@ -119,7 +119,7 @@ public class IssueQueryRepository {
                         SELECT r.requirement_id, r.req_no,
                                (SELECT rr.text FROM requirement_revisions rr
                                 JOIN document_versions v ON v.document_version_id = rr.document_version_id
-                                WHERE rr.requirement_id = r.requirement_id
+                                WHERE rr.requirement_id = r.requirement_id AND v.status = 'READY'
                                 ORDER BY v.major DESC, v.minor DESC LIMIT 1) AS text
                         FROM issue_requirements ir JOIN requirements r ON r.requirement_id = ir.requirement_id
                         WHERE ir.issue_id = :issueId ORDER BY r.req_no

@@ -27,19 +27,16 @@ public class RuleCheckRepository {
     }
 
     /**
-     * 프로젝트 최신 버전 (분석이 끝났을 때만)
+     * 분석이 끝난 최신 버전 (새 버전을 확인하는 중이면 그 앞 버전)
      */
     public Optional<Long> latestReadyVersion(Long projectId) {
         return jdbcClient.sql("""
-                        SELECT document_version_id, status FROM document_versions WHERE project_id = :projectId
+                        SELECT document_version_id FROM document_versions WHERE project_id = :projectId AND status = 'READY'
                         ORDER BY major DESC, minor DESC LIMIT 1
                         """)
                 .param("projectId", projectId)
-                .query((rs, rowNum) -> new Object[]{rs.getLong("document_version_id"), rs.getString("status")})
-                .list().stream()
-                .filter(row -> "READY".equals(row[1]))
-                .map(row -> (Long) row[0])
-                .findFirst();
+                .query(Long.class)
+                .optional();
     }
 
     /**
