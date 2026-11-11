@@ -159,7 +159,7 @@ class TeamRuleApiTest {
                 FROM issues i JOIN issue_requirements ir ON ir.issue_id = i.issue_id WHERE i.project_id = ?
                 """, projectId);
         assertThat(issue).containsEntry("title", "가입 동의 일괄 ↔ 마케팅 동의 분리").containsEntry("source", "AI")
-                .containsEntry("detect_type", "TEAM_RULE").containsEntry("severity", "HIGH")
+                .containsEntry("detect_type", "LEGAL").containsEntry("severity", "HIGH")
                 .containsEntry("team_rule_id", ruleId).containsEntry("requirement_id", r1)
                 .containsEntry("assignee_id", owner.getId());
         assertThat(notifications(owner, "RULE_RECHECK_DONE")).hasSize(1);
@@ -233,9 +233,33 @@ class TeamRuleApiTest {
         assertThat(waitForJob(jobId)).isEqualTo("FAILED");
 
         perform(post("/api/v1/ai-jobs/" + jobId + "/retry"), member).andExpect(status().isForbidden());
+        // 꺼진 규칙: 대표가 아니면 규칙 상태를 알리지 않고 403, 대표는 404
+        jdbcTemplate.update("UPDATE team_rules SET active = false WHERE team_rule_id = ?", ruleId);
+        perform(post("/api/v1/ai-jobs/" + jobId + "/retry"), member).andExpect(status().isForbidden());
+        perform(post("/api/v1/ai-jobs/" + jobId + "/retry"), owner).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RULE_404_NOT_FOUND"));
+        jdbcTemplate.update("UPDATE team_rules SET active = true WHERE team_rule_id = ?", ruleId);
         perform(post("/api/v1/ai-jobs/" + jobId + "/retry"), owner)
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.data.kind").value("RULE_RECHECK"));
+    }
+
+    @Test
+    void AI를_기다리는_사이_규칙이_바뀌면_옛_규칙으로_이슈를_만들지_않는다() throws Exception {
+        String judged = """
+                {"judgments": [{"requirement": 1, "violates": true, "confidence": 0.9, "severity": "HIGH",
+                  "title": "가입 동의 일괄 ↔ 마케팅 동의 분리", "reason": "마케팅 동의를 필수 동의와 한 번에 받는다."}]}
+                """;
+        when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong())).thenAnswer(invocation -> {
+            jdbcTemplate.update("UPDATE team_rules SET content = '바뀐 규칙' WHERE team_id = ?", teamId);
+            return judged;
+        });
+        long ruleId = data(create(owner, "{\"content\": \"" + RULE + "\"}")).get("ruleId").asLong();
+        long jobId = jdbcTemplate.queryForObject("SELECT MAX(ai_job_id) FROM ai_jobs WHERE target_id = ?", Long.class, ruleId);
+
+        assertThat(waitForJob(jobId)).isEqualTo("DONE");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM issues WHERE project_id = ?", Integer.class,
+                projectId)).isZero();
     }
 
     private ResultActions create(User user, String body) throws Exception {

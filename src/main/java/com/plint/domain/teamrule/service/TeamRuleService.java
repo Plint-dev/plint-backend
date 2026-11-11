@@ -109,10 +109,11 @@ public class TeamRuleService {
     @Transactional
     public AnalyzeResponse retry(Long userId, AiJob failed) {
         Rule rule = teamRuleRepository.findForUpdate(failed.getTargetId())
-                .filter(Rule::active)
-                .orElseThrow(() -> new BusinessException(ErrorCode.RULE_404_NOT_FOUND,
-                        "꺼졌거나 삭제된 규칙은 다시 검사할 수 없습니다."));
+                .orElseThrow(TeamRuleService::cannotRecheck);
         teamPermission.requireOwner(userId, rule.teamId());
+        if (!rule.active()) {
+            throw cannotRecheck();
+        }
         AiJob job = queue(failed.getProjectId(), rule.ruleId());
         return new AnalyzeResponse(job.getId(), job.getKind(), job.getStatus());
     }
@@ -164,5 +165,9 @@ public class TeamRuleService {
 
     private static BusinessException invalid(String message) {
         return new BusinessException(ErrorCode.COMMON_400_VALIDATION, message);
+    }
+
+    private static BusinessException cannotRecheck() {
+        return new BusinessException(ErrorCode.RULE_404_NOT_FOUND, "꺼졌거나 삭제된 규칙은 다시 검사할 수 없습니다.");
     }
 }
