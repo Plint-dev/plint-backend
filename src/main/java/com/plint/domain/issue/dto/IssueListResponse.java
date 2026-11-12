@@ -7,7 +7,7 @@ import java.util.Map;
 /**
  * 이슈 목록 (ISS-01). page는 1부터
  *
- * @param tabs 탭별 개수 (PENDING · MINE · REQUESTED_TO_ME · ALL)
+ * @param tabs 탭별 개수 (PENDING · REQUESTING · MINE · REQUESTED_TO_ME · ALL)
  */
 public record IssueListResponse(
         Map<String, Integer> tabs,

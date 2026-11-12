@@ -40,7 +40,7 @@ public class IssueController {
             ErrorCode.TEAM_403_NOT_MEMBER,
             ErrorCode.PROJECT_404_NOT_FOUND})
     @Operation(summary = "이슈 목록 조회 (ISS-01)",
-            description = "팀 멤버 누구나. tab PENDING(기본) / MINE / REQUESTED_TO_ME / ALL, 결정 기한이 가까운 순")
+            description = "팀 멤버 누구나. tab PENDING(기본) / REQUESTING / MINE / REQUESTED_TO_ME / ALL, 결정 기한이 가까운 순")
     @GetMapping("/projects/{projectId}/issues")
     public ApiResponse<IssueListResponse> list(@AuthenticationPrincipal LoginUser loginUser,
                                                @PathVariable Long projectId,
