@@ -6,6 +6,10 @@ import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,6 +18,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.plint.domain.requirement.dto.RequirementAddRequest;
+import com.plint.domain.requirement.dto.RequirementAddResponse;
+import com.plint.domain.requirement.dto.RequirementPrecheckRequest;
+import com.plint.domain.requirement.dto.RequirementPrecheckResponse;
+import com.plint.domain.requirement.service.RequirementAddService;
 import com.plint.domain.requirement.dto.PriorityUpdateRequest;
 import com.plint.domain.requirement.dto.PriorityUpdateResponse;
 import com.plint.domain.requirement.dto.RequirementDetailResponse;
@@ -33,6 +42,7 @@ public class RequirementController {
 
     private final RequirementQueryService requirementQueryService;
     private final RequirementPriorityService requirementPriorityService;
+    private final RequirementAddService requirementAddService;
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
             ErrorCode.COMMON_403_FORBIDDEN,
@@ -90,6 +100,54 @@ public class RequirementController {
                                                               @PathVariable Long requirementId,
                                                               @Valid @RequestBody PriorityUpdateRequest request) {
         return ApiResponse.success(requirementPriorityService.update(loginUser.id(), requirementId, request.priority()));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND,
+            ErrorCode.DOC_409_NOT_ANALYZED,
+            ErrorCode.AI_502_FAILED})
+    @Operation(summary = "요구사항 사전 충돌 검사 (REQ-05)",
+            description = "기획 직무만 (관리자가 아니어도). 동기 호출. 새 문장을 임베딩해 최신 버전의 가까운 요구사항"
+                    + "(유사도 0.5 이상 5개)과 AI 한 번으로 비교. 충돌이 아니면 with · reason은 null")
+    @PostMapping("/projects/{projectId}/requirements/precheck")
+    public ApiResponse<RequirementPrecheckResponse> precheck(@AuthenticationPrincipal LoginUser loginUser,
+                                                             @PathVariable Long projectId,
+                                                             @RequestBody RequirementPrecheckRequest request) {
+        return ApiResponse.success(requirementAddService.precheck(loginUser.id(), projectId, request));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND,
+            ErrorCode.DOC_409_NOT_LATEST_VERSION,
+            ErrorCode.DOC_409_NOT_ANALYZED,
+            ErrorCode.REQ_409_CONFLICT,
+            ErrorCode.AI_502_FAILED})
+    @Operation(summary = "원문에서 요구사항 추가 (REQ-04)",
+            description = "기획 직무만 (관리자가 아니어도). 최신 버전 원문의 문장을 요구사항으로 추가. 사전 충돌 검사에서 "
+                    + "충돌이면 409. 그날의 작은 버전(MANUAL_ADD)에 들어가고 태스크 갱신안(REQ_ADDED)을 다시 만듦. "
+                    + "3초 안에 되돌릴 수 있음(undoUntil)")
+    @PostMapping("/projects/{projectId}/requirements")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<RequirementAddResponse> add(@AuthenticationPrincipal LoginUser loginUser,
+                                                   @PathVariable Long projectId,
+                                                   @RequestBody RequirementAddRequest request) {
+        return ApiResponse.success(requirementAddService.add(loginUser.id(), projectId, request));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.REQ_404_NOT_FOUND,
+            ErrorCode.REQ_409_UNDO_EXPIRED})
+    @Operation(summary = "요구사항 추가 되돌리기 (REQ-06)",
+            description = "기획 직무만. 원문에서 추가하고 3초 안에만. 그 버전에 다른 추가가 없으면 버전도 지움")
+    @DeleteMapping("/requirements/{requirementId}")
+    public ApiResponse<Void> undo(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long requirementId) {
+        requirementAddService.undo(loginUser.id(), requirementId);
+        return ApiResponse.success();
     }
 
     private static String blankToNull(String value) {
