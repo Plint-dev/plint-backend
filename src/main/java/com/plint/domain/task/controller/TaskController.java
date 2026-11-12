@@ -16,12 +16,14 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.plint.domain.document.dto.AnalyzeResponse;
 import com.plint.domain.task.dto.TaskCreateRequest;
 import com.plint.domain.task.dto.TaskCreateResponse;
 import com.plint.domain.task.dto.TaskDetailResponse;
 import com.plint.domain.task.dto.TaskListResponse;
 import com.plint.domain.task.dto.TaskUpdateRequest;
 import com.plint.domain.task.dto.TaskUpdateResponse;
+import com.plint.domain.task.service.TaskGenerateService;
 import com.plint.domain.task.service.TaskService;
 import com.plint.global.error.ApiErrors;
 import com.plint.global.error.ErrorCode;
@@ -34,6 +36,23 @@ import com.plint.global.security.LoginUser;
 public class TaskController {
 
     private final TaskService taskService;
+    private final TaskGenerateService taskGenerateService;
+
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND,
+            ErrorCode.TASK_409_ALREADY_GENERATED,
+            ErrorCode.TASK_409_NO_DOCUMENT,
+            ErrorCode.AI_409_ALREADY_RUNNING})
+    @Operation(summary = "AI 첫 태스크 생성 (TSK-01)",
+            description = "개발 직무만, 프로젝트당 한 번. 202 + jobId (AI 작업 상태 조회로 확인). "
+                    + "AI는 내용 · 직무 · 예상 일수, 담당자 · 날짜는 코드 규칙으로 배치하고 기간은 미확정")
+    @PostMapping("/projects/{projectId}/tasks/generate")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public ApiResponse<AnalyzeResponse> generate(@AuthenticationPrincipal LoginUser loginUser,
+                                                 @PathVariable Long projectId) {
+        return ApiResponse.success(taskGenerateService.start(loginUser.id(), projectId));
+    }
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
             ErrorCode.COMMON_403_FORBIDDEN,

@@ -27,8 +27,8 @@ public class TaskRepository {
      */
     public record Row(Long taskId, Long projectId, Long teamId, int taskNo, Integer subNo, Long parentId,
                       Long requirementId, String title, String description, String status, String role,
-                      Long assigneeId, String assigneeName, LocalDate startDate, LocalDate endDate, String createdVia,
-                      boolean blocked, String mark) {
+                      Long assigneeId, String assigneeName, LocalDate startDate, LocalDate endDate,
+                      boolean periodConfirmed, String createdVia, boolean blocked, String mark) {
 
         public String label() {
             return TaskRepository.label(taskNo, subNo);
@@ -39,7 +39,8 @@ public class TaskRepository {
     }
 
     public record NewTask(Long projectId, Long parentId, Long requirementId, String title, String description,
-                          String role, Long assigneeId, LocalDate startDate, LocalDate endDate, String createdVia) {
+                          String role, Long assigneeId, LocalDate startDate, LocalDate endDate,
+                          boolean periodConfirmed, String createdVia) {
     }
 
     public record PullRequest(Long prId, int number, String title, String state, String branch, String author,
@@ -57,7 +58,7 @@ public class TaskRepository {
     private static final String SELECT = """
             SELECT t.task_id, t.project_id, p.team_id, t.task_no, t.sub_no, t.parent_id, t.requirement_id, t.title,
                    t.description, t.status, t.role, t.assignee_id, u.name AS assignee_name, t.start_date, t.end_date,
-                   t.created_via,
+                   t.period_confirmed, t.created_via,
                    EXISTS (SELECT 1 FROM issue_requirements ir JOIN issues i ON i.issue_id = ir.issue_id
                            WHERE ir.requirement_id = t.requirement_id AND i.status IN %s) AS blocked,
                    (SELECT CASE item.change_type WHEN 'ADD' THEN 'NEW' ELSE 'CHANGED' END
@@ -126,12 +127,17 @@ public class TaskRepository {
     }
 
     /**
-     * AI 첫 태스크를 만들었는지
+     * AI 첫 태스크를 만들었는지 (만든 태스크가 있거나 생성 작업이 끝남)
      */
     public boolean generated(Long projectId) {
-        return !jdbcClient.sql("SELECT 1 FROM tasks WHERE project_id = :projectId AND created_via = 'AI' LIMIT 1")
+        return jdbcClient.sql("""
+                        SELECT EXISTS (SELECT 1 FROM tasks WHERE project_id = :projectId AND created_via = 'AI')
+                            OR EXISTS (SELECT 1 FROM ai_jobs WHERE project_id = :projectId AND kind = 'TASK_GENERATE'
+                                       AND status = 'DONE')
+                        """)
                 .param("projectId", projectId)
-                .query(Integer.class).list().isEmpty();
+                .query(Boolean.class)
+                .single();
     }
 
     public int unlinkedPrCount(Long projectId) {
@@ -209,10 +215,10 @@ public class TaskRepository {
         int[] number = nextNumber(task.projectId(), task.parentId());
         return jdbcClient.sql("""
                         INSERT INTO tasks (project_id, task_no, sub_no, parent_id, requirement_id, title, description,
-                                           status, role, assignee_id, start_date, end_date, created_via, created_at,
-                                           updated_at)
+                                           status, role, assignee_id, start_date, end_date, period_confirmed, created_via,
+                                           created_at, updated_at)
                         VALUES (:projectId, :taskNo, :subNo, :parentId, :requirementId, :title, :description, 'TODO',
-                                :role, :assigneeId, :startDate, :endDate, :createdVia, now(), now())
+                                :role, :assigneeId, :startDate, :endDate, :periodConfirmed, :createdVia, now(), now())
                         RETURNING task_id
                         """)
                 .param("projectId", task.projectId())
@@ -226,6 +232,7 @@ public class TaskRepository {
                 .param("assigneeId", task.assigneeId())
                 .param("startDate", task.startDate())
                 .param("endDate", task.endDate())
+                .param("periodConfirmed", task.periodConfirmed())
                 .param("createdVia", task.createdVia())
                 .query(Long.class)
                 .single();
@@ -249,11 +256,15 @@ public class TaskRepository {
                 .update();
     }
 
+    /**
+     * @param periodSent 기간을 보냈으면 확정 (AI 예상 기간을 고치거나 확인함)
+     */
     public void update(Long taskId, String status, Long assigneeId, String role, LocalDate startDate,
-                       LocalDate endDate, String title, String description) {
+                       LocalDate endDate, boolean periodSent, String title, String description) {
         jdbcClient.sql("""
                         UPDATE tasks SET status = :status, assignee_id = :assigneeId, role = :role,
-                                         start_date = :startDate, end_date = :endDate, title = :title,
+                                         start_date = :startDate, end_date = :endDate,
+                                         period_confirmed = period_confirmed OR :periodSent, title = :title,
                                          description = :description, updated_at = now()
                         WHERE task_id = :taskId
                         """)
@@ -262,6 +273,7 @@ public class TaskRepository {
                 .param("role", role)
                 .param("startDate", startDate)
                 .param("endDate", endDate)
+                .param("periodSent", periodSent)
                 .param("title", title)
                 .param("description", description)
                 .param("taskId", taskId)
@@ -293,7 +305,7 @@ public class TaskRepository {
                 (Long) rs.getObject("requirement_id"), rs.getString("title"), rs.getString("description"),
                 rs.getString("status"), rs.getString("role"), (Long) rs.getObject("assignee_id"),
                 rs.getString("assignee_name"), rs.getObject("start_date", LocalDate.class),
-                rs.getObject("end_date", LocalDate.class), rs.getString("created_via"), rs.getBoolean("blocked"),
+                rs.getObject("end_date", LocalDate.class), rs.getBoolean("period_confirmed"), rs.getString("created_via"), rs.getBoolean("blocked"),
                 rs.getString("mark"));
     }
 }
