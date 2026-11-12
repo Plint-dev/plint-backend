@@ -1,6 +1,7 @@
 package com.plint.global.config;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -11,6 +12,11 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import org.springframework.security.web.header.writers.frameoptions.XFrameOptionsHeaderWriter;
+import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import com.plint.global.security.SecurityErrorHandler;
 import com.plint.global.security.jwt.JwtAuthenticationFilter;
@@ -40,8 +46,14 @@ public class SecurityConfig {
     private static final String[] PUBLIC_GET_URLS = {"/api/v1/invites/*", "/api/v1/files",
             "/api/v1/me/profile/github/callback"};
 
+    // 서명한 임시 파일 링크: 프론트 화면 안(iframe)에 원본 PDF를 띄울 수 있게 프론트 주소만 허용
+    private static final String FILES_URL = "/api/v1/files";
+
     private final SecurityErrorHandler securityErrorHandler;
     private final JwtTokenProvider jwtTokenProvider;
+
+    @Value("${frontend.url}")
+    private String frontendUrl;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -51,6 +63,13 @@ public class SecurityConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .headers(headers -> headers
+                        .frameOptions(frame -> frame.disable())
+                        .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(new NegatedRequestMatcher(files()),
+                                new XFrameOptionsHeaderWriter(XFrameOptionsHeaderWriter.XFrameOptionsMode.DENY)))
+                        .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(files(),
+                                new StaticHeadersWriter("Content-Security-Policy",
+                                        "frame-ancestors 'self' " + frontendUrl))))
                 .addFilterBefore(new JwtAuthenticationFilter(jwtTokenProvider),
                         UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
@@ -64,6 +83,10 @@ public class SecurityConfig {
                         .accessDeniedHandler(securityErrorHandler)
                 );
         return http.build();
+    }
+
+    private static RequestMatcher files() {
+        return request -> FILES_URL.equals(request.getRequestURI());
     }
 
     @Bean
