@@ -23,8 +23,12 @@ public final class VersionMatchPlan {
     public static final double SAME_THRESHOLD = 0.9;
     /** 이 미만이면 짝짓지 않음 (새 문장 · 지운 문장) */
     public static final double NEW_THRESHOLD = 0.6;
-    /** 중간 구간은 LLM에 묻고, 확신이 이 미만이면 사람 확인 */
-    public static final double CONFIDENT = 0.8;
+    /** 중간 구간은 LLM에 묻고, 확신이 이 미만이면 사람 확인 (지시문의 "애매하면 0.7 아래"와 맞춤) */
+    public static final double CONFIDENT = 0.7;
+    /** 짧은 쪽 글자 중 앞 · 뒤가 그대로 겹치는 비율이 이 이상이면 일부만 고친 것 */
+    static final double LOCAL_EDIT_OVERLAP = 0.8;
+    /** 이보다 짧은 문장은 몇 글자만 같아도 비율이 높아져 규칙으로 정하지 않음 */
+    static final int LOCAL_EDIT_MIN_LENGTH = 6;
 
     private VersionMatchPlan() {
     }
@@ -152,6 +156,40 @@ public final class VersionMatchPlan {
             }
         }
         return new Pairing(chosen, unpairedOld, unpairedNew);
+    }
+
+    /**
+     * 한쪽이 다른 쪽의 절 · 조건 일부를 지우거나 덧붙이거나 바꾼 것인지 (LLM에 묻지 않고 SAME_EDITED).
+     * 공백 · 문장부호를 빼고 짧은 쪽 글자 중 앞에서부터 같은 길이 + 뒤에서부터 같은 길이의 비율로 봄
+     * (예: "안내 화면은 두지 않고, 파일럿은 운영자가 직접 안내한다." → "안내 화면은 두지 않는다.")
+     */
+    public static boolean isLocalEdit(String oldText, String newText) {
+        String a = letters(oldText);
+        String b = letters(newText);
+        String shorter = a.length() <= b.length() ? a : b;
+        String longer = shorter == a ? b : a;
+        if (shorter.length() < LOCAL_EDIT_MIN_LENGTH) {
+            return false;
+        }
+        int prefix = 0;
+        while (prefix < shorter.length() && shorter.charAt(prefix) == longer.charAt(prefix)) {
+            prefix++;
+        }
+        int suffix = 0;
+        while (suffix < shorter.length() - prefix
+                && shorter.charAt(shorter.length() - 1 - suffix) == longer.charAt(longer.length() - 1 - suffix)) {
+            suffix++;
+        }
+        return (prefix + suffix) >= LOCAL_EDIT_OVERLAP * shorter.length();
+    }
+
+    private static String letters(String text) {
+        if (text == null) {
+            return "";
+        }
+        StringBuilder letters = new StringBuilder(text.length());
+        text.codePoints().filter(Character::isLetterOrDigit).forEach(letters::appendCodePoint);
+        return letters.toString();
     }
 
     static double cosine(float[] a, float[] b) {

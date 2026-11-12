@@ -114,6 +114,29 @@ class VersionMatchPlanTest {
         assertThat(pairing.unpairedNew()).containsExactly(0);
     }
 
+    @Test
+    void 절_일부를_지우거나_덧붙인_문장은_일부만_고친_것으로_본다() {
+        // R-84 오판 사례: 뒤 절을 지운 것
+        assertThat(VersionMatchPlan.isLocalEdit("원장 첫 사용 안내 화면은 두지 않고, 파일럿은 운영자가 직접 안내한다.",
+                "원장 첫 사용 안내 화면은 두지 않는다.")).isTrue();
+        // 가운데 말을 지운 것 · 뒤에 절을 덧붙인 것 · 가운데 말을 바꾼 것
+        assertThat(VersionMatchPlan.isLocalEdit("픽업 2시간이 지나면 취소 버튼을 숨긴다.",
+                "픽업 2시간이 지나면 버튼을 숨긴다.")).isTrue();
+        assertThat(VersionMatchPlan.isLocalEdit("가입은 이메일로 한다.",
+                "가입은 이메일로 하고, 14세 미만은 보호자 동의를 받는다.")).isTrue();
+        assertThat(VersionMatchPlan.isLocalEdit("회원은 이메일로 가입한다.",
+                "회원은 이메일 또는 카카오로 가입한다.")).isTrue();
+    }
+
+    @Test
+    void 앞뒤가_다른_문장이나_짧은_문장은_규칙으로_정하지_않는다() {
+        assertThat(VersionMatchPlan.isLocalEdit("픽업 2시간이 지나면 취소 버튼을 숨긴다.",
+                "픽업 1시간이 지나면 취소 버튼을 비활성으로 둔다.")).isFalse();
+        assertThat(VersionMatchPlan.isLocalEdit("주문 취소는 배송 전까지 할 수 있다.",
+                "주문 취소 시 쿠폰은 돌려준다.")).isFalse();
+        assertThat(VersionMatchPlan.isLocalEdit("푸시 알림", "푸시 알림 끔")).isFalse();
+    }
+
     private static Revision revision(long id, Integer start, Integer end) {
         return new Revision(id, id, (int) id, "요구사항 " + id, "섹션", start, end, vector(1, 0, 0));
     }
