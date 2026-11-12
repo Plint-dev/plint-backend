@@ -1,6 +1,8 @@
 package com.plint.domain.invite.repository;
 
 import java.time.Duration;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -24,5 +26,16 @@ public class InviteRemindRepository {
      */
     public boolean tryStart(Long inviteId) {
         return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(KEY + inviteId, "1", COOLDOWN));
+    }
+
+    /**
+     * 다시 보낼 수 있을 때까지 남은 시간 (키 TTL). 이미 만료됐으면 empty
+     */
+    public Optional<Duration> remaining(Long inviteId) {
+        Long millis = redisTemplate.getExpire(KEY + inviteId, TimeUnit.MILLISECONDS);
+        if (millis == null || millis <= 0) {
+            return Optional.empty();
+        }
+        return Optional.of(Duration.ofMillis(millis));
     }
 }

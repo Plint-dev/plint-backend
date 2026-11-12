@@ -7,7 +7,7 @@ import lombok.RequiredArgsConstructor;
 import com.plint.global.error.ErrorCode;
 
 /**
- * 모든 API 공통 응답 { success, code, message, data }. 실패 시 data는 null
+ * 모든 API 공통 응답 { success, code, message, data }. 실패 시 data는 null (일부 에러만 data를 실음)
  * (record로 두면 success 접근자와 success() 팩토리 이름이 겹쳐 class로 작성)
  */
 @Getter
@@ -35,6 +35,10 @@ public class ApiResponse<T> {
     }
 
     public static ApiResponse<Void> fail(ErrorCode errorCode, String message) {
-        return new ApiResponse<>(false, errorCode.getCode(), message, null);
+        return fail(errorCode, message, null);
+    }
+
+    public static <T> ApiResponse<T> fail(ErrorCode errorCode, String message, T data) {
+        return new ApiResponse<>(false, errorCode.getCode(), message, data);
     }
 }

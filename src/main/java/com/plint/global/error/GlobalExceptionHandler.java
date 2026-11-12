@@ -24,8 +24,9 @@ import com.plint.global.response.ApiResponse;
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBusiness(BusinessException e) {
-        return toResponse(e.getErrorCode(), e.getMessage());
+    public ResponseEntity<ApiResponse<Object>> handleBusiness(BusinessException e) {
+        return ResponseEntity.status(e.getErrorCode().getStatus())
+                .body(ApiResponse.fail(e.getErrorCode(), e.getMessage(), e.getData()));
     }
 
     // @Valid @RequestBody 검증 실패

@@ -16,7 +16,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
 
@@ -257,12 +259,17 @@ class InviteApiTest {
         String token = token(invite(owner, emailInvite("jiwoo")));
         accept(jiwoo, token);
 
-        remind(jiwoo, token)
+        OffsetDateTime first = OffsetDateTime.parse(data(remind(jiwoo, token)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.nextAvailableAt", endsWith("+09:00")));
-        remind(jiwoo, token)
+                .andExpect(jsonPath("$.data.nextAvailableAt", endsWith("+09:00"))))
+                .get("nextAvailableAt").asString());
+        OffsetDateTime limited = OffsetDateTime.parse(data(remind(jiwoo, token)
                 .andExpect(status().isTooManyRequests())
-                .andExpect(jsonPath("$.code").value("INVITE_429_TOO_MANY_REQUESTS"));
+                .andExpect(jsonPath("$.code").value("INVITE_429_TOO_MANY_REQUESTS"))
+                .andExpect(jsonPath("$.data.nextAvailableAt", endsWith("+09:00"))))
+                .get("nextAvailableAt").asString());
+        // 429의 nextAvailableAt은 처음 보낸 시각 + 1시간 (성공 응답과 같은 시각)
+        assertThat(Duration.between(first, limited).abs()).isLessThan(Duration.ofSeconds(5));
         assertThat(notifications(owner, "MEMBER_PENDING")).isEqualTo(2);
     }
 

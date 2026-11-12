@@ -118,7 +118,9 @@ public class InviteService {
             throw new BusinessException(ErrorCode.INVITE_404_NOT_FOUND);
         }
         if (!inviteRemindRepository.tryStart(invite.getId())) {
-            throw new BusinessException(ErrorCode.INVITE_429_TOO_MANY_REQUESTS);
+            Duration remaining = inviteRemindRepository.remaining(invite.getId()).orElse(Duration.ZERO);
+            throw new BusinessException(ErrorCode.INVITE_429_TOO_MANY_REQUESTS,
+                    new InviteRemindResponse(nextAvailableAt(remaining)));
         }
         notifyOwner(invite, user);
         return new InviteRemindResponse(nextAvailableAt(InviteRemindRepository.COOLDOWN));
@@ -139,7 +141,7 @@ public class InviteService {
                         Map.of("inviteId", invite.getId(), "userId", user.getId(), "userName", user.getName())));
     }
 
-    private static OffsetDateTime nextAvailableAt(Duration cooldown) {
-        return KstTime.toOffset(LocalDateTime.now().plus(cooldown));
+    private static OffsetDateTime nextAvailableAt(Duration remaining) {
+        return KstTime.toOffset(LocalDateTime.now().plus(remaining));
     }
 }
