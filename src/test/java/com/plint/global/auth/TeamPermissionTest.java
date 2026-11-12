@@ -51,12 +51,11 @@ class TeamPermissionTest {
     }
 
     @Test
-    void 팀에_없거나_승인_대기_내보낸_멤버는_403() {
+    void 팀에_없거나_내보낸_멤버는_403() {
         long outsider = user("outsider");
-        long pending = member("pending", "PENDING_APPROVAL", false, false);
         long removed = member("removed", "REMOVED", false, false);
 
-        for (long userId : new long[]{outsider, pending, removed}) {
+        for (long userId : new long[]{outsider, removed}) {
             assertThatThrownBy(() -> teamPermission.requireMember(userId, teamId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())

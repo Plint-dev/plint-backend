@@ -74,7 +74,7 @@ public class ApplicationStageMailService {
         };
     }
 
-    // 수락 전 초대가 있으면 수락 링크(실제 만료 시각 · 초대에 정한 직무), 이미 팀에 있거나 승인 대기면 내 지원 현황
+    // 수락 전 초대가 있으면 수락 링크(실제 만료 시각 · 초대에 정한 직무), 이미 팀에 있으면 내 지원 현황
     private NoticeMail accepted(StageChange change, String team, String role) {
         StageChange.Invite invite = change.invite();
         if (invite == null) {

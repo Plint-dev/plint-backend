@@ -241,11 +241,7 @@ public class AuthService {
             return new Destination(NextStep.HOME, teamId,
                     userTeamQueryRepository.findLatestProjectId(teamId).orElse(null));
         }
-        return memberships.stream()
-                .filter(membership -> "PENDING_APPROVAL".equals(membership.status()))
-                .findFirst()
-                .map(pending -> new Destination(NextStep.PENDING_APPROVAL, pending.teamId(), null))
-                .orElse(new Destination(NextStep.ONBOARDING, null, null));
+        return new Destination(NextStep.ONBOARDING, null, null);
     }
 
     private User linkOrCreateGoogleUser(GoogleUser googleUser) {

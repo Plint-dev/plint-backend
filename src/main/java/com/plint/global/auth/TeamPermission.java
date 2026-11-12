@@ -15,7 +15,7 @@ import com.plint.global.error.ErrorCode;
 
 /**
  * 팀 권한 확인 (권한 = 관리자 여부 × 직무, 단위는 팀). 서비스마다 조건을 따로 조합하지 않고 여기 메서드만 사용.
- * 승인 대기(PENDING_APPROVAL) · 내보낸(REMOVED) 멤버는 멤버가 아닌 것으로 봄
+ * 내보낸(REMOVED) 멤버는 멤버가 아닌 것으로 봄
  */
 @Component
 @RequiredArgsConstructor

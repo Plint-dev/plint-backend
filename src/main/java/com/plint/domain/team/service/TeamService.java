@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.plint.domain.invite.repository.TeamInviteRepository;
 import com.plint.domain.team.dto.TeamCreateNext;
 import com.plint.domain.team.dto.TeamCreateRequest;
 import com.plint.domain.team.dto.TeamCreateResponse;
@@ -38,6 +39,7 @@ public class TeamService {
     private final TeamMemberRepository teamMemberRepository;
     private final UserRepository userRepository;
     private final TeamPermission teamPermission;
+    private final TeamInviteRepository teamInviteRepository;
 
     /**
      * 만든 사람이 대표 관리자로 합류. 이름을 비우면 "이름의 팀", 직무를 비우면 기획
@@ -53,26 +55,30 @@ public class TeamService {
                 ? EnumSet.of(Job.PLANNER)
                 : EnumSet.copyOf(request.jobs());
 
-        Team team = teamRepository.save(new Team(name));
+        String emailDomain = TeamEmailDomain.normalize(request.emailDomain());
+
+        Team team = teamRepository.save(new Team(name, emailDomain));
         TeamMember owner = teamMemberRepository.save(
                 TeamMember.owner(team.getId(), userId, jobs, LocalDateTime.now()));
         TeamCreateNext next = request.next() == null ? TeamCreateNext.UPLOAD_DOCUMENT : request.next();
-        return new TeamCreateResponse(team.getId(), team.getName(), owner.getId(), OWNER_ROLE, next);
+        return new TeamCreateResponse(team.getId(), team.getName(), team.getEmailDomain(), owner.getId(), OWNER_ROLE, next);
     }
 
     @Transactional(readOnly = true)
     public TeamResponse get(Long userId, Long teamId) {
         teamPermission.requireMember(userId, teamId);
         Team team = findTeam(teamId);
-        return new TeamResponse(team.getId(), team.getName(), team.getLogoUrl(),
+        return new TeamResponse(team.getId(), team.getName(), team.getLogoUrl(), team.getEmailDomain(),
                 teamMemberRepository.countByTeamIdAndStatus(teamId, TeamMemberStatus.ACTIVE));
     }
 
     /**
-     * 보낸 칸만 바꿈. 로고 파일 업로드는 파일 저장소(S3)가 준비되면 추가
+     * 보낸 칸만 바꿈. emailDomain을 빈 값으로 보내면 도메인을 비움 (메일 없이 만든 링크 초대는 취소).
+     * 로고 파일 업로드는 파일 저장소(S3)가 준비되면 추가
      */
     @Transactional
-    public TeamUpdateResponse update(Long userId, Long teamId, String name, MultipartFile logo, Boolean removeLogo) {
+    public TeamUpdateResponse update(Long userId, Long teamId, String name, MultipartFile logo, Boolean removeLogo,
+                                     String emailDomain) {
         teamPermission.requireOwner(userId, teamId);
         if (logo != null && !logo.isEmpty()) {
             throw new BusinessException(ErrorCode.TEAM_400_LOGO_UPLOAD_NOT_SUPPORTED);
@@ -88,7 +94,14 @@ public class TeamService {
         if (Boolean.TRUE.equals(removeLogo)) {
             team.removeLogo();
         }
-        return new TeamUpdateResponse(team.getId(), team.getName(), team.getLogoUrl());
+        if (emailDomain != null) {
+            String domain = TeamEmailDomain.normalize(emailDomain);
+            team.changeEmailDomain(domain);
+            if (domain == null) {
+                teamInviteRepository.cancelLinkInvites(teamId);
+            }
+        }
+        return new TeamUpdateResponse(team.getId(), team.getName(), team.getLogoUrl(), team.getEmailDomain());
     }
 
     /**

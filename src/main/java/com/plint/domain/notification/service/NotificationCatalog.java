@@ -5,7 +5,7 @@ import java.util.Optional;
 
 /**
  * 팀 알림 설정에 나오는 알림 종류 · 묶음 · 기본 받는 방식 (정책서 15c).
- * 급한 것(담당 · 요청 · 기한 · 결정 · 권한 · 승인 대기 등)은 즉시, 나머지는 요약.
+ * 급한 것(담당 · 요청 · 기한 · 결정 · 권한 등)은 즉시, 나머지는 요약.
  * 지원 단계 알림(APPLICATION_STAGE)은 팀 밖 지원자에게 가므로 팀 설정에 없음 (늘 즉시)
  */
 public final class NotificationCatalog {
@@ -42,7 +42,6 @@ public final class NotificationCatalog {
             new Type("TASK_UNBLOCKED", "TASK", INSTANT, false),
             new Type("FEEDBACK_SURGE", "FEEDBACK", DIGEST, false),
             new Type("AUTO_COLLECT_FAILED", "FEEDBACK", DIGEST, false),
-            new Type("MEMBER_PENDING", "TEAM", INSTANT, false),
             new Type("INVITE_EXPIRED", "TEAM", DIGEST, false),
             new Type("ADMIN_CHANGED", "TEAM", INSTANT, false),
             new Type("OWNER_TRANSFERRED", "TEAM", INSTANT, false),

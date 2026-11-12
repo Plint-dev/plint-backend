@@ -235,9 +235,9 @@ public class ApplicationRepository {
     }
 
     /**
-     * 이 팀에 들어와 있거나 승인을 기다리는 멤버인지
+     * 이 팀에 들어와 있는 멤버인지
      */
-    public boolean isJoinedOrPending(Long teamId, Long userId) {
+    public boolean isJoined(Long teamId, Long userId) {
         return !jdbcClient.sql("""
                         SELECT 1 FROM team_members WHERE team_id = :teamId AND user_id = :userId AND status <> 'REMOVED'
                         """)

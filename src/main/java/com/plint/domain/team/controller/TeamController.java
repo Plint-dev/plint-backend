@@ -35,8 +35,10 @@ public class TeamController {
 
     private final TeamService teamService;
 
-    @ApiErrors({ErrorCode.COMMON_400_VALIDATION})
-    @Operation(summary = "팀 만들기 (TEAM-01)", description = "만든 사람이 대표 관리자. 이름 · 직무를 비우면 \"이름의 팀\" · 기획")
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.TEAM_400_PUBLIC_EMAIL_DOMAIN})
+    @Operation(summary = "팀 만들기 (TEAM-01)",
+            description = "만든 사람이 대표 관리자. 이름 · 직무를 비우면 \"이름의 팀\" · 기획. 팀 도메인은 선택 (공용 메일 도메인 불가)")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<TeamCreateResponse> create(@AuthenticationPrincipal LoginUser loginUser,
@@ -53,15 +55,18 @@ public class TeamController {
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
             ErrorCode.TEAM_400_LOGO_UPLOAD_NOT_SUPPORTED,
+            ErrorCode.TEAM_400_PUBLIC_EMAIL_DOMAIN,
             ErrorCode.COMMON_403_FORBIDDEN,
             ErrorCode.TEAM_403_NOT_MEMBER})
-    @Operation(summary = "팀 이름 · 로고 변경 (TEAM-10)", description = "대표 관리자만. 로고 파일 업로드는 파일 저장소 준비 후 지원")
+    @Operation(summary = "팀 이름 · 로고 · 도메인 변경 (TEAM-10)",
+            description = "대표 관리자만. emailDomain을 빈 값으로 보내면 도메인을 비움. 로고 파일 업로드는 파일 저장소 준비 후 지원")
     @PatchMapping(value = "/{teamId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<TeamUpdateResponse> update(@AuthenticationPrincipal LoginUser loginUser,
                                                   @PathVariable Long teamId,
                                                   @RequestParam(required = false) String name,
                                                   @RequestPart(required = false) MultipartFile logo,
-                                                  @RequestParam(required = false) Boolean removeLogo) {
-        return ApiResponse.success(teamService.update(loginUser.id(), teamId, name, logo, removeLogo));
+                                                  @RequestParam(required = false) Boolean removeLogo,
+                                                  @RequestParam(required = false) String emailDomain) {
+        return ApiResponse.success(teamService.update(loginUser.id(), teamId, name, logo, removeLogo, emailDomain));
     }
 }

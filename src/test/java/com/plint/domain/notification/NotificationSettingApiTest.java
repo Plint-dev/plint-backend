@@ -87,7 +87,7 @@ class NotificationSettingApiTest {
     void 저장한_적_없으면_기본값이고_관리자는_보고_바꿀_수_있다() throws Exception {
         perform(get(url()), admin)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items.length()").value(24))
+                .andExpect(jsonPath("$.data.items.length()").value(23))
                 .andExpect(jsonPath("$.data.items[?(@.type == 'ISSUE_ASSIGNED')].mode").value(Matchers.contains("INSTANT")))
                 .andExpect(jsonPath("$.data.items[?(@.type == 'ISSUE_ASSIGNED')].locked").value(Matchers.contains(true)))
                 .andExpect(jsonPath("$.data.items[?(@.type == 'NEW_DOC_VERSION')].mode").value(Matchers.contains("DIGEST")))

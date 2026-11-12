@@ -34,7 +34,7 @@ public class SecurityConfig {
             "/error"
     };
 
-    // 로그인 전에 보는 초대 링크 정보 (수락 · 승인 요청은 로그인 필요),
+    // 로그인 전에 보는 초대 링크 정보 (수락은 로그인 필요),
     // 서명한 임시 파일 링크 (서명 · 만료는 LocalFileController가 확인),
     // GitHub이 부르는 프로필 연결 콜백 (회원은 state로 확인)
     private static final String[] PUBLIC_GET_URLS = {"/api/v1/invites/*", "/api/v1/files",

@@ -18,7 +18,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,7 +26,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -60,9 +58,6 @@ class InviteApiTest {
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
-    private StringRedisTemplate redisTemplate;
-
-    @Autowired
     private JwtTokenProvider jwtTokenProvider;
 
     @Autowired
@@ -93,7 +88,7 @@ class InviteApiTest {
 
     @AfterEach
     void cleanUp() {
-        String users = "SELECT user_id FROM users WHERE email LIKE '%" + DOMAIN + "'";
+        String users = "SELECT user_id FROM users WHERE email LIKE '%" + DOMAIN + "' OR email = 'outsider@gmail.com'";
         List<Long> teamIds = jdbcTemplate.queryForList(
                 "SELECT DISTINCT team_id FROM team_members WHERE user_id IN (" + users + ")", Long.class);
         jdbcTemplate.update("DELETE FROM notifications WHERE user_id IN (" + users + ")");
@@ -103,11 +98,7 @@ class InviteApiTest {
             jdbcTemplate.update("DELETE FROM team_members WHERE team_id = ?", id);
             jdbcTemplate.update("DELETE FROM teams WHERE team_id = ?", id);
         }
-        jdbcTemplate.update("DELETE FROM users WHERE email LIKE '%" + DOMAIN + "'");
-        Set<String> keys = redisTemplate.keys("invite:*");
-        if (!keys.isEmpty()) {
-            redisTemplate.delete(keys);
-        }
+        jdbcTemplate.update("DELETE FROM users WHERE email LIKE '%" + DOMAIN + "' OR email = 'outsider@gmail.com'");
     }
 
     // ===== 초대 만들기 (TEAM-11) =====
@@ -124,10 +115,29 @@ class InviteApiTest {
     }
 
     @Test
-    void 메일_없이_링크만_만들_수_있다() throws Exception {
+    void 팀_도메인이_있으면_메일_없이_링크만_만들_수_있다() throws Exception {
+        setDomain();
+
         invite(owner, "{\"sendMail\": true}").andExpect(status().isCreated());
 
         verify(mailService, never()).send(anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void 팀_도메인이_없으면_링크만_만들_수_없다() throws Exception {
+        invite(owner, "{\"sendMail\": false}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVITE_400_EMAIL_REQUIRED"));
+    }
+
+    @Test
+    void 팀_도메인이_있으면_다른_도메인_메일은_초대할_수_없다() throws Exception {
+        setDomain();
+
+        invite(owner, "{\"email\": \"jiwoo@gmail.com\", \"sendMail\": false}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVITE_400_EMAIL_DOMAIN_MISMATCH"));
+        invite(owner, emailInvite("jiwoo")).andExpect(status().isCreated());
     }
 
     @Test
@@ -165,7 +175,7 @@ class InviteApiTest {
                 .andExpect(jsonPath("$.code").value("INVITE_409_PENDING"));
     }
 
-    // ===== 초대받는 쪽 (AUTH-10 · 11 · 12) =====
+    // ===== 초대받는 쪽 (AUTH-10 · 11) =====
 
     @Test
     void 초대_링크_정보는_로그인_없이_본다() throws Exception {
@@ -176,6 +186,7 @@ class InviteApiTest {
                 .andExpect(jsonPath("$.data.teamName").value("그로서리랩"))
                 .andExpect(jsonPath("$.data.invitedBy").value("한서윤"))
                 .andExpect(jsonPath("$.data.email").value("jiwoo" + DOMAIN))
+                .andExpect(jsonPath("$.data.teamEmailDomain").doesNotExist())
                 .andExpect(jsonPath("$.data.jobs", contains("QA")))
                 .andExpect(jsonPath("$.data.fields", contains("UX")))
                 .andExpect(jsonPath("$.data.accountExists").value(false));
@@ -188,32 +199,67 @@ class InviteApiTest {
     }
 
     @Test
-    void 수락하면_승인_대기가_되고_대표가_승인하면_멤버가_된다() throws Exception {
+    void 팀_도메인이_없으면_초대받은_메일_계정이_수락하는_즉시_합류한다() throws Exception {
         User jiwoo = user("jiwoo", "김지우");
         JsonNode created = data(invite(owner, "{\"email\": \"jiwoo" + DOMAIN + "\", \"jobs\": [\"QA\"], \"fields\": [\"UX\"], \"sendMail\": false}"));
-        String token = tokenOf(created);
-        long inviteId = created.get("inviteId").asLong();
 
-        accept(jiwoo, token)
+        accept(jiwoo, tokenOf(created))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.teamId").value(teamId))
-                .andExpect(jsonPath("$.data.memberStatus").value("PENDING_APPROVAL"));
-        // 승인 전에는 팀 기능을 못 씀
-        mockMvc.perform(get("/api/v1/teams/" + teamId).header(HttpHeaders.AUTHORIZATION, bearer(jiwoo)))
-                .andExpect(status().isForbidden());
-        assertThat(notifications(owner, "MEMBER_PENDING")).isEqualTo(1);
+                .andExpect(jsonPath("$.data.memberStatus").value("ACTIVE"));
 
-        teamAction(owner, inviteId, "approve")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.memberId").isNumber())
-                .andExpect(jsonPath("$.data.memberStatus").value("ACTIVE"))
-                .andExpect(jsonPath("$.data.role").value("PROPOSER"));
-        verify(mailService).send(eq("jiwoo" + DOMAIN), eq("[Plint] 그로서리랩 팀 합류가 승인됐어요"), anyString(), anyString());
+        mockMvc.perform(get("/api/v1/teams/" + teamId).header(HttpHeaders.AUTHORIZATION, bearer(jiwoo)))
+                .andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, bearer(jiwoo)))
                 .andExpect(jsonPath("$.data.teams[0].teamId").value(teamId))
+                .andExpect(jsonPath("$.data.teams[0].status").value("ACTIVE"))
+                .andExpect(jsonPath("$.data.teams[0].isAdmin").value(false))
                 .andExpect(jsonPath("$.data.teams[0].jobs", contains("QA")));
         assertThat(jdbcTemplate.queryForObject("SELECT fields[1] FROM team_members WHERE team_id = ? AND user_id = ?",
                 String.class, teamId, jiwoo.getId())).isEqualTo("UX");
+        assertThat(jdbcTemplate.queryForObject("SELECT joined_at IS NOT NULL FROM team_members WHERE team_id = ? AND user_id = ?",
+                Boolean.class, teamId, jiwoo.getId())).isTrue();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notifications WHERE team_id = ?", Long.class, teamId))
+                .isZero();
+    }
+
+    @Test
+    void 팀_도메인이_있으면_그_도메인_메일_계정이_링크로_바로_합류한다() throws Exception {
+        setDomain();
+        String token = token(invite(owner, "{\"jobs\": [\"FRONTEND\"], \"sendMail\": false}"));
+        User jiwoo = user("jiwoo", "김지우");
+
+        mockMvc.perform(get("/api/v1/invites/" + token))
+                .andExpect(jsonPath("$.data.email").doesNotExist())
+                .andExpect(jsonPath("$.data.teamEmailDomain").value(DOMAIN.substring(1)));
+        accept(jiwoo, token)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.memberStatus").value("ACTIVE"));
+        assertThat(memberStatus(jiwoo)).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void 팀_도메인과_다른_메일_계정은_합류할_수_없다() throws Exception {
+        setDomain();
+        String token = token(invite(owner, "{\"sendMail\": false}"));
+        User outsider = userWithEmail("outsider@gmail.com", "바깥사람");
+
+        accept(outsider, token)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVITE_403_DOMAIN_MISMATCH"));
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM team_members WHERE team_id = ? AND user_id = ?",
+                Long.class, teamId, outsider.getId())).isZero();
+    }
+
+    @Test
+    void 초대한_뒤_팀_도메인이_바뀌면_새_도메인으로_확인한다() throws Exception {
+        String token = token(invite(owner, emailInvite("jiwoo")));
+        User jiwoo = user("jiwoo", "김지우");
+        jdbcTemplate.update("UPDATE teams SET email_domain = 'other.plint' WHERE team_id = ?", teamId);
+
+        accept(jiwoo, token)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVITE_403_DOMAIN_MISMATCH"));
     }
 
     @Test
@@ -228,6 +274,7 @@ class InviteApiTest {
 
     @Test
     void 링크만_만든_초대는_처음_수락한_한_사람만_쓴다() throws Exception {
+        setDomain();
         String token = token(invite(owner, "{\"sendMail\": false}"));
         User first = user("first", "첫째");
         User second = user("second", "둘째");
@@ -236,14 +283,17 @@ class InviteApiTest {
         accept(second, token)
                 .andExpect(status().isGone())
                 .andExpect(jsonPath("$.code").value("INVITE_410_EXPIRED"));
-        // 수락한 사람 이메일이 초대에 채워져 목록에 보임
-        list(owner).andExpect(jsonPath("$.data[0].email").value("first" + DOMAIN));
+        // 수락한 초대는 목록에서 빠지고 수락한 사람 이메일이 초대에 채워짐
+        list(owner).andExpect(jsonPath("$.data", hasSize(0)));
+        assertThat(jdbcTemplate.queryForObject("SELECT email FROM team_invites WHERE team_id = ?", String.class, teamId))
+                .isEqualTo("first" + DOMAIN);
     }
 
     @Test
     void 이미_멤버면_수락할_수_없다() throws Exception {
         User member = user("member", "김민지");
         addMember(member);
+        setDomain();
         String token = token(invite(owner, "{\"sendMail\": false}"));
 
         accept(member, token)
@@ -251,33 +301,7 @@ class InviteApiTest {
                 .andExpect(jsonPath("$.code").value("TEAM_409_ALREADY_MEMBER"));
     }
 
-    @Test
-    void 승인_요청은_1시간에_한_번만_다시_보낸다() throws Exception {
-        User jiwoo = user("jiwoo", "김지우");
-        String token = token(invite(owner, emailInvite("jiwoo")));
-        accept(jiwoo, token);
-
-        remind(jiwoo, token)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.nextAvailableAt", endsWith("+09:00")));
-        remind(jiwoo, token)
-                .andExpect(status().isTooManyRequests())
-                .andExpect(jsonPath("$.code").value("INVITE_429_TOO_MANY_REQUESTS"));
-        assertThat(notifications(owner, "MEMBER_PENDING")).isEqualTo(2);
-    }
-
-    @Test
-    void 수락하지_않은_사람은_승인_요청을_보낼_수_없다() throws Exception {
-        user("jiwoo", "김지우");
-        String token = token(invite(owner, emailInvite("jiwoo")));
-        User other = user("other", "다른사람");
-
-        remind(other, token)
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("INVITE_404_NOT_FOUND"));
-    }
-
-    // ===== 만료 · 다시 보내기 · 취소 · 거절 (TEAM-12~16) =====
+    // ===== 만료 · 다시 보내기 · 취소 (TEAM-12~14) =====
 
     @Test
     void 만료된_초대는_쓸_수_없고_다시_보내면_살아난다() throws Exception {
@@ -317,24 +341,27 @@ class InviteApiTest {
     }
 
     @Test
-    void 목록은_수락_전_승인_대기_만료만_보여준다() throws Exception {
+    void 목록은_수락_전_만료만_보여준다() throws Exception {
         User jiwoo = user("jiwoo", "김지우");
         accept(jiwoo, token(invite(owner, emailInvite("jiwoo"))));
         invite(owner, emailInvite("minsu"));
+        long expired = data(invite(owner, emailInvite("expired"))).get("inviteId").asLong();
+        expire(expired);
         long canceled = data(invite(owner, emailInvite("canceled"))).get("inviteId").asLong();
         teamDelete(owner, canceled);
 
         list(owner)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(2)))
-                .andExpect(jsonPath("$.data[0].email").value("minsu" + DOMAIN))
-                .andExpect(jsonPath("$.data[0].status").value("SENT"))
-                .andExpect(jsonPath("$.data[1].status").value("ACCEPTED"))
-                .andExpect(jsonPath("$.data[1].daysLeft").doesNotExist());
+                .andExpect(jsonPath("$.data[0].email").value("expired" + DOMAIN))
+                .andExpect(jsonPath("$.data[0].status").value("EXPIRED"))
+                .andExpect(jsonPath("$.data[0].daysLeft").doesNotExist())
+                .andExpect(jsonPath("$.data[1].email").value("minsu" + DOMAIN))
+                .andExpect(jsonPath("$.data[1].status").value("SENT"));
     }
 
     @Test
-    void 취소한_초대는_쓸_수_없고_승인_대기는_취소_대신_거절한다() throws Exception {
+    void 취소한_초대는_쓸_수_없고_수락한_초대는_취소할_수_없다() throws Exception {
         JsonNode created = data(invite(owner, emailInvite("jiwoo")));
         teamDelete(owner, created.get("inviteId").asLong()).andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/invites/" + tokenOf(created))).andExpect(status().isGone());
@@ -348,42 +375,28 @@ class InviteApiTest {
     }
 
     @Test
-    void 승인_메일을_못_보내도_승인은_된다() throws Exception {
+    void 내보낸_멤버도_다시_초대받아_바로_합류한다() throws Exception {
         User jiwoo = user("jiwoo", "김지우");
-        JsonNode created = data(invite(owner, emailInvite("jiwoo")));
-        accept(jiwoo, tokenOf(created));
-        doThrow(new MailSendException("fail")).when(mailService).send(anyString(), anyString(), anyString(), anyString());
+        accept(jiwoo, token(invite(owner, emailInvite("jiwoo"))));
+        jdbcTemplate.update("UPDATE team_members SET status = 'REMOVED' WHERE team_id = ? AND user_id = ?",
+                teamId, jiwoo.getId());
 
-        teamAction(owner, created.get("inviteId").asLong(), "approve")
+        accept(jiwoo, token(invite(owner, emailInvite("jiwoo"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.memberStatus").value("ACTIVE"));
         assertThat(memberStatus(jiwoo)).isEqualTo("ACTIVE");
     }
 
     @Test
-    void 거절하면_승인_대기에서_빠지고_다시_초대받아_들어올_수_있다() throws Exception {
+    void 승인_요청_다시_보내기_승인_거절_API는_없다() throws Exception {
         User jiwoo = user("jiwoo", "김지우");
-        JsonNode first = data(invite(owner, emailInvite("jiwoo")));
-        accept(jiwoo, tokenOf(first));
+        JsonNode created = data(invite(owner, emailInvite("jiwoo")));
+        long inviteId = created.get("inviteId").asLong();
 
-        teamAction(owner, first.get("inviteId").asLong(), "reject")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("REJECTED"));
-        assertThat(memberStatus(jiwoo)).isEqualTo("REMOVED");
-
-        JsonNode second = data(invite(owner, emailInvite("jiwoo")));
-        accept(jiwoo, tokenOf(second)).andExpect(status().isOk());
-        teamAction(owner, second.get("inviteId").asLong(), "approve").andExpect(status().isOk());
-        assertThat(memberStatus(jiwoo)).isEqualTo("ACTIVE");
-    }
-
-    @Test
-    void 수락_전_초대는_승인할_수_없다() throws Exception {
-        long inviteId = data(invite(owner, emailInvite("jiwoo"))).get("inviteId").asLong();
-
-        teamAction(owner, inviteId, "approve")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("INVITE_409_NOT_ACCEPTED"));
+        mockMvc.perform(post("/api/v1/invites/" + tokenOf(created) + "/remind").header(HttpHeaders.AUTHORIZATION, bearer(jiwoo)))
+                .andExpect(status().is4xxClientError());
+        teamAction(owner, inviteId, "approve").andExpect(status().is4xxClientError());
+        teamAction(owner, inviteId, "reject").andExpect(status().is4xxClientError());
     }
 
     @Test
@@ -413,9 +426,17 @@ class InviteApiTest {
     }
 
     private User user(String localPart, String name) {
-        User user = User.createWithEmail(localPart + DOMAIN, "hash", name);
+        return userWithEmail(localPart + DOMAIN, name);
+    }
+
+    private User userWithEmail(String email, String name) {
+        User user = User.createWithEmail(email, "hash", name);
         user.verifyEmail(LocalDateTime.now());
         return userRepository.save(user);
+    }
+
+    private void setDomain() {
+        jdbcTemplate.update("UPDATE teams SET email_domain = ? WHERE team_id = ?", DOMAIN.substring(1), teamId);
     }
 
     private void addMember(User user) {
@@ -460,10 +481,6 @@ class InviteApiTest {
 
     private ResultActions accept(User user, String token) throws Exception {
         return mockMvc.perform(post("/api/v1/invites/" + token + "/accept").header(HttpHeaders.AUTHORIZATION, bearer(user)));
-    }
-
-    private ResultActions remind(User user, String token) throws Exception {
-        return mockMvc.perform(post("/api/v1/invites/" + token + "/remind").header(HttpHeaders.AUTHORIZATION, bearer(user)));
     }
 
     private JsonNode data(ResultActions result) throws Exception {

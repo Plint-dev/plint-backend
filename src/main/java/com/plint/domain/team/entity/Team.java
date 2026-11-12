@@ -31,8 +31,14 @@ public class Team extends BaseCreatedTimeEntity {
 
     private String logoUrl;
 
-    public Team(String name) {
+    /**
+     * 팀 도메인 (예: company.com). 있으면 이 도메인 메일 계정이 초대를 수락해 바로 합류, 없으면 메일을 정한 초대만
+     */
+    private String emailDomain;
+
+    public Team(String name, String emailDomain) {
         this.name = name;
+        this.emailDomain = emailDomain;
     }
 
     public void rename(String name) {
@@ -41,5 +47,9 @@ public class Team extends BaseCreatedTimeEntity {
 
     public void removeLogo() {
         this.logoUrl = null;
+    }
+
+    public void changeEmailDomain(String emailDomain) {
+        this.emailDomain = emailDomain;
     }
 }
