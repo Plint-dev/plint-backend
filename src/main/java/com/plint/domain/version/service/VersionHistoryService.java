@@ -87,7 +87,7 @@ public class VersionHistoryService {
             newIssues = versionHistoryRepository.issuesDetectedIn(range.subList(1, range.size()).stream()
                             .map(Version::versionId).toList()).stream()
                     .map(issue -> new VersionCompareResponse.NewIssue(issue.issueId(), issueLabel(issue.issueNo()),
-                            issue.title(), issue.severity(), byId.get(issue.versionId()).label()))
+                            issue.title(), issue.detectType(), issue.severity(), byId.get(issue.versionId()).label()))
                     .toList();
         }
         return new VersionCompareResponse(new VersionCompareResponse.Range(from.versionId(), from.label()),

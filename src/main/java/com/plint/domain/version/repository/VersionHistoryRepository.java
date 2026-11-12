@@ -38,7 +38,7 @@ public class VersionHistoryRepository {
     public record Change(Long requirementId, int reqNo, String section, String before, String after, Integer issueNo) {
     }
 
-    public record NewIssue(Long issueId, int issueNo, String title, String severity, Long versionId) {
+    public record NewIssue(Long issueId, int issueNo, String title, String detectType, String severity, Long versionId) {
     }
 
     /**
@@ -95,12 +95,13 @@ public class VersionHistoryRepository {
             return List.of();
         }
         return jdbcClient.sql("""
-                        SELECT issue_id, issue_no, title, severity, detected_version_id FROM issues
+                        SELECT issue_id, issue_no, title, detect_type, severity, detected_version_id FROM issues
                         WHERE detected_version_id IN (:ids) ORDER BY issue_no
                         """)
                 .param("ids", versionIds)
                 .query((rs, rowNum) -> new NewIssue(rs.getLong("issue_id"), rs.getInt("issue_no"),
-                        rs.getString("title"), rs.getString("severity"), rs.getLong("detected_version_id")))
+                        rs.getString("title"), rs.getString("detect_type"), rs.getString("severity"),
+                        rs.getLong("detected_version_id")))
                 .list();
     }
 
