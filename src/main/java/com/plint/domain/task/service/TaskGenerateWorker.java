@@ -5,11 +5,9 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
@@ -24,9 +22,9 @@ import com.plint.domain.ai.entity.AiJob;
 import com.plint.domain.ai.repository.AiJobRepository;
 import com.plint.domain.ai.service.AiJobLauncher;
 import com.plint.domain.task.repository.TaskRepository;
+import com.plint.domain.task.repository.TaskRepository.Member;
 import com.plint.domain.task.repository.TaskRepository.NewTask;
 import com.plint.domain.task.service.TaskGenerateService.TaskGenerateRequested;
-import com.plint.domain.task.service.TaskPlacement.Member;
 import com.plint.domain.task.service.TaskPlacement.Placed;
 import com.plint.global.util.KstTime;
 
@@ -74,7 +72,7 @@ public class TaskGenerateWorker {
                 // 다른 작업이 먼저 만들었으면 겹치지 않게 건너뜀
                 if (!aiTasksExist(input.projectId())) {
                     List<Placed> placed = TaskPlacement.place(generated, input.members(),
-                            busyUntil(input.projectId()), LocalDate.now(KstTime.ZONE));
+                            taskRepository.busyUntil(input.projectId()), LocalDate.now(KstTime.ZONE));
                     for (Placed task : placed) {
                         taskRepository.insert(new NewTask(input.projectId(), null, task.task().requirementId(),
                                 task.task().title(), task.task().description(), task.task().role(), task.assigneeId(),
@@ -115,16 +113,7 @@ public class TaskGenerateWorker {
                             rs.getString("priority"), rs.getString("text"));
                 })
                 .list();
-        List<Member> members = jdbcClient.sql("""
-                        SELECT tm.user_id, ARRAY(SELECT j.job FROM team_member_jobs j
-                                                 WHERE j.team_member_id = tm.team_member_id ORDER BY j.job) AS jobs
-                        FROM team_members tm JOIN projects p ON p.team_id = tm.team_id
-                        WHERE p.project_id = :projectId AND tm.status = 'ACTIVE'
-                        ORDER BY tm.joined_at, tm.user_id
-                        """)
-                .param("projectId", projectId)
-                .query((rs, rowNum) -> new Member(rs.getLong("user_id"), Set.copyOf(strings(rs.getArray("jobs")))))
-                .list();
+        List<Member> members = taskRepository.members(projectId);
         return new Input(projectId, requirements, ids, members);
     }
 
@@ -132,21 +121,6 @@ public class TaskGenerateWorker {
         return !jdbcClient.sql("SELECT 1 FROM tasks WHERE project_id = :projectId AND created_via = 'AI' LIMIT 1")
                 .param("projectId", projectId)
                 .query(Integer.class).list().isEmpty();
-    }
-
-    // 사람마다 이 프로젝트에서 이미 맡은 열린 태스크의 마지막 날
-    private Map<Long, LocalDate> busyUntil(Long projectId) {
-        Map<Long, LocalDate> busy = new HashMap<>();
-        jdbcClient.sql("""
-                        SELECT assignee_id, MAX(end_date) AS until FROM tasks
-                        WHERE project_id = :projectId AND assignee_id IS NOT NULL AND end_date IS NOT NULL
-                          AND status IN ('TODO', 'IN_PROGRESS')
-                        GROUP BY assignee_id
-                        """)
-                .param("projectId", projectId)
-                .query((rs, rowNum) -> busy.put(rs.getLong("assignee_id"), rs.getObject("until", LocalDate.class)))
-                .list();
-        return busy;
     }
 
     private static List<String> strings(Array array) throws SQLException {
