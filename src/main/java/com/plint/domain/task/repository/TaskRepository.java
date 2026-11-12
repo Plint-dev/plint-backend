@@ -1,10 +1,14 @@
 package com.plint.domain.task.repository;
 
+import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -48,6 +52,9 @@ public class TaskRepository {
     }
 
     public record Decision(Long issueId, int issueNo, String title) {
+    }
+
+    public record Member(Long userId, Set<String> jobs) {
     }
 
     public static String label(int taskNo, Integer subNo) {
@@ -199,6 +206,43 @@ public class TaskRepository {
                 .query((rs, rowNum) -> new Decision(rs.getLong("issue_id"), rs.getInt("issue_no"),
                         rs.getString("title")))
                 .optional();
+    }
+
+    /**
+     * 프로젝트 팀의 승인된 멤버와 직무 (먼저 합류한 순)
+     */
+    public List<Member> members(Long projectId) {
+        return jdbcClient.sql("""
+                        SELECT tm.user_id, ARRAY(SELECT j.job FROM team_member_jobs j
+                                                 WHERE j.team_member_id = tm.team_member_id ORDER BY j.job) AS jobs
+                        FROM team_members tm JOIN projects p ON p.team_id = tm.team_id
+                        WHERE p.project_id = :projectId AND tm.status = 'ACTIVE'
+                        ORDER BY tm.joined_at, tm.user_id
+                        """)
+                .param("projectId", projectId)
+                .query((rs, rowNum) -> {
+                    Array jobs = rs.getArray("jobs");
+                    return new Member(rs.getLong("user_id"),
+                            jobs == null ? Set.of() : Set.of((String[]) jobs.getArray()));
+                })
+                .list();
+    }
+
+    /**
+     * 사람마다 이 프로젝트에서 이미 맡은 열린 태스크의 마지막 날
+     */
+    public Map<Long, LocalDate> busyUntil(Long projectId) {
+        Map<Long, LocalDate> busy = new HashMap<>();
+        jdbcClient.sql("""
+                        SELECT assignee_id, MAX(end_date) AS until FROM tasks
+                        WHERE project_id = :projectId AND assignee_id IS NOT NULL AND end_date IS NOT NULL
+                          AND status IN ('TODO', 'IN_PROGRESS')
+                        GROUP BY assignee_id
+                        """)
+                .param("projectId", projectId)
+                .query((rs, rowNum) -> busy.put(rs.getLong("assignee_id"), rs.getObject("until", LocalDate.class)))
+                .list();
+        return busy;
     }
 
     public void lockProject(Long projectId) {

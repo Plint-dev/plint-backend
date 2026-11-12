@@ -21,6 +21,7 @@ import com.plint.domain.issue.repository.IssueQueryRepository;
 import com.plint.domain.issue.repository.IssueQueryRepository.Detail;
 import com.plint.domain.issue.repository.IssueQueryRepository.LinkedRequirement;
 import com.plint.domain.notification.repository.NotificationRepository;
+import com.plint.domain.task.service.TaskUpdateLauncher;
 import com.plint.domain.version.service.ReverifyLauncher;
 import com.plint.global.auth.Job;
 import com.plint.global.auth.TeamMembership;
@@ -50,6 +51,7 @@ public class DecisionService {
     private final NotificationRepository notificationRepository;
     private final DecisionApplier decisionApplier;
     private final ReverifyLauncher reverifyLauncher;
+    private final TaskUpdateLauncher taskUpdateLauncher;
     private final OpenAiEmbeddingClient embeddingClient;
     private final TransactionTemplate transactionTemplate;
     private final JdbcClient jdbcClient;
@@ -109,7 +111,11 @@ public class DecisionService {
         notifyDone(issue, userId, result, changes);
         // 원문이 바뀌었으면 바뀐 문장이 들어간 쌍만 충돌 · 팀 규칙 재검사 (#37)
         Long reverifyJobId = applied == null ? null : reverifyLauncher.queue(issue.projectId(), applied.getId()).getId();
-        return new DecisionResponse(decisionId, status, applied == null ? null : applied.label(), reverifyJobId, null);
+        // 바뀐 요구사항에 걸린 태스크 갱신안 (#42)
+        Long taskUpdateBatchId = applied == null ? null
+                : taskUpdateLauncher.queue(issue.projectId(), applied.getId(), "DECISION");
+        return new DecisionResponse(decisionId, status, applied == null ? null : applied.label(), reverifyJobId,
+                taskUpdateBatchId);
     }
 
     private record Validated(String result, String reason, List<Change> changes) {

@@ -9,8 +9,8 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import com.plint.domain.task.repository.TaskRepository.Member;
 import com.plint.domain.task.service.TaskGenerator.Generated;
-import com.plint.domain.task.service.TaskPlacement.Member;
 import com.plint.domain.task.service.TaskPlacement.Placed;
 
 class TaskPlacementTest {

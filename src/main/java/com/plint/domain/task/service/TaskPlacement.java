@@ -7,7 +7,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+
+import com.plint.domain.task.repository.TaskRepository.Member;
 
 /**
  * AI가 만든 태스크에 담당자 · 날짜를 코드 규칙으로 배치 (주말은 건너뜀).
@@ -22,9 +23,6 @@ import java.util.Set;
 final class TaskPlacement {
 
     private TaskPlacement() {
-    }
-
-    record Member(Long userId, Set<String> jobs) {
     }
 
     record Placed(TaskGenerator.Generated task, Long assigneeId, LocalDate startDate, LocalDate endDate) {
