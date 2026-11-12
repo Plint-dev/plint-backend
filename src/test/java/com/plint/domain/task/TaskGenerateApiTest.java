@@ -1,0 +1,269 @@
+package com.plint.domain.task;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import com.plint.domain.user.entity.User;
+import com.plint.domain.user.repository.UserRepository;
+import com.plint.global.security.jwt.JwtTokenProvider;
+import com.plint.infra.ai.ClaudeClient;
+import com.plint.infra.ai.OpenAiEmbeddingClient;
+
+/**
+ * AI 첫 태스크 생성 (TSK-01). Claude는 목으로 바꿈.
+ * 팀: 대표(기획) · 프론트 개발자 · 프론트+백엔드 개발자 · QA
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class TaskGenerateApiTest {
+
+    private static final String DOMAIN = "@taskgen.test.plint";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @MockitoBean
+    private ClaudeClient claudeClient;
+
+    @MockitoBean
+    private OpenAiEmbeddingClient embeddingClient;
+
+    private User owner;
+    private User frontend;
+    private User fullstack;
+    private User qa;
+    private long teamId;
+    private long projectId;
+    private long versionId;
+    private long r1;
+    private long r2;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        cleanUp();
+        owner = user("owner", "한서윤");
+        teamId = data(mockMvc.perform(post("/api/v1/teams")
+                .header(HttpHeaders.AUTHORIZATION, bearer(owner))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\": \"그로서리랩\"}"))).get("teamId").asLong();
+        JsonNode created = data(mockMvc.perform(multipart("/api/v1/teams/" + teamId + "/projects")
+                .param("name", "반찬앱")
+                .param("text", "2. 회원\n가입 정책")
+                .header(HttpHeaders.AUTHORIZATION, bearer(owner))));
+        projectId = created.get("projectId").asLong();
+        versionId = created.get("versionId").asLong();
+        jdbcTemplate.update("UPDATE document_versions SET status = 'READY' WHERE document_version_id = ?", versionId);
+
+        frontend = member("front", "박도현", false, "FRONTEND");
+        fullstack = member("full", "정개발", true, "FRONTEND", "BACKEND");
+        qa = member("qa", "오큐에이", false, "QA");
+
+        r1 = requirement(1, "회원가입은 30초 이내에 완료할 수 있어야 한다.");
+        r2 = requirement(2, "결제는 카드만 받는다.");
+    }
+
+    @AfterEach
+    void cleanUp() throws InterruptedException {
+        String users = "SELECT user_id FROM users WHERE email LIKE '%" + DOMAIN + "'";
+        List<Long> teamIds = jdbcTemplate.queryForList(
+                "SELECT DISTINCT team_id FROM team_members WHERE user_id IN (" + users + ")", Long.class);
+        for (Long id : teamIds) {
+            String projects = "SELECT project_id FROM projects WHERE team_id = " + id;
+            String issues = "SELECT issue_id FROM issues WHERE project_id IN (" + projects + ")";
+            String requirements = "SELECT requirement_id FROM requirements WHERE project_id IN (" + projects + ")";
+            waitForRunningJobs(projects);
+            jdbcTemplate.update("DELETE FROM notifications WHERE team_id = ?", id);
+            jdbcTemplate.update("DELETE FROM ai_jobs WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM task_update_batches WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM pull_requests WHERE github_repo_id IN "
+                    + "(SELECT github_repo_id FROM github_repos WHERE project_id IN (" + projects + "))");
+            jdbcTemplate.update("DELETE FROM github_repos WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM tasks WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM decision_changes WHERE decision_id IN "
+                    + "(SELECT decision_id FROM decisions WHERE issue_id IN (" + issues + "))");
+            jdbcTemplate.update("DELETE FROM decisions WHERE issue_id IN (" + issues + ")");
+            jdbcTemplate.update("DELETE FROM issue_requirements WHERE issue_id IN (" + issues + ")");
+            jdbcTemplate.update("DELETE FROM issues WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM requirement_revisions WHERE requirement_id IN (" + requirements + ")");
+            jdbcTemplate.update("DELETE FROM requirements WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM document_versions WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM projects WHERE team_id = ?", id);
+            jdbcTemplate.update("DELETE FROM team_member_jobs WHERE team_member_id IN "
+                    + "(SELECT team_member_id FROM team_members WHERE team_id = ?)", id);
+            jdbcTemplate.update("DELETE FROM team_members WHERE team_id = ?", id);
+            jdbcTemplate.update("DELETE FROM teams WHERE team_id = ?", id);
+        }
+        jdbcTemplate.update("DELETE FROM users WHERE email LIKE '%" + DOMAIN + "'");
+    }
+
+    private static final String ANSWER = """
+            {"tasks": [
+              {"requirement": "R-01", "title": "가입 폼 UI", "description": "30초 안에 끝나는 폼", "role": "FRONTEND", "days": 2},
+              {"requirement": "R-01", "title": "가입 API", "description": "가입 처리", "role": "BACKEND", "days": 3},
+              {"requirement": "R-02", "title": "결제 QA", "description": "카드 결제 확인", "role": "QA", "days": 1},
+              {"requirement": "R-99", "title": "없는 요구사항", "description": "", "role": "BACKEND", "days": 1}
+            ]}
+            """;
+
+    @Test
+    void 첫_태스크를_만들면_담당자와_미확정_기간을_배치한다() throws Exception {
+        when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong())).thenReturn(ANSWER);
+
+        long jobId = data(generate(frontend)
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.kind").value("TASK_GENERATE"))
+                .andExpect(jsonPath("$.data.status").value("QUEUED"))).get("jobId").asLong();
+        assertThat(waitForJob(jobId)).isEqualTo("DONE");
+
+        List<Map<String, Object>> tasks = jdbcTemplate.queryForList("""
+                SELECT task_no, title, role, assignee_id, start_date, period_confirmed, created_via FROM tasks
+                WHERE project_id = ? ORDER BY task_no
+                """, projectId);
+        assertThat(tasks).hasSize(3);
+        assertThat(tasks.get(0)).containsEntry("title", "가입 폼 UI").containsEntry("assignee_id", frontend.getId())
+                .containsEntry("period_confirmed", false).containsEntry("created_via", "AI");
+        assertThat(tasks.get(1)).containsEntry("assignee_id", fullstack.getId());
+        assertThat(tasks.get(2)).containsEntry("role", "QA").containsEntry("assignee_id", qa.getId());
+        assertThat(tasks).allSatisfy(task -> assertThat(task.get("start_date")).isNotNull());
+
+        generate(frontend).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("TASK_409_ALREADY_GENERATED"));
+        mockMvc.perform(get("/api/v1/projects/" + projectId + "/tasks").header(HttpHeaders.AUTHORIZATION, bearer(frontend)))
+                .andExpect(jsonPath("$.data.generated").value(true))
+                .andExpect(jsonPath("$.data.groups[0].tasks[0].periodConfirmed").value(false));
+    }
+
+    @Test
+    void 제외_요구사항은_보내지_않고_전부_제외면_기획서_없음() throws Exception {
+        jdbcTemplate.update("UPDATE requirements SET priority = 'EXCLUDED' WHERE project_id = ?", projectId);
+        generate(frontend).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("TASK_409_NO_DOCUMENT"));
+    }
+
+    @Test
+    void 실패하면_다시_시도로_다시_만든다() throws Exception {
+        when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong())).thenReturn("not json");
+        long failed = data(generate(fullstack)).get("jobId").asLong();
+        assertThat(waitForJob(failed)).isEqualTo("FAILED");
+
+        when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong())).thenReturn(ANSWER);
+        long retried = data(mockMvc.perform(post("/api/v1/ai-jobs/" + failed + "/retry")
+                .header(HttpHeaders.AUTHORIZATION, bearer(fullstack)))
+                .andExpect(status().isAccepted())).get("jobId").asLong();
+        assertThat(waitForJob(retried)).isEqualTo("DONE");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM tasks WHERE project_id = ?", Integer.class,
+                projectId)).isEqualTo(3);
+    }
+
+    @Test
+    void 개발_직무가_아니면_403() throws Exception {
+        generate(qa).andExpect(status().isForbidden());
+        generate(owner).andExpect(status().isForbidden());
+    }
+
+    private ResultActions generate(User user) throws Exception {
+        return mockMvc.perform(post("/api/v1/projects/" + projectId + "/tasks/generate")
+                .header(HttpHeaders.AUTHORIZATION, bearer(user)));
+    }
+
+    private String waitForJob(long jobId) throws InterruptedException {
+        String status = null;
+        for (int i = 0; i < 50; i++) {
+            status = jdbcTemplate.queryForObject("SELECT status FROM ai_jobs WHERE ai_job_id = ?", String.class, jobId);
+            if ("DONE".equals(status) || "FAILED".equals(status)) {
+                return status;
+            }
+            Thread.sleep(100);
+        }
+        return status;
+    }
+
+    private void waitForRunningJobs(String projects) throws InterruptedException {
+        for (int i = 0; i < 50; i++) {
+            Integer running = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ai_jobs WHERE project_id IN (" + projects
+                    + ") AND status IN ('QUEUED', 'RUNNING')", Integer.class);
+            if (running == null || running == 0) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+    }
+
+    private long requirement(int reqNo, String text) {
+        long id = jdbcTemplate.queryForObject("""
+                INSERT INTO requirements (project_id, req_no, fields, priority, priority_confirmed, created_via, created_at)
+                VALUES (?, ?, '{POLICY}', 'MUST', false, 'AI', now()) RETURNING requirement_id
+                """, Long.class, projectId, reqNo);
+        jdbcTemplate.update("""
+                INSERT INTO requirement_revisions (requirement_id, document_version_id, section_title, text, start_offset, end_offset, created_at)
+                VALUES (?, ?, '2. 회원', ?, 0, ?, now())
+                """, id, versionId, text, text.length());
+        return id;
+    }
+
+    // 대표보다 나중에 합류한 멤버
+    private User member(String localPart, String name, boolean admin, String... jobs) {
+        User user = user(localPart, name);
+        Long memberId = jdbcTemplate.queryForObject("""
+                INSERT INTO team_members (team_id, user_id, is_admin, is_owner, status, joined_at, created_at)
+                VALUES (?, ?, ?, false, 'ACTIVE', now() + interval '1 minute', now()) RETURNING team_member_id
+                """, Long.class, teamId, user.getId(), admin);
+        for (String job : jobs) {
+            jdbcTemplate.update("INSERT INTO team_member_jobs (team_member_id, job) VALUES (?, ?)", memberId, job);
+        }
+        return user;
+    }
+
+    private JsonNode data(ResultActions result) throws Exception {
+        return objectMapper.readTree(result.andReturn().getResponse().getContentAsString()).get("data");
+    }
+
+    private User user(String localPart, String name) {
+        User user = User.createWithEmail(localPart + DOMAIN, "hash", name);
+        user.verifyEmail(LocalDateTime.now());
+        return userRepository.save(user);
+    }
+
+    private String bearer(User user) {
+        return "Bearer " + jwtTokenProvider.createAccessToken(user.getId());
+    }
+}
