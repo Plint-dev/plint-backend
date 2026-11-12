@@ -13,6 +13,8 @@ import com.plint.domain.project.dto.HomeResponse.ChangeNotice;
 import com.plint.domain.project.dto.HomeResponse.Headline;
 import com.plint.domain.project.dto.HomeResponse.Onboarding;
 import com.plint.domain.project.dto.HomeResponse.OpinionRequest;
+import com.plint.domain.project.dto.HomeResponse.Progress;
+import com.plint.domain.project.dto.HomeResponse.Summary;
 import com.plint.domain.project.dto.HomeResponse.VersionCheck;
 import com.plint.domain.project.dto.ProjectSummaryResponse;
 import com.plint.domain.project.repository.ProjectQueryRepository;
@@ -56,6 +58,7 @@ public class ProjectService {
                 ? adminHeadline(userId, projectId)
                 : memberHeadline(userId, teamId, opinionRequests, changeNotice.isPresent());
 
+        ProjectQueryRepository.Counts counts = projectQueryRepository.countProgress(projectId);
         return new HomeResponse(
                 headline,
                 onboarding(membership, projectId),
@@ -64,7 +67,11 @@ public class ProjectService {
                 opinionRequests,
                 membership.isDeveloper() ? List.of() : null,
                 changeNotice.orElse(null),
-                projectQueryRepository.findRecruiting(teamId).orElse(null));
+                projectQueryRepository.findRecruiting(teamId).orElse(null),
+                new Summary(counts.openIssues(), counts.blockedTasks(),
+                        projectQueryRepository.countUnreadOpinionAnswers(userId, projectId)),
+                new Progress(counts.totalIssues() - counts.openIssues(), counts.totalIssues(), counts.doneTasks(),
+                        counts.totalTasks()));
     }
 
     /**
@@ -105,7 +112,7 @@ public class ProjectService {
      */
     private Onboarding onboarding(TeamMembership membership, Long projectId) {
         if (!membership.isOwner()) {
-            return new Onboarding(false, List.of(), ONBOARDING_TOTAL);
+            return new Onboarding(false, List.of(), ONBOARDING_TOTAL, null, null, 0);
         }
         Team team = teamRepository.findById(membership.teamId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.TEAM_403_NOT_MEMBER));
@@ -122,6 +129,10 @@ public class ProjectService {
         if (ownerName == null || !team.getName().equals(TeamService.defaultName(ownerName))) {
             done.add("TEAM_NAME");
         }
-        return new Onboarding(done.size() < ONBOARDING_TOTAL, done, ONBOARDING_TOTAL);
+        Optional<ProjectQueryRepository.FirstDocument> document = projectQueryRepository.findFirstDocument(projectId);
+        return new Onboarding(done.size() < ONBOARDING_TOTAL, done, ONBOARDING_TOTAL,
+                document.map(ProjectQueryRepository.FirstDocument::fileName).orElse(null),
+                document.map(ProjectQueryRepository.FirstDocument::uploadedAt).orElse(null),
+                projectQueryRepository.countInvites(team.getId()));
     }
 }
