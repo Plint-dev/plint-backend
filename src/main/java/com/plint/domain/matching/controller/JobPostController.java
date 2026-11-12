@@ -39,9 +39,11 @@ public class JobPostController {
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
             ErrorCode.COMMON_403_FORBIDDEN,
-            ErrorCode.TEAM_403_NOT_MEMBER})
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.MATCH_409_POST_ALREADY_OPEN})
     @Operation(summary = "모집 공고 작성 (MAT-01)",
-            description = "대표 관리자만. publish false = 임시 저장(빈 칸 허용), true = 바로 올리기(필수 칸 모두 검사)")
+            description = "대표 관리자만. publish false = 임시 저장(빈 칸 허용), true = 바로 올리기(필수 칸 · 기술 스택 1개 이상 검사). "
+                    + "팀에 게시 중(OPEN · 마감일 전) 공고가 있으면 올릴 수 없음(409)")
     @PostMapping("/teams/{teamId}/job-posts")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<JobPostStatusResponse> create(@AuthenticationPrincipal LoginUser loginUser,
@@ -87,10 +89,12 @@ public class JobPostController {
             ErrorCode.COMMON_403_FORBIDDEN,
             ErrorCode.TEAM_403_NOT_MEMBER,
             ErrorCode.MATCH_404_POST_NOT_FOUND,
-            ErrorCode.MATCH_409_POST_CLOSED})
+            ErrorCode.MATCH_409_POST_CLOSED,
+            ErrorCode.MATCH_409_POST_ALREADY_OPEN})
     @Operation(summary = "모집 공고 수정 · 마감 (MAT-05)",
             description = "대표 관리자만. 보낸 칸만 바뀜. status: OPEN(임시 저장 → 올리기) / CLOSED(마감). "
-                    + "마감한 공고는 고칠 수 없고, 지원자가 있는 역할은 뺄 수 없음")
+                    + "마감한 공고는 고칠 수 없고, 지원자가 있는 역할은 뺄 수 없음. 올린 공고는 기술 스택 1개 이상. "
+                    + "팀에 다른 게시 중 공고가 있으면 올릴 수 없음(409)")
     @PatchMapping("/job-posts/{postId}")
     public ApiResponse<JobPostStatusResponse> update(@AuthenticationPrincipal LoginUser loginUser,
                                                      @PathVariable Long postId,
