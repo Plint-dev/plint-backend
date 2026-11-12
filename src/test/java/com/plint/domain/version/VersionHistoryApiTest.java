@@ -164,7 +164,16 @@ class VersionHistoryApiTest {
                 .andExpect(jsonPath("$.data.steps[1].more").value(3))
                 .andExpect(jsonPath("$.data.newIssues.length()").value(1))
                 .andExpect(jsonPath("$.data.newIssues[0].label").value("I-02"))
+                .andExpect(jsonPath("$.data.newIssues[0].detectType").value("AMBIGUOUS"))
                 .andExpect(jsonPath("$.data.newIssues[0].version").value("v2"));
+
+        mockMvc.perform(get("/api/v1/projects/" + projectId + "/compare")
+                        .param("from", String.valueOf(v1))
+                        .param("to", String.valueOf(v2))
+                        .param("all", "true")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(jsonPath("$.data.steps[1].rows.length()").value(8))
+                .andExpect(jsonPath("$.data.steps[1].more").value(0));
 
         compare(v11, v2, "DELETED", owner)
                 .andExpect(jsonPath("$.data.steps.length()").value(1))
@@ -286,9 +295,9 @@ class VersionHistoryApiTest {
 
     private long issue(int issueNo, String title, long versionId, String status) {
         return jdbcTemplate.queryForObject("""
-                INSERT INTO issues (project_id, issue_no, title, source, issue_type, status, severity, detected_version_id,
-                                    created_at, updated_at)
-                VALUES (?, ?, ?, 'AI', 'POLICY', ?, 'HIGH', ?, now(), now()) RETURNING issue_id
+                INSERT INTO issues (project_id, issue_no, title, source, issue_type, detect_type, status, severity,
+                                    detected_version_id, created_at, updated_at)
+                VALUES (?, ?, ?, 'AI', 'POLICY', 'AMBIGUOUS', ?, 'HIGH', ?, now(), now()) RETURNING issue_id
                 """, Long.class, projectId, issueNo, title, status, versionId);
     }
 

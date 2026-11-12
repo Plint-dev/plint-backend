@@ -48,8 +48,10 @@ public class VersionHistoryService {
      * 앞 버전 다음부터 뒤 버전까지 분석이 끝난 버전마다 바로 앞(분석이 끝난) 버전과 비교
      *
      * @param kind ALL(기본) / MODIFIED / ADDED / DELETED / NEW_ISSUE
+     * @param all  true면 단계마다 줄 수를 자르지 않음 (화면의 'N개 더 보기'용)
      */
-    public VersionCompareResponse compare(Long userId, Long projectId, Long fromId, Long toId, String kind) {
+    public VersionCompareResponse compare(Long userId, Long projectId, Long fromId, Long toId, String kind,
+                                          boolean all) {
         requirePlanner(userId, projectId);
         String filter = kind == null ? "ALL" : kind;
         if (!KINDS.contains(filter)) {
@@ -78,14 +80,14 @@ public class VersionHistoryService {
                 .toList();
         List<VersionCompareResponse.Step> steps = new ArrayList<>();
         for (int i = 1; i < range.size(); i++) {
-            steps.add(step(projectId, range.get(i - 1), range.get(i), filter));
+            steps.add(step(projectId, range.get(i - 1), range.get(i), filter, all ? Integer.MAX_VALUE : ROWS_PER_STEP));
         }
         List<VersionCompareResponse.NewIssue> newIssues = List.of();
         if ("ALL".equals(filter) || "NEW_ISSUE".equals(filter)) {
             newIssues = versionHistoryRepository.issuesDetectedIn(range.subList(1, range.size()).stream()
                             .map(Version::versionId).toList()).stream()
                     .map(issue -> new VersionCompareResponse.NewIssue(issue.issueId(), issueLabel(issue.issueNo()),
-                            issue.title(), issue.severity(), byId.get(issue.versionId()).label()))
+                            issue.title(), issue.detectType(), issue.severity(), byId.get(issue.versionId()).label()))
                     .toList();
         }
         return new VersionCompareResponse(new VersionCompareResponse.Range(from.versionId(), from.label()),
@@ -177,7 +179,8 @@ public class VersionHistoryService {
                 .count();
     }
 
-    private VersionCompareResponse.Step step(Long projectId, Version previous, Version version, String filter) {
+    private VersionCompareResponse.Step step(Long projectId, Version previous, Version version, String filter,
+                                             int limit) {
         List<VersionCompareResponse.Row> all = versionHistoryRepository
                 .changes(projectId, previous.versionId(), version.versionId()).stream()
                 .map(VersionHistoryService::row)
@@ -191,7 +194,7 @@ public class VersionHistoryService {
         };
         return new VersionCompareResponse.Step(version.versionId(), version.label(),
                 version.createdAt().atZoneSameInstant(KstTime.ZONE).toLocalDate(), version.source(), counts,
-                rows.stream().limit(ROWS_PER_STEP).toList(), Math.max(0, rows.size() - ROWS_PER_STEP));
+                rows.stream().limit(limit).toList(), Math.max(0, rows.size() - limit));
     }
 
     private static VersionCompareResponse.Row row(Change change) {

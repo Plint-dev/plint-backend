@@ -35,6 +35,10 @@ public record VersionCompareResponse(Range from, Range to, List<Step> steps, Lis
                       String decisionLabel) {
     }
 
-    public record NewIssue(Long issueId, String label, String title, String severity, String version) {
+    /**
+     * @param detectType AI가 찾은 종류 (CONTRADICTION · AMBIGUOUS · MISSING 등, 직접 올린 이슈면 null)
+     */
+    public record NewIssue(Long issueId, String label, String title, String detectType, String severity,
+                           String version) {
     }
 }
