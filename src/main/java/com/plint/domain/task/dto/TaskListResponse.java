@@ -22,10 +22,12 @@ public record TaskListResponse(boolean generated, List<Group> groups, int unlink
 
     /**
      * @param blocked 연결 요구사항에 결정 대기 이슈가 있음
-     * @param mark    NEW / CHANGED / null. 가장 최근에 적용한 갱신안으로 생기거나 바뀐 태스크
+     * @param periodConfirmed AI가 예상 일수로 정한 기간이면 false (고치거나 확인하면 true)
+     * @param mark            NEW / CHANGED / null. 가장 최근에 적용한 갱신안으로 생기거나 바뀐 태스크
      */
     public record Item(Long taskId, String label, String title, String status, boolean blocked, TaskPerson assignee,
-                       String role, LocalDate startDate, LocalDate endDate, String mark, List<Child> children) {
+                       String role, LocalDate startDate, LocalDate endDate, boolean periodConfirmed, String mark,
+                       List<Child> children) {
     }
 
     public record Child(Long taskId, String label, String title, String status, TaskPerson assignee) {

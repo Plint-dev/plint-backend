@@ -122,7 +122,7 @@ public class TaskService {
 
         Long taskId = taskRepository.insert(new NewTask(projectId, request.parentId(), requirementId, title,
                 blankToNull(request.description()), role, request.assigneeId(), request.startDate(),
-                request.endDate(), "MANUAL"));
+                request.endDate(), true, "MANUAL"));
         Row task = taskRepository.find(taskId).orElseThrow();
         notifyAssigned(task, userId);
         return new TaskCreateResponse(taskId, task.label(), isBlocked(task));
@@ -161,7 +161,7 @@ public class TaskService {
         return new TaskDetailResponse(task.taskId(), task.label(), task.title(), task.description(), task.status(),
                 isBlocked(task), decision != null, requirement, decision,
                 TaskPerson.of(task.assigneeId(), task.assigneeName()), task.role(), task.startDate(), task.endDate(),
-                parent, children, github, allMerged(pullRequests));
+                task.periodConfirmed(), parent, children, github, allMerged(pullRequests));
     }
 
     /**
@@ -207,7 +207,8 @@ public class TaskService {
                 taskRepository.moveParent(taskId, task.projectId(), parent.taskId(), parent.requirementId());
             }
         }
-        taskRepository.update(taskId, status, assigneeId, role, startDate, endDate, title, description);
+        taskRepository.update(taskId, status, assigneeId, role, startDate, endDate,
+                request.getStartDate() != null || request.getEndDate() != null, title, description);
 
         Row updated = taskRepository.find(taskId).orElseThrow();
         if (assigneeChanged) {
@@ -215,7 +216,7 @@ public class TaskService {
         }
         return new TaskUpdateResponse(taskId, updated.label(), updated.title(), updated.status(),
                 TaskPerson.of(updated.assigneeId(), updated.assigneeName()), updated.role(), updated.startDate(),
-                updated.endDate());
+                updated.endDate(), updated.periodConfirmed());
     }
 
     private void group(TaskListResponse.Requirement requirement, List<Row> parents, Map<Long, List<Row>> childrenOf,
@@ -228,7 +229,7 @@ public class TaskService {
                         || childrenOf.getOrDefault(parent.taskId(), List.of()).stream().anyMatch(filter))
                 .map(parent -> new TaskListResponse.Item(parent.taskId(), parent.label(), parent.title(),
                         parent.status(), isBlocked(parent), TaskPerson.of(parent.assigneeId(), parent.assigneeName()),
-                        parent.role(), parent.startDate(), parent.endDate(), parent.mark(),
+                        parent.role(), parent.startDate(), parent.endDate(), parent.periodConfirmed(), parent.mark(),
                         childrenOf.getOrDefault(parent.taskId(), List.of()).stream()
                                 .map(c -> new TaskListResponse.Child(c.taskId(), c.label(), c.title(), c.status(),
                                         TaskPerson.of(c.assigneeId(), c.assigneeName())))

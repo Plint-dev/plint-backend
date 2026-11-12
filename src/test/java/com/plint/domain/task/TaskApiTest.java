@@ -280,12 +280,14 @@ class TaskApiTest {
     @Test
     void 보낸_칸만_바꾸고_담당자가_바뀌면_알린다() throws Exception {
         long t1 = task(1, null, null, r1, "가입 폼 UI", "TODO", null, "AI");
+        jdbcTemplate.update("UPDATE tasks SET period_confirmed = false WHERE task_id = ?", t1);
 
         update(t1, fullstack, "{\"assigneeId\": %d, \"endDate\": \"2026-10-25\"}".formatted(frontend.getId()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.assignee.name").value("박도현"))
                 .andExpect(jsonPath("$.data.role").value("FRONTEND"))
                 .andExpect(jsonPath("$.data.endDate").value("2026-10-25"))
+                .andExpect(jsonPath("$.data.periodConfirmed").value(true))
                 .andExpect(jsonPath("$.data.title").value("가입 폼 UI"))
                 .andExpect(jsonPath("$.data.status").value("TODO"));
         assertThat(notifications(frontend)).containsExactly("TASK_ASSIGNED");
