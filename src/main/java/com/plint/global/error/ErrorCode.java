@@ -110,6 +110,7 @@ public enum ErrorCode {
     NOTIFICATION_400_LOCKED_TYPE(HttpStatus.BAD_REQUEST, "담당 이슈 알림은 늘 즉시 받으며 바꿀 수 없습니다."),
     TASK_400_ROLE_REQUIRED(HttpStatus.BAD_REQUEST, "담당자의 직무가 여러 개라 담당 직무를 골라 주세요."),
     GITHUB_400_AUTH_FAILED(HttpStatus.BAD_REQUEST, "GitHub 토큰을 확인해 주세요."),
+    GITHUB_401_INVALID_SIGNATURE(HttpStatus.UNAUTHORIZED, "웹훅 서명이 맞지 않습니다."),
     GITHUB_404_REPO_NOT_FOUND(HttpStatus.NOT_FOUND, "GitHub 저장소를 찾을 수 없습니다."),
     GITHUB_404_NOT_CONNECTED(HttpStatus.NOT_FOUND, "연결된 저장소가 없습니다."),
     GITHUB_503_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "GitHub 연결 설정이 되어 있지 않습니다. 관리자에게 문의해 주세요."),

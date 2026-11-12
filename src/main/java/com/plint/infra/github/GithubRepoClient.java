@@ -26,7 +26,7 @@ public class GithubRepoClient {
 
     private static final String API = "https://api.github.com";
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
-    private static final List<String> EVENTS = List.of("pull_request", "pull_request_review", "check_suite");
+    private static final List<String> EVENTS = List.of("pull_request", "pull_request_review", "check_suite", "push");
 
     private final RestClient restClient;
 
@@ -76,7 +76,7 @@ public class GithubRepoClient {
     }
 
     /**
-     * PR · 리뷰 · 체크 이벤트 웹훅 등록. 실패하면 null (연결은 그대로 하고 웹훅 상태만 FAILED)
+     * PR · 리뷰 · 체크 · push 이벤트 웹훅 등록. 실패하면 null (연결은 그대로 하고 웹훅 상태만 FAILED)
      */
     public Long createHook(String owner, String name, String token, String url, String secret) {
         try {
