@@ -75,6 +75,7 @@ public enum ErrorCode {
     ISSUE_409_ALREADY_ANSWERED(HttpStatus.CONFLICT, "이미 의견을 보냈습니다. 수정으로 고쳐 주세요."),
     OPINION_404_NOT_FOUND(HttpStatus.NOT_FOUND, "의견을 찾을 수 없습니다."),
     DOC_404_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND, "버전을 찾을 수 없습니다."),
+    DOC_400_INVALID_RANGE(HttpStatus.BAD_REQUEST, "뒤 버전은 앞 버전보다 나중이어야 합니다."),
     DOC_409_NOT_LATEST_VERSION(HttpStatus.CONFLICT, "최신 버전만 분석할 수 있습니다."),
     DOC_409_EXTRACTION_REMAINING(HttpStatus.CONFLICT, "확인할 추출 항목이 남아 있습니다."),
     DOC_409_ALREADY_ANALYZED(HttpStatus.CONFLICT, "이미 분석을 마친 버전입니다."),
