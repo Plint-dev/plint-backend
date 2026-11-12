@@ -49,7 +49,8 @@ public class RequirementController {
             ErrorCode.TEAM_403_NOT_MEMBER,
             ErrorCode.PROJECT_404_NOT_FOUND})
     @Operation(summary = "요구사항 목록 조회 (REQ-01)",
-            description = "기획 직무만. 최신 버전 기준. q는 문장 · R-번호 (띄어쓰기는 AND), 최신 버전에서 빠진 요구사항은 change=DELETED일 때만")
+            description = "기획 직무만. 최신 버전 기준. q는 문장 · R-번호 (띄어쓰기는 AND), 최신 버전에서 빠진 요구사항은 change=DELETED일 때만. "
+                    + "issue=WITH(미결 이슈 있음) / WITHOUT(없음), confirmed=false면 우선순위 AI 추천(미확정)만")
     @GetMapping("/projects/{projectId}/requirements")
     public ApiResponse<RequirementListResponse> list(@AuthenticationPrincipal LoginUser loginUser,
                                                      @PathVariable Long projectId,
@@ -58,12 +59,14 @@ public class RequirementController {
                                                      @RequestParam(required = false) String section,
                                                      @RequestParam(required = false) List<String> priority,
                                                      @RequestParam(required = false) List<String> change,
+                                                     @RequestParam(required = false) String issue,
+                                                     @RequestParam(required = false) Boolean confirmed,
                                                      @RequestParam(defaultValue = "docOrder") String sort,
                                                      @RequestParam(defaultValue = "1") int page,
                                                      @RequestParam(defaultValue = "10") int size) {
         return ApiResponse.success(requirementQueryService.list(loginUser.id(), projectId,
                 new RequirementQueryService.Query(blankToNull(q), blankToNull(field), blankToNull(section), priority,
-                        change, sort, page, size)));
+                        change, blankToNull(issue), confirmed, sort, page, size)));
     }
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,

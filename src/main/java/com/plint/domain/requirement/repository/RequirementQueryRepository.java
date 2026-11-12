@@ -34,7 +34,13 @@ public class RequirementQueryRepository {
                       String previousText, String previousSection, int openIssues) {
     }
 
-    public record Revision(Long versionId, String version, String text, String sectionTitle) {
+    /**
+     * @param start 원문 글자 위치 (없으면 null)
+     */
+    public record Revision(Long versionId, String version, String text, String sectionTitle, Integer start) {
+    }
+
+    public record VersionLabel(Long versionId, String version) {
     }
 
     public record DecisionRow(int issueNo, LocalDate decidedAt, String reason) {
@@ -122,18 +128,48 @@ public class RequirementQueryRepository {
      */
     public List<Revision> revisions(Long requirementId) {
         return jdbcClient.sql("""
-                        SELECT v.document_version_id, v.major, v.minor, rr.text, rr.section_title
+                        SELECT v.document_version_id, v.major, v.minor, rr.text, rr.section_title, rr.start_offset
                         FROM requirement_revisions rr JOIN document_versions v ON v.document_version_id = rr.document_version_id
                         WHERE rr.requirement_id = :id AND v.status = 'READY' ORDER BY v.major DESC, v.minor DESC
                         """)
                 .param("id", requirementId)
-                .query((rs, rowNum) -> {
-                    int minor = rs.getInt("minor");
-                    String label = minor == 0 ? "v" + rs.getInt("major") : "v" + rs.getInt("major") + "." + minor;
-                    return new Revision(rs.getLong("document_version_id"), label, rs.getString("text"),
-                            rs.getString("section_title"));
-                })
+                .query((rs, rowNum) -> new Revision(rs.getLong("document_version_id"),
+                        label(rs.getInt("major"), rs.getInt("minor")), rs.getString("text"), rs.getString("section_title"),
+                        rs.getObject("start_offset", Integer.class)))
                 .list();
+    }
+
+    /**
+     * 분석이 끝난(READY) 버전, 오래된 순
+     */
+    public List<VersionLabel> readyVersions(Long projectId) {
+        return jdbcClient.sql("""
+                        SELECT document_version_id, major, minor FROM document_versions
+                        WHERE project_id = :projectId AND status = 'READY' ORDER BY major, minor
+                        """)
+                .param("projectId", projectId)
+                .query((rs, rowNum) -> new VersionLabel(rs.getLong("document_version_id"),
+                        label(rs.getInt("major"), rs.getInt("minor"))))
+                .list();
+    }
+
+    /**
+     * 문단 [from, at] 안에서 시작하는 문장 수 (at에 걸친 문장까지 셈)
+     */
+    public int countSentences(Long versionId, int from, int at) {
+        return jdbcClient.sql("""
+                        SELECT COUNT(*) FROM document_sentences
+                        WHERE document_version_id = :versionId AND start_offset >= :from AND start_offset <= :at
+                        """)
+                .param("versionId", versionId)
+                .param("from", from)
+                .param("at", at)
+                .query(Integer.class)
+                .single();
+    }
+
+    private static String label(int major, int minor) {
+        return minor == 0 ? "v" + major : "v" + major + "." + minor;
     }
 
     /**
