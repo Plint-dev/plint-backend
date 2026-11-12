@@ -80,7 +80,7 @@ public class TaskUpdateWorker {
             List<ChangedRequirement> forAi = input.changed().stream()
                     .filter(r -> r.after() != null && !(r.before() == null && "EXCLUDED".equals(r.priority())))
                     .toList();
-            List<String> roles = List.copyOf(input.members().stream().flatMap(m -> m.jobs().stream())
+            List<String> roles = DevRoles.of(input.members().stream().flatMap(m -> m.jobs().stream())
                     .collect(Collectors.toCollection(TreeSet::new)));
             List<Proposal> proposals = forAi.isEmpty() ? List.of()
                     : taskUpdateGenerator.generate(forAi, input.tasks(), roles);

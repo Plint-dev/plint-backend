@@ -62,7 +62,7 @@ public class TaskGenerateWorker {
                 job.start();
                 return input(job.getProjectId());
             });
-            List<String> roles = List.copyOf(input.members().stream()
+            List<String> roles = DevRoles.of(input.members().stream()
                     .flatMap(member -> member.jobs().stream())
                     .collect(Collectors.toCollection(TreeSet::new)));
             List<TaskGenerator.Generated> generated = taskGenerator.generate(input.requirements(), input.ids(), roles);

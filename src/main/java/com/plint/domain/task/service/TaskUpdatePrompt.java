@@ -26,7 +26,8 @@ final class TaskUpdatePrompt {
             - task: MODIFY · DELETE면 입력에 있는 태스크 번호 그대로 (예: "T-08"), ADD면 빈 문자열
             - title: ADD · MODIFY면 바뀐 뒤 제목 30자 안의 한 줄, DELETE면 빈 문자열
             - description: ADD · MODIFY면 바뀐 뒤 완료 조건 한두 문장 (요구사항의 숫자 · 조건 그대로), DELETE면 빈 문자열
-            - role: ADD면 맡을 직무, 아니면 지금 태스크의 직무
+            - role: ADD면 맡을 개발 직무 FRONTEND(화면 · 클라이언트) / BACKEND(서버 · API · 데이터) 중 하나, 아니면 지금 태스크의 직무
+              (지금 태스크의 직무가 둘 다 아니면 더 가까운 쪽). 기획 · 디자인 · QA 작업은 ADD하지 않는다
             - days: ADD면 한 사람이 끝내는 예상 작업일 수(1~10), 아니면 0
             - reason: 왜 바꾸는지 한 문장
             완료(DONE)된 태스크도 바뀐 내용 때문에 다시 해야 하면 MODIFY로 적는다.
@@ -53,13 +54,13 @@ final class TaskUpdatePrompt {
                                             Map.entry("title", Map.of("type", "string")),
                                             Map.entry("description", Map.of("type", "string")),
                                             Map.entry("role", Map.of("type", "string", "enum",
-                                                    List.of("FRONTEND", "BACKEND", "DESIGN", "QA", "PLANNER"))),
+                                                    DevRoles.ALL)),
                                             Map.entry("days", Map.of("type", "integer")),
                                             Map.entry("reason", Map.of("type", "string")))))));
 
     static String user(List<ChangedRequirement> requirements, List<TaskInfo> tasks, List<String> roles) {
         StringBuilder text = new StringBuilder();
-        text.append("팀 직무: ").append(roles.isEmpty() ? "(없음)" : String.join(", ", roles)).append('\n');
+        text.append("팀 개발 직무: ").append(roles.isEmpty() ? "(없음)" : String.join(", ", roles)).append('\n');
         for (ChangedRequirement requirement : requirements) {
             text.append("\n요구사항 R-%02d\n".formatted(requirement.reqNo()));
             text.append("바뀌기 전: ").append(requirement.before() == null ? "(새 요구사항)" : requirement.before()).append('\n');
