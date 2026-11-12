@@ -65,10 +65,12 @@ jobs:
             | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
                 -o ServerAliveInterval=30 "ubuntu@${DEPLOY_HOST}"
 
-      # 앱이 받으면 GITHUB_* 에러 코드, 예전 버전이거나 안 떴으면 다른 응답
+      # 새 버전은 빈 JSON에 GITHUB_* 에러 코드로 답함 (웹훅 API가 없는 예전 버전 · 안 뜬 서버는 다른 응답)
       - name: 배포 확인
         run: |
-          body=$(curl -sS --retry 3 --retry-delay 5 -X POST https://plint.site/api/v1/webhooks/github)
+          body=$(curl -sS --retry 3 --retry-delay 5 -X POST \
+            -H 'Content-Type: application/json' -d '{}' \
+            https://plint.site/api/v1/webhooks/github)
           echo "$body"
           echo "$body" | grep -q '"code":"GITHUB_'
 
