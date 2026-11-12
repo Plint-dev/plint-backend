@@ -24,22 +24,29 @@ class MenuTest {
     }
 
     @Test
-    void 개발은_태스크를_본다() {
+    void 개발은_기획서와_태스크를_본다() {
         assertThat(Menu.visibleTo(Set.of(Job.BACKEND)))
-                .containsExactly(HOME, ISSUE, TASK, SCHEDULE, FEEDBACK, TEAM_RULE, MEMBER);
-        assertThat(Menu.visibleTo(Set.of(Job.FRONTEND))).contains(TASK).doesNotContain(REQUIREMENT);
+                .containsExactly(HOME, DOCUMENT, TASK, ISSUE, SCHEDULE, FEEDBACK, TEAM_RULE, MEMBER);
+        assertThat(Menu.visibleTo(Set.of(Job.FRONTEND))).contains(DOCUMENT, TASK).doesNotContain(REQUIREMENT);
     }
 
     @Test
-    void 디자인_QA_직무_미정은_공통_메뉴만_본다() {
-        Set<Menu> common = Set.of(HOME, ISSUE, SCHEDULE, FEEDBACK, TEAM_RULE, MEMBER);
-        assertThat(Menu.visibleTo(Set.of(Job.DESIGN))).containsExactlyInAnyOrderElementsOf(common);
-        assertThat(Menu.visibleTo(Set.of(Job.QA))).containsExactlyInAnyOrderElementsOf(common);
-        assertThat(Menu.visibleTo(Set.of())).containsExactlyInAnyOrderElementsOf(common);
+    void 디자인_QA는_기획서와_이슈만_본다() {
+        assertThat(Menu.visibleTo(Set.of(Job.DESIGN))).containsExactly(DOCUMENT, ISSUE);
+        assertThat(Menu.visibleTo(Set.of(Job.QA))).containsExactly(DOCUMENT, ISSUE);
+        assertThat(Menu.visibleTo(Set.of(Job.DESIGN, Job.QA))).containsExactly(DOCUMENT, ISSUE);
+    }
+
+    @Test
+    void 직무_미정은_공통_메뉴만_본다() {
+        assertThat(Menu.visibleTo(Set.of())).containsExactly(HOME, ISSUE, SCHEDULE, FEEDBACK, TEAM_RULE, MEMBER);
     }
 
     @Test
     void 직무가_여러_개면_메뉴를_합친다() {
-        assertThat(Menu.visibleTo(Set.of(Job.PLANNER, Job.BACKEND))).contains(DOCUMENT, REQUIREMENT, TASK);
+        assertThat(Menu.visibleTo(Set.of(Job.PLANNER, Job.BACKEND)))
+                .containsExactly(HOME, DOCUMENT, REQUIREMENT, TASK, ISSUE, SCHEDULE, FEEDBACK, TEAM_RULE, MEMBER);
+        assertThat(Menu.visibleTo(Set.of(Job.QA, Job.FRONTEND)))
+                .containsExactly(HOME, DOCUMENT, TASK, ISSUE, SCHEDULE, FEEDBACK, TEAM_RULE, MEMBER);
     }
 }
