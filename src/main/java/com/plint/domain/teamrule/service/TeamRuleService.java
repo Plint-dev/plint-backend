@@ -64,6 +64,7 @@ public class TeamRuleService {
         }
         String content = content(request.content());
         String category = request.category() == null || request.category().isBlank() ? "TEAM" : category(request.category());
+        requireNotDuplicate(teamId, content, null);
         Long ruleId = teamRuleRepository.insert(teamId, content, category);
         return new RuleSaveResponse(ruleId, recheck(teamId, ruleId));
     }
@@ -79,6 +80,9 @@ public class TeamRuleService {
         String content = request.content() == null ? rule.content() : content(request.content());
         String category = request.category() == null ? rule.category() : category(request.category());
         boolean active = request.active() == null ? rule.active() : request.active();
+        if (!normalize(content).equals(normalize(rule.content()))) {
+            requireNotDuplicate(rule.teamId(), content, ruleId);
+        }
         teamRuleRepository.update(ruleId, content, category, active);
 
         boolean edited = !content.equals(rule.content()) || !category.equals(rule.category());
@@ -159,6 +163,19 @@ public class TeamRuleService {
         issuesByAssignee.forEach((assigneeId, issueIds) -> notificationRepository.save(assigneeId, rule.teamId(),
                 "RULE_CHANGED", Map.of("ruleId", rule.ruleId(), "content", content, "change", change,
                         "issueIds", issueIds)));
+    }
+
+    // 같은 팀 · 삭제 안 된 규칙 중 공백을 정리한 문장이 같으면 409
+    private void requireNotDuplicate(Long teamId, String content, Long exceptRuleId) {
+        teamRuleRepository.lockTeam(teamId);
+        if (teamRuleRepository.existsSameContent(teamId, normalize(content), exceptRuleId)) {
+            throw new BusinessException(ErrorCode.RULE_409_DUPLICATE);
+        }
+    }
+
+    // 앞뒤 공백을 지우고 연속 공백(줄바꿈 포함)을 한 칸으로
+    static String normalize(String content) {
+        return content.strip().replaceAll("\\s+", " ");
     }
 
     private static String content(String value) {
