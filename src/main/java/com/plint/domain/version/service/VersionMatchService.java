@@ -11,6 +11,7 @@ import com.plint.domain.document.entity.DocumentVersionStatus;
 import com.plint.domain.document.repository.DocumentVersionRepository;
 import com.plint.domain.project.repository.ProjectRepository;
 import com.plint.domain.task.service.TaskUpdateLauncher;
+import com.plint.domain.version.dto.MatchAcceptAiResponse;
 import com.plint.domain.version.dto.MatchChoiceResponse;
 import com.plint.domain.version.dto.MatchCompleteResponse;
 import com.plint.domain.version.dto.VersionMatchesResponse;
@@ -22,7 +23,7 @@ import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
 
 /**
- * 새 버전 확인 (DOC-11 · 12 · 13, 정책서 06b ~ 06e). 관리자 기획자만
+ * 새 버전 확인 (DOC-11 · 12 · 13 · 16, 정책서 06b ~ 06e). 관리자 기획자만
  */
 @Service
 @RequiredArgsConstructor
@@ -69,6 +70,16 @@ public class VersionMatchService {
                 .findFirst()
                 .orElse(null);
         return new MatchChoiceResponse(matchId, finalChoice, versionMatchRepository.remaining(versionId), next);
+    }
+
+    /**
+     * 남은 확인 항목에 AI 추천을 한 번에 적용 (확인 마치기는 DOC-13을 따로 부름)
+     */
+    @Transactional
+    public MatchAcceptAiResponse acceptAi(Long userId, Long versionId) {
+        lockMatching(userId, versionId);
+        int applied = versionMatchRepository.acceptAi(versionId);
+        return new MatchAcceptAiResponse(applied, versionMatchRepository.remaining(versionId));
     }
 
     @Transactional
