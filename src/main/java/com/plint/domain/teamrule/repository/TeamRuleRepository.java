@@ -109,14 +109,13 @@ public class TeamRuleRepository {
     }
 
     /**
-     * 재검사할 프로젝트: 팀의 프로젝트 중 최신 기획서 버전의 분석이 끝난 곳
+     * 재검사할 프로젝트: 팀의 프로젝트 중 분석이 끝난 기획서 버전이 있는 곳 (새 버전을 확인하는 중이면 앞 버전으로 검사)
      */
     public List<Long> projectsToRecheck(Long teamId) {
         return jdbcClient.sql("""
                         SELECT p.project_id FROM projects p
                         WHERE p.team_id = :teamId
-                          AND (SELECT v.status FROM document_versions v WHERE v.project_id = p.project_id
-                               ORDER BY v.major DESC, v.minor DESC LIMIT 1) = 'READY'
+                          AND EXISTS (SELECT 1 FROM document_versions v WHERE v.project_id = p.project_id AND v.status = 'READY')
                         ORDER BY p.project_id
                         """)
                 .param("teamId", teamId)

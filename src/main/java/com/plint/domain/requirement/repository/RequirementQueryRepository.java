@@ -45,14 +45,14 @@ public class RequirementQueryRepository {
     }
 
     /**
-     * 최신 · 바로 앞 버전 id (없으면 null)
+     * 분석이 끝난(READY) 최신 · 바로 앞 버전 id (없으면 null). 새 버전을 확인하는 중에는 그 앞 버전까지
      */
     public record Versions(Long latest, Long previous) {
     }
 
     public Versions versions(Long projectId) {
         List<Long> ids = jdbcClient.sql("""
-                        SELECT document_version_id FROM document_versions WHERE project_id = :projectId
+                        SELECT document_version_id FROM document_versions WHERE project_id = :projectId AND status = 'READY'
                         ORDER BY major DESC, minor DESC LIMIT 2
                         """)
                 .param("projectId", projectId)
@@ -81,11 +81,11 @@ public class RequirementQueryRepository {
                             SELECT MIN(same.created_at) AS changed_at
                             FROM requirement_revisions same
                             JOIN document_versions sv ON sv.document_version_id = same.document_version_id
-                            WHERE same.requirement_id = r.requirement_id AND same.text = cur.text
+                            WHERE same.requirement_id = r.requirement_id AND same.text = cur.text AND sv.status = 'READY'
                               AND (sv.major, sv.minor) > COALESCE((
                                   SELECT (dv.major, dv.minor) FROM requirement_revisions diff
                                   JOIN document_versions dv ON dv.document_version_id = diff.document_version_id
-                                  WHERE diff.requirement_id = r.requirement_id AND diff.text <> cur.text
+                                  WHERE diff.requirement_id = r.requirement_id AND diff.text <> cur.text AND dv.status = 'READY'
                                   ORDER BY dv.major DESC, dv.minor DESC LIMIT 1), (-1, -1))
                         ) changed ON true
                         WHERE r.project_id = :projectId
@@ -118,13 +118,13 @@ public class RequirementQueryRepository {
     }
 
     /**
-     * 문장 이력 (최신 버전 먼저)
+     * 문장 이력 (최신 버전 먼저). 확인 중인 새 버전의 문장은 확정 전이라 뺌
      */
     public List<Revision> revisions(Long requirementId) {
         return jdbcClient.sql("""
                         SELECT v.document_version_id, v.major, v.minor, rr.text, rr.section_title
                         FROM requirement_revisions rr JOIN document_versions v ON v.document_version_id = rr.document_version_id
-                        WHERE rr.requirement_id = :id ORDER BY v.major DESC, v.minor DESC
+                        WHERE rr.requirement_id = :id AND v.status = 'READY' ORDER BY v.major DESC, v.minor DESC
                         """)
                 .param("id", requirementId)
                 .query((rs, rowNum) -> {

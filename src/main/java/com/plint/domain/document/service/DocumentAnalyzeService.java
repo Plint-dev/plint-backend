@@ -16,6 +16,7 @@ import com.plint.domain.document.entity.DocumentVersion;
 import com.plint.domain.document.repository.DocumentVersionRepository;
 import com.plint.domain.project.entity.Project;
 import com.plint.domain.project.repository.ProjectRepository;
+import com.plint.domain.version.service.VersionMatchWorker.VersionMatchRequested;
 import com.plint.global.auth.Job;
 import com.plint.global.auth.TeamPermission;
 import com.plint.global.error.BusinessException;
@@ -59,14 +60,20 @@ public class DocumentAnalyzeService {
             case ANALYZING, MATCHING -> throw new BusinessException(ErrorCode.AI_409_ALREADY_RUNNING);
             case READY -> throw new BusinessException(ErrorCode.DOC_409_ALREADY_ANALYZED);
         }
-        if (aiJobRepository.existsByKindAndTargetIdAndStatusIn(AiJobKind.DOC_ANALYZE, versionId,
-                List.of(AiJobStatus.QUEUED, AiJobStatus.RUNNING))) {
-            throw new BusinessException(ErrorCode.AI_409_ALREADY_RUNNING);
+        for (AiJobKind kind : List.of(AiJobKind.DOC_ANALYZE, AiJobKind.VERSION_MATCH)) {
+            if (aiJobRepository.existsByKindAndTargetIdAndStatusIn(kind, versionId,
+                    List.of(AiJobStatus.QUEUED, AiJobStatus.RUNNING))) {
+                throw new BusinessException(ErrorCode.AI_409_ALREADY_RUNNING);
+            }
         }
 
-        AiJob job = aiJobRepository.save(AiJob.queue(project.getId(), AiJobKind.DOC_ANALYZE, versionId));
+        // 새 파일로 올린 큰 버전(v2 이상)은 앞 버전과 요구사항을 짝지음 (DOC-02 · #34)
+        boolean newMajor = version.getMajor() > 1;
+        AiJob job = aiJobRepository.save(AiJob.queue(project.getId(),
+                newMajor ? AiJobKind.VERSION_MATCH : AiJobKind.DOC_ANALYZE, versionId));
         version.startAnalyzing();
-        eventPublisher.publishEvent(new DocumentAnalyzeRequested(job.getId()));
+        eventPublisher.publishEvent(newMajor ? new VersionMatchRequested(job.getId())
+                : new DocumentAnalyzeRequested(job.getId()));
         return new AnalyzeResponse(job.getId(), job.getKind(), job.getStatus());
     }
 

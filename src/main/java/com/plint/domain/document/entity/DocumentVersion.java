@@ -88,6 +88,30 @@ public class DocumentVersion extends BaseCreatedTimeEntity {
         return version;
     }
 
+    /**
+     * 서비스 밖에서 고친 기획서를 새 파일로 올린 큰 버전 (v2.1 → v3). 추출 확인부터 다시
+     */
+    public static DocumentVersion nextMajor(DocumentVersion base, DocumentSource source, String fileName,
+                                            String content, int extractionChecks, Long createdBy) {
+        DocumentVersion version = new DocumentVersion();
+        version.projectId = base.projectId;
+        version.major = base.major + 1;
+        version.minor = 0;
+        version.source = source;
+        version.fileName = fileName;
+        version.content = content;
+        version.status = extractionStatus(extractionChecks);
+        version.createdBy = createdBy;
+        return version;
+    }
+
+    /**
+     * 앞 버전과 짝지은 문장 중 사람이 확인할 것이 남음 (DOC-11~13)
+     */
+    public void waitForMatchCheck() {
+        this.status = DocumentVersionStatus.MATCHING;
+    }
+
     public void startAnalyzing() {
         this.status = DocumentVersionStatus.ANALYZING;
     }

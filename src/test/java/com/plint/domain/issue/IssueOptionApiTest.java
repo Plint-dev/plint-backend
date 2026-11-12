@@ -292,6 +292,8 @@ class IssueOptionApiTest {
     void 걸린_요구사항과_같은_요구사항의_예전_결정_이유를_AI에게_보낸다() throws Exception {
         long versionId = jdbcTemplate.queryForObject("SELECT document_version_id FROM document_versions WHERE project_id = ?",
                 Long.class, projectId);
+        // 요구사항은 분석이 끝난 버전에만 있음
+        jdbcTemplate.update("UPDATE document_versions SET status = 'READY' WHERE document_version_id = ?", versionId);
         long requirementId = jdbcTemplate.queryForObject("""
                 INSERT INTO requirements (project_id, req_no, fields, priority_confirmed, created_via, created_at)
                 VALUES (?, 3, '{POLICY}', false, 'AI', now()) RETURNING requirement_id

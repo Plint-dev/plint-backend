@@ -90,6 +90,23 @@ public class DocumentChunkRepository {
         return List.copyOf(chunks.values());
     }
 
+    /**
+     * 조각 글과 원문 위치 (새 버전에서 안 바뀐 문단 찾기용)
+     */
+    public record ChunkText(int seq, String sectionPath, String text, int start, int end) {
+    }
+
+    public List<ChunkText> findTexts(Long versionId) {
+        return jdbcClient.sql("""
+                        SELECT seq, section_path, text, start_offset, end_offset
+                        FROM document_chunks WHERE document_version_id = :versionId ORDER BY seq
+                        """)
+                .param("versionId", versionId)
+                .query((rs, rowNum) -> new ChunkText(rs.getInt("seq"), rs.getString("section_path"), rs.getString("text"),
+                        rs.getInt("start_offset"), rs.getInt("end_offset")))
+                .list();
+    }
+
     public record StoredChunk(Long id, int seq, String sectionPath, List<StoredSentence> sentences) {
     }
 

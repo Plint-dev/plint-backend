@@ -23,6 +23,7 @@ import com.plint.domain.teamrule.dto.RuleSaveResponse.RecheckJob;
 import com.plint.domain.teamrule.repository.TeamRuleRepository;
 import com.plint.domain.teamrule.repository.TeamRuleRepository.OpenViolation;
 import com.plint.domain.teamrule.repository.TeamRuleRepository.Rule;
+import com.plint.domain.teamrule.repository.TeamRuleRepository.RuleWithViolations;
 import com.plint.domain.teamrule.service.RuleRecheckWorker.RuleRecheckRequested;
 import com.plint.global.auth.TeamPermission;
 import com.plint.global.error.BusinessException;
@@ -116,6 +117,21 @@ public class TeamRuleService {
         }
         AiJob job = queue(failed.getProjectId(), rule.ruleId());
         return new AnalyzeResponse(job.getId(), job.getKind(), job.getStatus());
+    }
+
+    /**
+     * 기획서가 바뀐 뒤(새 버전 · 결정 반영) 이 프로젝트를 켜진 규칙마다 다시 검사. 호출하는 쪽 트랜잭션 안에서
+     *
+     * @return 만든 재검사 작업 수
+     */
+    public int recheckProject(Long projectId, Long teamId) {
+        List<Long> ruleIds = teamRuleRepository.findByTeam(teamId).stream()
+                .map(RuleWithViolations::rule)
+                .filter(Rule::active)
+                .map(Rule::ruleId)
+                .toList();
+        ruleIds.forEach(ruleId -> queue(projectId, ruleId));
+        return ruleIds.size();
     }
 
     private List<RecheckJob> recheck(Long teamId, Long ruleId) {
