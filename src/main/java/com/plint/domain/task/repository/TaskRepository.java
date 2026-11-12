@@ -159,7 +159,7 @@ public class TaskRepository {
     }
 
     public boolean githubConnected(Long projectId) {
-        return !jdbcClient.sql("SELECT 1 FROM github_repos WHERE project_id = :projectId")
+        return !jdbcClient.sql("SELECT 1 FROM github_repos WHERE project_id = :projectId AND disconnected_at IS NULL")
                 .param("projectId", projectId)
                 .query(Integer.class).list().isEmpty();
     }
