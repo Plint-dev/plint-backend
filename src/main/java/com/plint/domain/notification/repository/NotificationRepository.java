@@ -1,14 +1,18 @@
 package com.plint.domain.notification.repository;
 
+import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 알림 저장. 알림 목록 · 읽음 · 메일 묶음 발송은 알림 기능에서 추가
+ * 알림 저장 · 내 알림 목록 · 읽음. 메일 묶음 발송은 따로 추가
  */
 @Repository
 @RequiredArgsConstructor
@@ -30,5 +34,69 @@ public class NotificationRepository {
                 .param("type", type)
                 .param("payload", objectMapper.writeValueAsString(payload))
                 .update();
+    }
+
+    public record Row(Long notificationId, Long teamId, String type, Map<String, Object> payload, boolean read,
+                      OffsetDateTime createdAt) {
+    }
+
+    /**
+     * 최신순
+     */
+    public List<Row> mine(Long userId, boolean unreadOnly, int offset, int limit) {
+        return jdbcClient.sql("""
+                        SELECT notification_id, team_id, type, payload::text AS payload, read_at IS NOT NULL AS read,
+                               created_at
+                        FROM notifications
+                        WHERE user_id = :userId AND (NOT :unreadOnly OR read_at IS NULL)
+                        ORDER BY created_at DESC, notification_id DESC
+                        OFFSET :offset LIMIT :limit
+                        """)
+                .param("userId", userId)
+                .param("unreadOnly", unreadOnly)
+                .param("offset", offset)
+                .param("limit", limit)
+                .query((rs, rowNum) -> new Row(rs.getLong("notification_id"), (Long) rs.getObject("team_id"),
+                        rs.getString("type"), payload(rs.getString("payload")), rs.getBoolean("read"),
+                        rs.getObject("created_at", OffsetDateTime.class)))
+                .list();
+    }
+
+    public long count(Long userId, boolean unreadOnly) {
+        return jdbcClient.sql("""
+                        SELECT COUNT(*) FROM notifications
+                        WHERE user_id = :userId AND (NOT :unreadOnly OR read_at IS NULL)
+                        """)
+                .param("userId", userId)
+                .param("unreadOnly", unreadOnly)
+                .query(Long.class)
+                .single();
+    }
+
+    /**
+     * 내 알림만 읽음 처리 (이미 읽은 건 그대로)
+     *
+     * @param ids 비어 있으면 전부
+     */
+    public void markRead(Long userId, List<Long> ids) {
+        if (ids.isEmpty()) {
+            jdbcClient.sql("UPDATE notifications SET read_at = now() WHERE user_id = :userId AND read_at IS NULL")
+                    .param("userId", userId)
+                    .update();
+            return;
+        }
+        jdbcClient.sql("""
+                        UPDATE notifications SET read_at = now()
+                        WHERE user_id = :userId AND read_at IS NULL AND notification_id IN (:ids)
+                        """)
+                .param("userId", userId)
+                .param("ids", ids)
+                .update();
+    }
+
+    private Map<String, Object> payload(String json) {
+        return json == null ? new LinkedHashMap<>()
+                : objectMapper.readValue(json, new TypeReference<LinkedHashMap<String, Object>>() {
+                });
     }
 }
