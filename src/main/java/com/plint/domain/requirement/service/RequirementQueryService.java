@@ -11,7 +11,11 @@ import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
+import com.plint.domain.document.repository.DocumentVersionRepository;
+import com.plint.domain.document.service.DocumentSegmenter;
+import com.plint.domain.document.service.DocumentSegmenter.Span;
 import com.plint.domain.requirement.dto.RequirementDetailResponse;
 import com.plint.domain.requirement.dto.RequirementListResponse;
 import com.plint.domain.requirement.dto.RequirementSearchResponse;
@@ -19,6 +23,7 @@ import com.plint.domain.requirement.repository.RequirementQueryRepository;
 import com.plint.domain.requirement.repository.RequirementQueryRepository.Basic;
 import com.plint.domain.requirement.repository.RequirementQueryRepository.Revision;
 import com.plint.domain.requirement.repository.RequirementQueryRepository.Row;
+import com.plint.domain.requirement.repository.RequirementQueryRepository.VersionLabel;
 import com.plint.domain.requirement.repository.RequirementQueryRepository.Versions;
 import com.plint.global.auth.Job;
 import com.plint.global.auth.TeamMembership;
@@ -38,15 +43,22 @@ public class RequirementQueryService {
     private static final Set<String> PRIORITIES = Set.of("MUST", "SHOULD", "COULD", "EXCLUDED");
     private static final Set<String> CHANGES = Set.of("MODIFIED", "ADDED", "DELETED");
     private static final Set<String> SORTS = Set.of("docOrder", "recentChange", "issueCount");
+    private static final Set<String> ISSUE_FILTERS = Set.of("WITH", "WITHOUT");
     private static final int MAX_SIZE = 100;
     // 검색어 "R-07" · "r7" · "R-7"은 번호로 (int 범위 안에서만)
     private static final Pattern LABEL = Pattern.compile("^r-?0*(\\d{1,9})$");
 
     private final RequirementQueryRepository requirementQueryRepository;
     private final TeamPermission teamPermission;
+    private final DocumentVersionRepository documentVersionRepository;
+    private final ObjectMapper objectMapper;
 
+    /**
+     * @param issue     WITH 미결 이슈가 있는 · WITHOUT 없는 요구사항만 (null이면 전부)
+     * @param confirmed false면 우선순위를 아직 확정하지 않은(AI 추천) 것만, true면 확정한 것만 (null이면 전부)
+     */
     public record Query(String q, String field, String section, List<String> priorities, List<String> changes,
-                        String sort, int page, int size) {
+                        String issue, Boolean confirmed, String sort, int page, int size) {
     }
 
     public RequirementListResponse list(Long userId, Long projectId, Query query) {
@@ -68,6 +80,8 @@ public class RequirementQueryService {
                 .filter(row -> query.field() == null || row.fields().contains(query.field()))
                 .filter(row -> query.section() == null || query.section().equals(section(row)))
                 .filter(row -> priorities.isEmpty() || priorities.contains(row.priority()))
+                .filter(row -> query.issue() == null || ("WITH".equals(query.issue()) == (row.openIssues() > 0)))
+                .filter(row -> query.confirmed() == null || query.confirmed() == row.priorityConfirmed())
                 .filter(row -> tokens.stream().allMatch(token -> matches(row, token)))
                 .sorted(comparator(query.sort()))
                 .toList();
@@ -81,7 +95,8 @@ public class RequirementQueryService {
                 .toList();
         String emptyReason = null;
         if (total == 0 && !rows.isEmpty()) {
-            boolean filtered = query.field() != null || query.section() != null || !priorities.isEmpty() || !changes.isEmpty();
+            boolean filtered = query.field() != null || query.section() != null || !priorities.isEmpty() || !changes.isEmpty()
+                    || query.issue() != null || query.confirmed() != null;
             emptyReason = !tokens.isEmpty() ? "SEARCH" : filtered ? "FILTER" : null;
         }
         return new RequirementListResponse(items, query.page(), query.size(), total,
@@ -131,10 +146,65 @@ public class RequirementQueryService {
                 .orElse(null);
         Versions versions = requirementQueryRepository.versions(requirement.projectId());
         boolean deleted = !current.versionId().equals(versions.latest());
+        String[] change = lastChange(revisions, requirementQueryRepository.readyVersions(requirement.projectId()), deleted);
 
         return new RequirementDetailResponse(requirement.requirementId(), label(requirement.reqNo()), current.text(),
-                previous, decision, current.sectionTitle(), requirement.fields(), requirement.priority(),
-                requirement.priorityConfirmed(), deleted, requirementQueryRepository.openIssueIds(requirementId));
+                previous, decision, current.sectionTitle(), position(current), requirement.fields(),
+                requirement.priority(), requirement.priorityConfirmed(), deleted,
+                requirementQueryRepository.openIssueIds(requirementId), change[0], change[1]);
+    }
+
+    /**
+     * 요구사항 위치가 든 원문 블록을 찾아, 바로 앞 제목 다음부터 몇째 문단 · 그 문단의 몇째 문장인지
+     */
+    private RequirementDetailResponse.Position position(Revision revision) {
+        if (revision.start() == null) {
+            return null;
+        }
+        String content = documentVersionRepository.findById(revision.versionId())
+                .map(version -> version.getContent())
+                .orElse(null);
+        if (content == null) {
+            return null;
+        }
+        int paragraph = 0;
+        for (Span span : DocumentSegmenter.spans(content, objectMapper)) {
+            if (span.heading()) {
+                paragraph = 0;
+                continue;
+            }
+            paragraph++;
+            if (revision.start() >= span.start() && revision.start() <= span.end()) {
+                int sentence = requirementQueryRepository.countSentences(revision.versionId(), span.start(),
+                        revision.start());
+                return new RequirementDetailResponse.Position(paragraph, Math.max(sentence, 1));
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 가장 최근 변경 {종류, 버전}. revisions는 최신 버전 먼저
+     */
+    private static String[] lastChange(List<Revision> revisions, List<VersionLabel> readyVersions, boolean deleted) {
+        if (deleted) {
+            // 마지막으로 들어 있던 버전 바로 다음 버전에서 빠짐
+            Long lastId = revisions.getFirst().versionId();
+            for (int i = 0; i < readyVersions.size() - 1; i++) {
+                if (readyVersions.get(i).versionId().equals(lastId)) {
+                    return new String[]{"DELETED", readyVersions.get(i + 1).version()};
+                }
+            }
+            return new String[]{"DELETED", null};
+        }
+        for (int i = 0; i < revisions.size() - 1; i++) {
+            if (!Objects.equals(revisions.get(i).text(), revisions.get(i + 1).text())) {
+                return new String[]{"MODIFIED", revisions.get(i).version()};
+            }
+        }
+        Revision first = revisions.getLast();
+        boolean fromFirstVersion = !readyVersions.isEmpty() && readyVersions.getFirst().versionId().equals(first.versionId());
+        return fromFirstVersion ? new String[]{null, null} : new String[]{"ADDED", first.version()};
     }
 
     private static void requirePlanner(TeamMembership membership) {
@@ -152,6 +222,9 @@ public class RequirementQueryService {
         }
         if (query.changes() != null && !CHANGES.containsAll(query.changes())) {
             throw invalid("change는 MODIFIED / ADDED / DELETED 중에서 보내 주세요.");
+        }
+        if (query.issue() != null && !ISSUE_FILTERS.contains(query.issue())) {
+            throw invalid("issue는 WITH / WITHOUT 중에서 보내 주세요.");
         }
         if (!SORTS.contains(query.sort())) {
             throw invalid("sort는 docOrder / recentChange / issueCount 중에서 보내 주세요.");

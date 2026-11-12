@@ -123,6 +123,9 @@ class RequirementApiTest {
             jdbcTemplate.update("DELETE FROM issues WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM requirement_revisions WHERE requirement_id IN (" + requirements + ")");
             jdbcTemplate.update("DELETE FROM requirements WHERE project_id IN (" + projects + ")");
+            String versions = "SELECT document_version_id FROM document_versions WHERE project_id IN (" + projects + ")";
+            jdbcTemplate.update("DELETE FROM document_sentences WHERE document_version_id IN (" + versions + ")");
+            jdbcTemplate.update("DELETE FROM document_chunks WHERE document_version_id IN (" + versions + ")");
             jdbcTemplate.update("DELETE FROM document_versions WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM projects WHERE team_id = ?", id);
             jdbcTemplate.update("DELETE FROM team_member_jobs WHERE team_member_id IN "
@@ -214,7 +217,19 @@ class RequirementApiTest {
     }
 
     @Test
+    void 미결_이슈_유무와_우선순위_확정_여부로_거른다() throws Exception {
+        list("?issue=WITH").andExpect(jsonPath("$.data.items[*].label", contains("R-02")));
+        list("?issue=WITHOUT").andExpect(jsonPath("$.data.items[*].label", contains("R-01", "R-04")));
+        list("?confirmed=false").andExpect(jsonPath("$.data.items[*].label", contains("R-01", "R-04")));
+        list("?confirmed=true").andExpect(jsonPath("$.data.items[*].label", contains("R-02")));
+        list("?issue=WITH&confirmed=false")
+                .andExpect(jsonPath("$.data.items.length()").value(0))
+                .andExpect(jsonPath("$.data.emptyReason").value("FILTER"));
+    }
+
+    @Test
     void 잘못된_값은_400() throws Exception {
+        list("?issue=MAYBE").andExpect(status().isBadRequest());
         list("?field=DESIGN").andExpect(status().isBadRequest());
         list("?priority=HIGH").andExpect(status().isBadRequest());
         list("?change=REMOVED").andExpect(status().isBadRequest());
@@ -253,7 +268,58 @@ class RequirementApiTest {
                 .andExpect(jsonPath("$.data.priority").value("MUST"))
                 .andExpect(jsonPath("$.data.priorityConfirmed").value(false))
                 .andExpect(jsonPath("$.data.deleted").value(false))
-                .andExpect(jsonPath("$.data.openIssueIds.length()").value(0));
+                .andExpect(jsonPath("$.data.openIssueIds.length()").value(0))
+                .andExpect(jsonPath("$.data.change").value("MODIFIED"))
+                .andExpect(jsonPath("$.data.changedIn").value("v1.1"));
+    }
+
+    @Test
+    void 상세는_가장_최근_변경_종류와_버전을_돌려준다() throws Exception {
+        long r4 = jdbcTemplate.queryForObject(
+                "SELECT requirement_id FROM requirements WHERE project_id = ? AND req_no = 4", Long.class, projectId);
+        detail(r4).andExpect(jsonPath("$.data.change").value("ADDED")).andExpect(jsonPath("$.data.changedIn").value("v1.1"));
+        detail(r3).andExpect(jsonPath("$.data.change").value("DELETED")).andExpect(jsonPath("$.data.changedIn").value("v1.1"));
+        detail(r2).andExpect(jsonPath("$.data.change").doesNotExist()).andExpect(jsonPath("$.data.changedIn").doesNotExist());
+    }
+
+    @Test
+    void 상세는_섹션_안_문단과_문장_위치를_돌려준다() throws Exception {
+        long v11 = jdbcTemplate.queryForObject(
+                "SELECT document_version_id FROM document_versions WHERE project_id = ? AND minor = 1", Long.class, projectId);
+        // "2. 주문"(0~5) / "배송 안내."(6~12) / "취소 규칙을 둔다. 취소 기한이 지나면 취소 버튼을 숨긴다."(13~)
+        jdbcTemplate.update("""
+                UPDATE document_versions SET content = CAST(? AS jsonb) WHERE document_version_id = ?
+                """, """
+                {"type": "doc", "content": [
+                  {"type": "heading", "attrs": {"level": 1}, "content": [{"type": "text", "text": "2. 주문"}]},
+                  {"type": "paragraph", "content": [{"type": "text", "text": "배송 안내."}]},
+                  {"type": "paragraph", "content": [{"type": "text", "text": "취소 규칙을 둔다. 취소 기한이 지나면 취소 버튼을 숨긴다."}]}
+                ]}
+                """, v11);
+        long chunkId = jdbcTemplate.queryForObject("""
+                INSERT INTO document_chunks (document_version_id, seq, section_path, text, start_offset, end_offset, created_at)
+                VALUES (?, 1, '2. 주문', '', 0, 45, now()) RETURNING document_chunk_id
+                """, Long.class, v11);
+        int[][] sentences = {{6, 12}, {13, 23}, {24, 45}};
+        for (int i = 0; i < sentences.length; i++) {
+            jdbcTemplate.update("""
+                    INSERT INTO document_sentences (document_version_id, document_chunk_id, seq, text, start_offset, end_offset, created_at)
+                    VALUES (?, ?, ?, '', ?, ?, now())
+                    """, v11, chunkId, i + 1, sentences[i][0], sentences[i][1]);
+        }
+        jdbcTemplate.update("UPDATE requirement_revisions SET start_offset = 24 WHERE requirement_id = ? AND document_version_id = ?",
+                r2, v11);
+
+        detail(r2)
+                .andExpect(jsonPath("$.data.position.paragraph").value(2))
+                .andExpect(jsonPath("$.data.position.sentence").value(2));
+        detail(r1)
+                .andExpect(jsonPath("$.data.position.paragraph").value(1))
+                .andExpect(jsonPath("$.data.position.sentence").value(1));
+        // 원문 길이를 넘는 위치(R-04, 70)는 못 찾아 null
+        long r4 = jdbcTemplate.queryForObject(
+                "SELECT requirement_id FROM requirements WHERE project_id = ? AND req_no = 4", Long.class, projectId);
+        detail(r4).andExpect(jsonPath("$.data.position").doesNotExist());
     }
 
     @Test
