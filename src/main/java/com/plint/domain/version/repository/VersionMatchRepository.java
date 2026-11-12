@@ -189,6 +189,20 @@ public class VersionMatchRepository {
                 .update();
     }
 
+    /**
+     * 아직 고르지 않은 확인 항목을 AI가 미리 고른 답으로 정함
+     *
+     * @return 정한 항목 수
+     */
+    public int acceptAi(Long versionId) {
+        return jdbcClient.sql("""
+                        UPDATE version_matches SET final_choice = ai_choice
+                        WHERE to_version_id = :versionId AND needs_review AND final_choice IS NULL AND ai_choice IS NOT NULL
+                        """)
+                .param("versionId", versionId)
+                .update();
+    }
+
     public int remaining(Long versionId) {
         return jdbcClient.sql("""
                         SELECT COUNT(*) FROM version_matches

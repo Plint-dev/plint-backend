@@ -298,6 +298,50 @@ class VersionMatchApiTest {
     }
 
     @Test
+    void AI_추천을_한_번에_적용하면_남은_항목이_AI_답으로_정해지고_확인을_마칠_수_있다() throws Exception {
+        long v2 = data(upload(V2)).get("versionId").asLong();
+        acceptAi(v2).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DOC_409_NOT_ANALYZED"));
+        assertThat(waitForJob(analyze(v2).get("jobId").asLong())).isEqualTo("DONE");
+        assertThat(versionStatus(v2)).isEqualTo("MATCHING");
+
+        perform(post("/api/v1/versions/" + v2 + "/matches/accept-ai"), user("outsider", "외부인"))
+                .andExpect(status().isForbidden());
+        acceptAi(v2).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.applied").value(1))
+                .andExpect(jsonPath("$.data.remaining").value(0));
+        perform(get("/api/v1/versions/" + v2 + "/matches"), owner)
+                .andExpect(jsonPath("$.data.remaining").value(0))
+                .andExpect(jsonPath("$.data.items[0].finalChoice").value("SAME_EDITED"));
+        // 이미 정해진 항목은 다시 바꾸지 않음
+        acceptAi(v2).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.applied").value(0))
+                .andExpect(jsonPath("$.data.remaining").value(0));
+
+        complete(v2).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.closedIssues").value(0));
+        assertThat(versionStatus(v2)).isEqualTo("READY");
+        assertThat(revisionText(requirementId(2), v2)).isEqualTo(HIDE_V2);
+        acceptAi(v2).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DOC_409_MATCH_LOCKED"));
+    }
+
+    @Test
+    void 사람이_먼저_고른_항목은_AI_추천을_적용해도_그대로다() throws Exception {
+        long v2 = data(upload(V2)).get("versionId").asLong();
+        assertThat(waitForJob(analyze(v2).get("jobId").asLong())).isEqualTo("DONE");
+        long matchId = data(perform(get("/api/v1/versions/" + v2 + "/matches"), owner))
+                .get("items").get(0).get("matchId").asLong();
+        choose(matchId, "NEW").andExpect(status().isOk());
+
+        acceptAi(v2).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.applied").value(0))
+                .andExpect(jsonPath("$.data.remaining").value(0));
+        perform(get("/api/v1/versions/" + v2 + "/matches"), owner)
+                .andExpect(jsonPath("$.data.items[0].finalChoice").value("NEW"));
+    }
+
+    @Test
     void AI가_확신하면_바로_완료하고_재검사에서_풀린_충돌은_알림만_준다() throws Exception {
         judgeMatch("SAME_EDITED", 0.95);
         // 취소 ↔ 버튼 충돌 이슈가 열려 있고, 재검사에서 두 문장이 이제 충돌이 아니라고 나옴
@@ -346,6 +390,10 @@ class VersionMatchApiTest {
     private ResultActions choose(long matchId, String choice) throws Exception {
         return perform(patch("/api/v1/version-matches/" + matchId).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"finalChoice\": \"" + choice + "\"}"), owner);
+    }
+
+    private ResultActions acceptAi(long versionId) throws Exception {
+        return perform(post("/api/v1/versions/" + versionId + "/matches/accept-ai"), owner);
     }
 
     private ResultActions complete(long versionId) throws Exception {
