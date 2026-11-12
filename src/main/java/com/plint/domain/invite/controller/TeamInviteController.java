@@ -16,10 +16,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.plint.domain.invite.dto.TeamInviteApproveResponse;
 import com.plint.domain.invite.dto.TeamInviteCreateRequest;
 import com.plint.domain.invite.dto.TeamInviteCreateResponse;
-import com.plint.domain.invite.dto.TeamInviteRejectResponse;
 import com.plint.domain.invite.dto.TeamInviteResendResponse;
 import com.plint.domain.invite.dto.TeamInviteResponse;
 import com.plint.domain.invite.service.TeamInviteService;
@@ -36,12 +34,14 @@ public class TeamInviteController {
     private final TeamInviteService teamInviteService;
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.INVITE_400_EMAIL_REQUIRED,
+            ErrorCode.INVITE_400_EMAIL_DOMAIN_MISMATCH,
             ErrorCode.COMMON_403_FORBIDDEN,
             ErrorCode.TEAM_403_NOT_MEMBER,
             ErrorCode.INVITE_409_PENDING,
             ErrorCode.TEAM_409_ALREADY_MEMBER,
             ErrorCode.INVITE_503_MAIL_SEND_FAILED})
-    @Operation(summary = "멤버 초대 (TEAM-11)", description = "대표 관리자만. email을 비우면 링크만 만듦")
+    @Operation(summary = "멤버 초대 (TEAM-11)", description = "대표 관리자만. email을 비우면 링크만 만듦 (팀 도메인이 있을 때만). 도메인이 있으면 그 도메인 메일만")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<TeamInviteCreateResponse> create(@AuthenticationPrincipal LoginUser loginUser,
@@ -81,28 +81,5 @@ public class TeamInviteController {
                                     @PathVariable Long teamId, @PathVariable Long inviteId) {
         teamInviteService.cancel(loginUser.id(), teamId, inviteId);
         return ApiResponse.success();
-    }
-
-    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
-            ErrorCode.TEAM_403_NOT_MEMBER,
-            ErrorCode.INVITE_404_NOT_FOUND,
-            ErrorCode.INVITE_409_NOT_ACCEPTED})
-    @Operation(summary = "승인 대기 멤버 승인 (TEAM-15)",
-            description = "대표 관리자만. 승인되면 본인에게 승인 메일 (메일이 실패해도 승인은 그대로)")
-    @PostMapping("/{inviteId}/approve")
-    public ApiResponse<TeamInviteApproveResponse> approve(@AuthenticationPrincipal LoginUser loginUser,
-                                                          @PathVariable Long teamId, @PathVariable Long inviteId) {
-        return ApiResponse.success(teamInviteService.approve(loginUser.id(), teamId, inviteId));
-    }
-
-    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
-            ErrorCode.TEAM_403_NOT_MEMBER,
-            ErrorCode.INVITE_404_NOT_FOUND,
-            ErrorCode.INVITE_409_NOT_ACCEPTED})
-    @Operation(summary = "승인 대기 멤버 거절 (TEAM-16)", description = "대표 관리자만")
-    @PostMapping("/{inviteId}/reject")
-    public ApiResponse<TeamInviteRejectResponse> reject(@AuthenticationPrincipal LoginUser loginUser,
-                                                        @PathVariable Long teamId, @PathVariable Long inviteId) {
-        return ApiResponse.success(teamInviteService.reject(loginUser.id(), teamId, inviteId));
     }
 }

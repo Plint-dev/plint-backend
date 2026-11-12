@@ -45,7 +45,7 @@ import com.plint.global.util.KstTime;
  * 지원 (MAT-11 ~ 17).
  * 단계는 한 단계씩 (APPLIED → DOC_PASSED → (면접 있는 공고만) INTERVIEW → ACCEPTED, 정책서 17d), 어느 단계에서나 REJECTED.
  * 면접 단계는 면접 시간을 연 뒤에만. 합격 · 불합격은 되돌릴 수 없음. 지원 취소는 CANCELED로 남기고(정책서 18e) 모집 중이면 다시 지원 가능.
- * 합격하면 지원자 이메일 · 지원 역할로 팀 초대를 만들고(수락 후 일반 초대처럼 승인 대기),
+ * 합격하면 지원자 이메일 · 지원 역할로 팀 초대를 만들고(수락 규칙은 일반 초대와 같음: 팀 도메인 · 초대 메일 확인),
  * 지원서는 불합격 확정 또는 공고 마감 중 늦은 날 + 30일에 삭제
  */
 @Service
@@ -94,7 +94,7 @@ public class ApplicationService {
         ProfileResponse profile = profileRepository.find(userId)
                 .filter(ProfileResponse::exists)
                 .orElseThrow(() -> new BusinessException(ErrorCode.MATCH_400_PROFILE_REQUIRED));
-        if (applicationRepository.isJoinedOrPending(post.teamId(), userId)) {
+        if (applicationRepository.isJoined(post.teamId(), userId)) {
             throw new BusinessException(ErrorCode.TEAM_409_ALREADY_MEMBER);
         }
         boolean submit = request.submit();
@@ -303,11 +303,11 @@ public class ApplicationService {
         };
     }
 
-    // 합격자 이메일 · 지원 역할로 팀 초대 (이미 팀에 있거나 승인 대기면 만들지 않고, 아직 수락 전인 살아 있는 초대가 있으면 그 초대.
+    // 합격자 이메일 · 지원 역할로 팀 초대 (이미 팀에 있으면 만들지 않고, 아직 수락 전인 살아 있는 초대가 있으면 그 초대.
     // 다른 계정이 이미 수락한 초대는 링크가 열리지 않으므로 다시 쓰지 않음)
     private TeamInvite invite(Application application) {
         String email = (String) application.snapshot().get("email");
-        if (email == null || applicationRepository.isJoinedOrPending(application.teamId(), application.applicantId())) {
+        if (email == null || applicationRepository.isJoined(application.teamId(), application.applicantId())) {
             return null;
         }
         String normalized = email.trim().toLowerCase(Locale.ROOT);

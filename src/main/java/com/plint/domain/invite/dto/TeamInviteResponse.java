@@ -11,7 +11,7 @@ public record TeamInviteResponse(
         String email,
         List<Job> jobs,
         List<Field> fields,
-        TeamInviteStatus status, // SENT / ACCEPTED(승인 대기) / EXPIRED
+        TeamInviteStatus status, // SENT / EXPIRED
         Integer daysLeft // SENT일 때만
 ) {
 }

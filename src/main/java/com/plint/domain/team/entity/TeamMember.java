@@ -86,13 +86,15 @@ public class TeamMember extends BaseCreatedTimeEntity {
     }
 
     /**
-     * 초대를 수락한 사람 → 대표가 승인할 때까지 승인 대기
+     * 초대를 수락한 사람 → 제안자로 바로 합류
      */
-    public static TeamMember pending(Long teamId, Long userId, Collection<Job> jobs, Collection<Field> fields) {
+    public static TeamMember join(Long teamId, Long userId, Collection<Job> jobs, Collection<Field> fields,
+                                  LocalDateTime joinedAt) {
         TeamMember member = new TeamMember();
         member.teamId = teamId;
         member.userId = userId;
-        member.status = TeamMemberStatus.PENDING_APPROVAL;
+        member.status = TeamMemberStatus.ACTIVE;
+        member.joinedAt = joinedAt;
         member.jobs.addAll(jobs);
         member.fields = fields.stream().map(Enum::name).toList();
         return member;
@@ -101,23 +103,18 @@ public class TeamMember extends BaseCreatedTimeEntity {
     /**
      * 내보낸 뒤 다시 초대를 수락한 경우 (팀 · 회원 조합은 한 줄만 둘 수 있어 기존 줄을 다시 씀)
      */
-    public void rejoinPending(Collection<Job> jobs, Collection<Field> fields) {
-        this.status = TeamMemberStatus.PENDING_APPROVAL;
+    public void rejoin(Collection<Job> jobs, Collection<Field> fields, LocalDateTime joinedAt) {
+        this.status = TeamMemberStatus.ACTIVE;
         this.isAdmin = false;
         this.isOwner = false;
-        this.joinedAt = null;
+        this.joinedAt = joinedAt;
         this.jobs.clear();
         this.jobs.addAll(jobs);
         this.fields = fields.stream().map(Enum::name).toList();
     }
 
-    public void approve(LocalDateTime now) {
-        this.status = TeamMemberStatus.ACTIVE;
-        this.joinedAt = now;
-    }
-
     /**
-     * 내보내기 · 나가기 · 승인 거절. 다시 들어오면 제안자로 시작
+     * 내보내기 · 나가기. 다시 들어오면 제안자로 시작
      */
     public void remove() {
         this.status = TeamMemberStatus.REMOVED;
@@ -167,7 +164,7 @@ public class TeamMember extends BaseCreatedTimeEntity {
         return isAdmin ? TeamRole.ADMIN : TeamRole.PROPOSER;
     }
 
-    public boolean isJoinedOrPending() {
+    public boolean isJoined() {
         return status != TeamMemberStatus.REMOVED;
     }
 }

@@ -6,7 +6,6 @@ package com.plint.domain.auth.dto;
 public enum NextStep {
     VERIFY_EMAIL,
     HOME,
-    PENDING_APPROVAL,
     WAITING_INVITE,
     ONBOARDING
 }

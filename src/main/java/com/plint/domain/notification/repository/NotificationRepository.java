@@ -18,7 +18,7 @@ public class NotificationRepository {
     private final ObjectMapper objectMapper;
 
     /**
-     * @param type DB notifications.type 값 (예: MEMBER_PENDING)
+     * @param type DB notifications.type 값 (예: INVITE_EXPIRED)
      */
     public void save(Long userId, Long teamId, String type, Map<String, Object> payload) {
         jdbcClient.sql("""

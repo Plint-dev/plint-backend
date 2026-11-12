@@ -24,7 +24,7 @@ import com.plint.global.auth.Job;
 import com.plint.global.entity.BaseCreatedTimeEntity;
 
 /**
- * 팀 초대. 이메일을 넣으면 그 사람만, 비우면 링크를 연 누구나 수락할 수 있음 (수락하면 수락한 사람 이메일이 채워짐)
+ * 팀 초대. 이메일을 넣으면 그 사람만, 비우면 팀 도메인 메일 계정 누구나 수락할 수 있음 (수락하면 수락한 사람 이메일이 채워짐)
  */
 @Getter
 @Entity
@@ -99,14 +99,6 @@ public class TeamInvite extends BaseCreatedTimeEntity {
     public void resend(LocalDateTime now) {
         this.status = TeamInviteStatus.SENT;
         this.expiresAt = now.plus(VALIDITY);
-    }
-
-    public void approve() {
-        this.status = TeamInviteStatus.APPROVED;
-    }
-
-    public void reject() {
-        this.status = TeamInviteStatus.REJECTED;
     }
 
     public void cancel() {

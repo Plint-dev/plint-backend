@@ -121,15 +121,14 @@ class AuthLoginTest {
     }
 
     @Test
-    void 승인_대기_중이면_승인_대기_화면으로_보낸다() throws Exception {
+    void 내보낸_팀만_있으면_온보딩으로_보낸다() throws Exception {
         User user = verifiedUser();
-        long teamId = createTeam("test-pending");
-        addMember(teamId, user.getId(), "PENDING_APPROVAL");
+        long teamId = createTeam("test-removed");
+        addMember(teamId, user.getId(), "REMOVED");
 
         login(EMAIL, PASSWORD)
-                .andExpect(jsonPath("$.data.next").value("PENDING_APPROVAL"))
-                .andExpect(jsonPath("$.data.teamId").value(teamId))
-                .andExpect(jsonPath("$.data.projectId").doesNotExist());
+                .andExpect(jsonPath("$.data.next").value("ONBOARDING"))
+                .andExpect(jsonPath("$.data.teamId").doesNotExist());
     }
 
     @Test

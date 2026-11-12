@@ -10,7 +10,7 @@ import com.plint.global.auth.Field;
 import com.plint.global.auth.Job;
 
 public record TeamInviteCreateRequest(
-        @Email @Size(max = 255) String email, // 비우면 링크를 연 누구나 수락할 수 있는 초대
+        @Email @Size(max = 255) String email, // 비우면 링크만 만듦 (팀 도메인이 있을 때만, 그 도메인 메일 계정이 수락)
         List<Job> jobs,
         List<Field> fields,
         @NotNull Boolean sendMail // email이 없으면 무시

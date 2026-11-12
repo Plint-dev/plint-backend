@@ -1,5 +1,6 @@
 package com.plint.domain.team;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -68,6 +69,7 @@ class TeamApiTest {
         for (Long teamId : teamIds) {
             jdbcTemplate.update("DELETE FROM job_posts WHERE team_id = ?", teamId);
             jdbcTemplate.update("DELETE FROM projects WHERE team_id = ?", teamId);
+            jdbcTemplate.update("DELETE FROM team_invites WHERE team_id = ?", teamId);
             jdbcTemplate.update("DELETE FROM team_members WHERE team_id = ?", teamId);
             jdbcTemplate.update("DELETE FROM teams WHERE team_id = ?", teamId);
         }
@@ -94,6 +96,68 @@ class TeamApiTest {
                 """)
                 .andExpect(jsonPath("$.data.name").value("그로서리랩"))
                 .andExpect(jsonPath("$.data.next").value("WRITE_JOB_POST"));
+    }
+
+    @Test
+    void 팀을_만들_때_팀_도메인을_정할_수_있다() throws Exception {
+        long teamId = teamId(createTeam(owner, "{\"emailDomain\": \" @Company.CO.KR \"}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.emailDomain").value("company.co.kr")));
+
+        getTeam(owner, teamId).andExpect(jsonPath("$.data.emailDomain").value("company.co.kr"));
+        createTeam(owner, "{\"emailDomain\": \"\"}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.emailDomain").doesNotExist());
+    }
+
+    @Test
+    void 공용_메일_도메인은_팀_도메인으로_쓸_수_없다() throws Exception {
+        createTeam(owner, "{\"emailDomain\": \"gmail.com\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("TEAM_400_PUBLIC_EMAIL_DOMAIN"));
+        createTeam(owner, "{\"emailDomain\": \"@Naver.com\"}")
+                .andExpect(jsonPath("$.code").value("TEAM_400_PUBLIC_EMAIL_DOMAIN"));
+        createTeam(owner, "{\"emailDomain\": \"not a domain\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_400_VALIDATION"));
+
+        long teamId = teamId(createTeam(owner, "{}"));
+        update(owner, teamId, "emailDomain", "kakao.com")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("TEAM_400_PUBLIC_EMAIL_DOMAIN"));
+    }
+
+    @Test
+    void 대표_관리자만_팀_도메인을_바꾸거나_비운다() throws Exception {
+        long teamId = teamId(createTeam(owner, "{}"));
+        User admin = user("admin", "관리자");
+        addMember(teamId, admin, true);
+
+        update(owner, teamId, "emailDomain", "company.com")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.emailDomain").value("company.com"));
+        update(admin, teamId, "emailDomain", "other.com")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("COMMON_403_FORBIDDEN"));
+        // 다른 칸만 바꾸면 도메인은 그대로
+        update(owner, teamId, "name", "새 이름").andExpect(jsonPath("$.data.emailDomain").value("company.com"));
+
+        update(owner, teamId, "emailDomain", "")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.emailDomain").doesNotExist());
+        getTeam(owner, teamId).andExpect(jsonPath("$.data.emailDomain").doesNotExist());
+    }
+
+    @Test
+    void 팀_도메인을_비우면_메일_없는_링크_초대는_취소된다() throws Exception {
+        long teamId = teamId(createTeam(owner, "{\"emailDomain\": \"company.com\"}"));
+        inviteRaw(teamId, null);
+        inviteRaw(teamId, "jiwoo@company.com");
+
+        update(owner, teamId, "emailDomain", "").andExpect(status().isOk());
+
+        assertThat(jdbcTemplate.queryForList("SELECT status FROM team_invites WHERE team_id = ? ORDER BY team_invite_id",
+                String.class, teamId)).containsExactly("CANCELED", "SENT");
     }
 
     @Test
@@ -281,6 +345,13 @@ class TeamApiTest {
                 .header(HttpHeaders.AUTHORIZATION, bearer(user))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));
+    }
+
+    private void inviteRaw(long teamId, String email) {
+        jdbcTemplate.update("""
+                INSERT INTO team_invites (team_id, email, token, status, expires_at, created_at)
+                VALUES (?, ?, gen_random_uuid()::text, 'SENT', now() + interval '3 days', now())
+                """, teamId, email);
     }
 
     private long teamId(ResultActions result) throws Exception {
