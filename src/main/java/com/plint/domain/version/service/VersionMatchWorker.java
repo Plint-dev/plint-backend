@@ -36,7 +36,8 @@ import com.plint.infra.ai.OpenAiEmbeddingClient;
 
 /**
  * 새 큰 버전 분석 (VERSION_MATCH, #34): 나누기 → 안 바뀐 문단의 요구사항은 그대로 옮김 → 바뀐 문단만 요구사항 추출
- * → 남은 옛 문장과 유사도로 짝짓기 (0.9 이상 고친 것 / 0.6 미만 새 문장 · 지운 문장 / 중간은 LLM, 확신 0.8 미만은 사람 확인).
+ * → 남은 옛 문장과 유사도로 짝짓기 (0.9 이상 고친 것 / 0.6 미만 새 문장 · 지운 문장 / 중간은 일부만 고친 문장이면 고친 것,
+ * 나머지는 LLM, 확신 0.8 미만만 사람 확인).
  * 사람이 확인할 짝이 없으면 바로 확인 완료(DOC-13과 같은 처리), 있으면 MATCHING으로 두고 올린 사람에게 알림.
  * AI 호출 동안은 트랜잭션을 잡지 않음
  */
@@ -95,8 +96,11 @@ public class VersionMatchWorker {
             failedMessage = MATCH_FAILED;
             List<Revision> pool = carry.oldPool();
             Pairing pairing = VersionMatchPlan.pair(pool.stream().map(Revision::embedding).toList(), embeddings);
+            // 일부만 고친 문장은 LLM에 묻지 않고 같은 요구사항으로
             List<Pair> middle = pairing.pairs().stream()
                     .filter(pair -> pair.similarity() < VersionMatchPlan.SAME_THRESHOLD)
+                    .filter(pair -> !VersionMatchPlan.isLocalEdit(pool.get(pair.oldIndex()).text(),
+                            extracted.get(pair.newIndex()).text()))
                     .toList();
             List<Verdict> verdicts = middle.isEmpty() ? List.of() : versionMatchJudge.judge(middle.stream()
                     .map(pair -> new VersionMatchPrompt.Pair(extracted.get(pair.newIndex()).sectionTitle(),
