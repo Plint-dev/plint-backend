@@ -158,6 +158,35 @@ public class JobPostRepository {
     }
 
     /**
+     * 같은 팀의 공고 올리기를 차례로 (게시 중 공고가 동시에 두 개 생기지 않게)
+     */
+    public void lockTeam(Long teamId) {
+        jdbcClient.sql("SELECT team_id FROM teams WHERE team_id = :teamId FOR UPDATE")
+                .param("teamId", teamId)
+                .query(Long.class)
+                .optional();
+    }
+
+    /**
+     * 팀에 게시 중(OPEN이고 마감일이 지나지 않은) 공고가 있는지
+     *
+     * @param exceptPostId 올리려는 공고 자신 (작성이면 null)
+     */
+    public boolean hasOpenPost(Long teamId, LocalDate today, Long exceptPostId) {
+        return jdbcClient.sql("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM job_posts
+                            WHERE team_id = :teamId AND status = 'OPEN' AND (deadline IS NULL OR deadline >= :today)
+                              AND (CAST(:exceptId AS BIGINT) IS NULL OR job_post_id <> :exceptId))
+                        """)
+                .param("teamId", teamId)
+                .param("today", today)
+                .param("exceptId", exceptPostId)
+                .query(Boolean.class)
+                .single();
+    }
+
+    /**
      * 우리 팀 공고 (최근 순)
      */
     public List<Post> findByTeam(Long teamId) {

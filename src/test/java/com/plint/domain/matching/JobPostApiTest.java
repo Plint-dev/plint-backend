@@ -173,17 +173,60 @@ class JobPostApiTest {
                 .isZero();
     }
 
+    @Test
+    void 팀당_게시_중_공고는_하나만_올릴_수_있다() throws Exception {
+        long open = postId(body("QA", 10, "ONLINE", true));
+        create(owner, body("BACKEND", 10, "ONLINE", true)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MATCH_409_POST_ALREADY_OPEN"))
+                .andExpect(jsonPath("$.message").value("이미 게시된 공고가 존재합니다."));
+
+        // 임시 저장은 되지만 올릴 수는 없음
+        long draft = postId(body("BACKEND", 10, "ONLINE", false));
+        update(owner, draft, "{\"status\": \"OPEN\"}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MATCH_409_POST_ALREADY_OPEN"));
+        // 게시 중 공고 자신은 고칠 수 있음
+        update(owner, open, "{\"hoursPerWeek\": 8}").andExpect(status().isOk());
+
+        // 마감일이 지난 공고는 게시 중으로 보지 않음
+        jdbcTemplate.update("UPDATE job_posts SET deadline = ? WHERE job_post_id = ?", today().minusDays(1), open);
+        update(owner, draft, "{\"status\": \"OPEN\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("OPEN"));
+        // 마감하면 다시 올릴 수 있음
+        update(owner, draft, "{\"status\": \"CLOSED\"}").andExpect(status().isOk());
+        create(owner, body("BACKEND", 10, "ONLINE", true)).andExpect(status().isCreated());
+        // 다른 팀은 상관없음
+        postIdIn(team(owner, "반찬연구소"), body("QA", 10, "ONLINE", true));
+    }
+
+    @Test
+    void 올리는_공고는_기술_스택이_하나_이상_있어야_한다() throws Exception {
+        String noSkills = body("QA", 10, "ONLINE", true).replace("\"skills\": [\"테스트 설계\", \"Postman\"]", "\"skills\": [\" \"]");
+        create(owner, noSkills).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("필요한 기술 스택을 최소 1개 이상 추가해 주세요."));
+        create(owner, noSkills.replace("\"skills\": [\" \"], ", "")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("필요한 기술 스택을 최소 1개 이상 추가해 주세요."));
+
+        // 임시 저장은 비워도 되고, 올릴 때 검사
+        long draft = postId(noSkills.replace("\"publish\": true", "\"publish\": false"));
+        update(owner, draft, "{\"status\": \"OPEN\"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("필요한 기술 스택을 최소 1개 이상 추가해 주세요."));
+        update(owner, draft, "{\"status\": \"OPEN\", \"skills\": [\"Postman\"]}").andExpect(status().isOk());
+        // 올린 공고에서 모두 빼는 것도 안 됨
+        update(owner, draft, "{\"skills\": []}").andExpect(status().isBadRequest());
+    }
+
     // ---- MAT-03
 
     @Test
     void 목록은_모집_중인_공고를_내_프로필로_걸러_조건이_많이_맞는_순으로_보여준다() throws Exception {
-        long best = postId(body("QA", 10, "ONLINE", true));        // 4개 맞음
-        long fewer = postId(body("QA", 20, "OFFLINE", true));      // 역할 · 기술만
-        postId(body("DESIGN", 10, "ONLINE", true));                // 내 역할 아님 → 빠짐
-        long draft = postId(body("QA", 10, "ONLINE", false));      // 임시 저장 → 빠짐
-        long expired = postId(body("QA", 10, "ONLINE", true));
+        // 팀당 게시 중 공고는 하나라 팀을 나눠 올림
+        long best = postId(body("QA", 10, "ONLINE", true));                                  // 4개 맞음
+        long fewer = postIdIn(team(owner, "반찬연구소"), body("QA", 20, "OFFLINE", true));      // 역할 · 기술만
+        postIdIn(team(owner, "디자인랩"), body("DESIGN", 10, "ONLINE", true));                // 내 역할 아님 → 빠짐
+        long draft = postId(body("QA", 10, "ONLINE", false));                                // 임시 저장 → 빠짐
+        long expired = postIdIn(team(owner, "지난랩"), body("QA", 10, "ONLINE", true));
         jdbcTemplate.update("UPDATE job_posts SET deadline = ? WHERE job_post_id = ?", today().minusDays(1), expired);
-        long closed = postId(body("QA", 10, "ONLINE", true));
+        long closed = postIdIn(team(owner, "마감랩"), body("QA", 10, "ONLINE", true));
         update(owner, closed, "{\"status\": \"CLOSED\"}").andExpect(status().isOk());
 
         list(seeker, "")
@@ -276,6 +319,11 @@ class JobPostApiTest {
 
     private long postId(String body) throws Exception {
         return data(create(owner, body).andExpect(status().isCreated())).get("postId").asLong();
+    }
+
+    private long postIdIn(long otherTeamId, String body) throws Exception {
+        return data(perform(post("/api/v1/teams/" + otherTeamId + "/job-posts").contentType(MediaType.APPLICATION_JSON)
+                .content(body), owner).andExpect(status().isCreated())).get("postId").asLong();
     }
 
     private ResultActions create(User user, String body) throws Exception {

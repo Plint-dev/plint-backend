@@ -35,7 +35,8 @@ import com.plint.global.util.KstTime;
 
 /**
  * 팀원 모집 공고 (MAT-01 ~ 06). 작성 · 수정 · 삭제는 대표 관리자만.
- * 임시 저장(DRAFT)은 빈 칸을 허용하고 올린 공고(OPEN)는 필수 칸을 모두 채워야 함. 마감(CLOSED)한 공고는 고칠 수 없음.
+ * 임시 저장(DRAFT)은 빈 칸을 허용하고 올린 공고(OPEN)는 필수 칸(기술 스택 1개 이상 포함)을 모두 채워야 함. 마감(CLOSED)한 공고는 고칠 수 없음.
+ * 팀당 게시 중(OPEN · 마감일 전) 공고는 하나만.
  * 마감일이 지난 공고는 목록에서 빠짐 (상태는 그대로)
  */
 @Service
@@ -74,6 +75,9 @@ public class JobPostService {
                 request.periodEnd(), request.hoursPerWeek(), blankToNull(request.workType()), skills(request.skills()), questions(request.questions()),
                 Boolean.TRUE.equals(request.hasInterview()), request.deadline());
         validate(fields, roles, OPEN.equals(status), request.hasInterview() != null);
+        if (OPEN.equals(status)) {
+            requireNoOpenPost(teamId, null);
+        }
 
         Long postId = jobPostRepository.insert(teamId, fields, status);
         jobPostRepository.syncRoles(postId, roles);
@@ -233,6 +237,9 @@ public class JobPostService {
         if (!onlyClosing) {
             validate(fields, roles, !DRAFT.equals(status), true);
         }
+        if (OPEN.equals(status) && DRAFT.equals(post.status())) {
+            requireNoOpenPost(teamId, postId);
+        }
         if (request.roles() != null) {
             List<String> blocked = jobPostRepository.rolesWithApplications(postId, roles.keySet());
             if (!blocked.isEmpty()) {
@@ -313,8 +320,19 @@ public class JobPostService {
                 || !hasInterviewProvided) {
             throw invalid("진행 단계 · 기간 · 주당 시간 · 진행 방식 · 면접 여부 · 마감일을 모두 입력해 주세요.");
         }
+        if (fields.skills().isEmpty()) {
+            throw invalid("필요한 기술 스택을 최소 1개 이상 추가해 주세요.");
+        }
         if (fields.deadline().isBefore(LocalDate.now(KstTime.ZONE))) {
             throw invalid("마감일은 오늘 이후로 정해 주세요.");
+        }
+    }
+
+    // 팀당 게시 중 공고는 하나 (정책서 17b)
+    private void requireNoOpenPost(Long teamId, Long exceptPostId) {
+        jobPostRepository.lockTeam(teamId);
+        if (jobPostRepository.hasOpenPost(teamId, LocalDate.now(KstTime.ZONE), exceptPostId)) {
+            throw new BusinessException(ErrorCode.MATCH_409_POST_ALREADY_OPEN);
         }
     }
 

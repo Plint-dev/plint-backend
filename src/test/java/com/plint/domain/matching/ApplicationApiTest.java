@@ -100,7 +100,7 @@ class ApplicationApiTest {
                         {"roles": [{"role": "QA", "headcount": 1}, {"role": "BACKEND", "headcount": 1}],
                          "intro": "기획을 함께 검수할 QA를 찾아요.", "stage": "PLANNING",
                          "periodStart": "%s", "periodEnd": "%s", "hoursPerWeek": 10, "workType": "ONLINE",
-                         "questions": ["가장 기억에 남는 버그를 알려주세요."], "hasInterview": true,
+                         "skills": ["테스트 설계"], "questions": ["가장 기억에 남는 버그를 알려주세요."], "hasInterview": true,
                          "deadline": "%s", "publish": true}
                         """.formatted(today().plusDays(10), today().plusDays(40), today().plusDays(5))), owner))
                 .get("postId").asLong();
