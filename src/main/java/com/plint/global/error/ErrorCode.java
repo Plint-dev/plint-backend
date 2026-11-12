@@ -113,7 +113,12 @@ public enum ErrorCode {
     TASK_409_NOT_GENERATED(HttpStatus.CONFLICT, "AI 첫 태스크를 만든 뒤에 추가할 수 있습니다."),
     TASK_409_ALREADY_GENERATED(HttpStatus.CONFLICT, "이미 첫 태스크를 만들었습니다."),
     TASK_409_NO_DOCUMENT(HttpStatus.CONFLICT, "분석이 끝난 기획서가 없습니다."),
-    TASK_409_PR_NOT_MERGED(HttpStatus.CONFLICT, "연결된 PR이 모두 머지되어야 완료할 수 있습니다.");
+    TASK_409_PR_NOT_MERGED(HttpStatus.CONFLICT, "연결된 PR이 모두 머지되어야 완료할 수 있습니다."),
+    TASK_404_BATCH_NOT_FOUND(HttpStatus.NOT_FOUND, "갱신안을 찾을 수 없습니다."),
+    TASK_404_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "갱신안 항목을 찾을 수 없습니다."),
+    TASK_409_BATCH_APPLIED(HttpStatus.CONFLICT, "이미 적용한 갱신안입니다."),
+    TASK_409_CHECKS_REMAINING(HttpStatus.CONFLICT, "확인할 항목이 남아 있습니다."),
+    TASK_409_UNDO_EXPIRED(HttpStatus.CONFLICT, "되돌릴 수 있는 시간이 지났습니다.");
 
     // 도메인별 에러는 아래에 주석으로 구분해서 추가 (예: ISSUE_404_NOT_FOUND, ISSUE_409_ALREADY_DECIDED)
 
