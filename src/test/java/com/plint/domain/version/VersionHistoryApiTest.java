@@ -28,7 +28,7 @@ import com.plint.domain.user.repository.UserRepository;
 import com.plint.global.security.jwt.JwtTokenProvider;
 
 /**
- * 버전 비교 (DOC-14).
+ * 버전 비교 (DOC-14) · 버전 타임라인 (DOC-15).
  * v1(R-01 · R-02 · R-03) → v1.1(결정 I-01로 R-01 바뀜) → v2(R-02 바뀜, R-03 빠짐, R-04~R-09 새로 생김, I-02 찾음)
  */
 @SpringBootTest
@@ -190,6 +190,64 @@ class VersionHistoryApiTest {
         jdbcTemplate.update("UPDATE document_versions SET status = 'ANALYZING' WHERE document_version_id = ?", v2);
         compare(v1, v2, null, owner).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DOC_409_NOT_ANALYZED"));
+    }
+
+    @Test
+    void 타임라인은_버전_흐름과_결정의_버전별_상태를_계산한다() throws Exception {
+        jdbcTemplate.update("UPDATE issues SET created_at = '2026-10-02 10:00+09' WHERE project_id = ? AND issue_no = 1",
+                projectId);
+        long held = issue(4, "보류 이슈", v1, "HELD");
+        jdbcTemplate.update("UPDATE issues SET created_at = '2026-10-05 10:00+09' WHERE issue_id = ?", held);
+        decision(3, r3, "주문이 접수되면 푸시 알림을 보낸다.", "2026-10-14 15:00+09");
+        decision(5, r2, "취소 기한이 지나면 취소 버튼을 숨긴다.", "2026-10-14 16:00+09");
+
+        mockMvc.perform(get("/api/v1/projects/" + projectId + "/timeline").param("size", "2")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.versions.length()").value(3))
+                .andExpect(jsonPath("$.data.versions[0].version").value("v1"))
+                .andExpect(jsonPath("$.data.versions[0].date").value("2026-10-01"))
+                .andExpect(jsonPath("$.data.versions[0].requirementCount").value(3))
+                .andExpect(jsonPath("$.data.versions[0].openIssueCount").value(1))
+                .andExpect(jsonPath("$.data.versions[1].source").value("DECISION"))
+                .andExpect(jsonPath("$.data.versions[2].requirementCount").value(8))
+                .andExpect(jsonPath("$.data.versions[2].openIssueCount").value(2))
+                .andExpect(jsonPath("$.data.decisions.totalElements").value(3))
+                .andExpect(jsonPath("$.data.decisions.totalPages").value(2))
+                .andExpect(jsonPath("$.data.decisions.items.length()").value(2))
+                .andExpect(jsonPath("$.data.decisions.items[0].label").value("I-05"))
+                .andExpect(jsonPath("$.data.decisions.items[0].appliedVersion").value("v1.1"))
+                .andExpect(jsonPath("$.data.decisions.items[0].states['v1']").doesNotExist())
+                .andExpect(jsonPath("$.data.decisions.items[0].states['v1.1']").value("APPLIED"))
+                .andExpect(jsonPath("$.data.decisions.items[0].states['v2']").value("RECHECK"))
+                .andExpect(jsonPath("$.data.decisions.items[1].label").value("I-03"))
+                .andExpect(jsonPath("$.data.decisions.items[1].states['v2']").value("INVALID"));
+
+        mockMvc.perform(get("/api/v1/projects/" + projectId + "/timeline").param("page", "2").param("size", "2")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(jsonPath("$.data.decisions.items[0].label").value("I-01"))
+                .andExpect(jsonPath("$.data.decisions.items[0].decidedAt").value("2026-10-14"))
+                .andExpect(jsonPath("$.data.decisions.items[0].states['v2']").value("KEPT"))
+                .andExpect(jsonPath("$.data.decisions.hasNext").value(false));
+
+        mockMvc.perform(get("/api/v1/projects/" + projectId + "/timeline")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(developer)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/projects/" + projectId + "/timeline").param("size", "0")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isBadRequest());
+    }
+
+    // v1.1에 반영된 승인 결정
+    private void decision(int issueNo, long requirementId, String afterText, String decidedAt) {
+        long issueId = issue(issueNo, "결정 " + issueNo, v1, "APPLIED");
+        long decision = jdbcTemplate.queryForObject("""
+                INSERT INTO decisions (issue_id, result, reason, decided_by, applied_version_id, decided_at)
+                VALUES (?, 'APPROVED', '이유', ?, ?, CAST(? AS timestamptz)) RETURNING decision_id
+                """, Long.class, issueId, owner.getId(), v11, decidedAt);
+        jdbcTemplate.update("""
+                INSERT INTO decision_changes (decision_id, requirement_id, before_text, after_text) VALUES (?, ?, NULL, ?)
+                """, decision, requirementId, afterText);
     }
 
     private ResultActions compare(long from, long to, String kind, User user) throws Exception {
