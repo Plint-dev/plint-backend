@@ -218,7 +218,12 @@ class TaskUpdateApplyTest {
         handle(modifyInProgress, "{\"action\": \"KEEP_OVERLAP\"}").andExpect(status().isBadRequest());
         handle(modifyInProgress, "{\"action\": \"CHECKED\"}").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.remainingChecks").value(2));
+        // 태스크 직무는 개발 직무만
         handle(addNoAssignee, "{\"action\": \"CHECKED\", \"proposed\": {\"assigneeId\": %d, \"role\": \"QA\"}}"
+                .formatted(fullstack.getId())).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_400_VALIDATION"))
+                .andExpect(jsonPath("$.message").value("role은 FRONTEND / BACKEND 중에서 보내 주세요."));
+        handle(addNoAssignee, "{\"action\": \"CHECKED\", \"proposed\": {\"assigneeId\": %d, \"role\": null}}"
                 .formatted(fullstack.getId())).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("TASK_400_ROLE_REQUIRED"));
         handle(addNoAssignee, "{\"action\": \"CHECKED\", \"proposed\": {\"assigneeId\": %d, \"role\": \"BACKEND\"}}"

@@ -55,7 +55,6 @@ public class TaskUpdateService {
     static final String REVIEW_KIND = "reviewKind";
     static final String UNDO = "undo";
 
-    private static final Set<String> ROLES = Set.of("PLANNER", "FRONTEND", "BACKEND", "DESIGN", "QA");
     private static final Map<String, Set<String>> ACTIONS = Map.of(
             "IN_PROGRESS", Set.of("CHECKED", "KEEP"),
             "DONE_IMPACT", Set.of("CHECKED", "KEEP", "REWORK"),
@@ -365,8 +364,8 @@ public class TaskUpdateService {
         }
         if (sent.containsKey("role")) {
             Object role = sent.get("role");
-            if (role != null && !(role instanceof String s && ROLES.contains(s))) {
-                throw invalid("role은 PLANNER / FRONTEND / BACKEND / DESIGN / QA 중에서 보내 주세요.");
+            if (role != null && !(role instanceof String s && DevRoles.contains(s))) {
+                throw invalid("role은 FRONTEND / BACKEND 중에서 보내 주세요.");
             }
             proposed.put("role", role);
         }

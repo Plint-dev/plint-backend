@@ -20,7 +20,8 @@ final class TaskGeneratePrompt {
             - requirement: 그 태스크가 나온 요구사항 번호를 입력 그대로 (예: "R-03")
             - title: 무엇을 만드는지 30자 안의 한 줄 (예: "가입 폼 UI", "가입 API", "가입 흐름 QA")
             - description: 완료 조건을 한두 문장으로. 요구사항 문장의 숫자 · 조건을 그대로 쓴다
-            - role: 그 작업을 맡을 직무. 팀 직무 목록 중에서 고른다. 목록에 맞는 직무가 없으면 가장 가까운 직무
+            - role: 그 작업을 맡을 개발 직무. FRONTEND(화면 · 클라이언트) / BACKEND(서버 · API · 데이터) 중 하나만 고른다.
+              기획 · 디자인 · QA는 태스크로 만들지 않는다. 팀 직무 목록에 있는 직무를 먼저 고른다
             - days: 한 사람이 끝내는 데 드는 예상 작업일 수 (1~10의 정수)
             요구사항에 없는 기능을 지어내지 않는다. 같은 작업을 두 요구사항에 중복해서 만들지 않는다.
             문장은 모두 한국어로 짧게 쓴다.
@@ -42,7 +43,7 @@ final class TaskGeneratePrompt {
                                             "title", Map.of("type", "string"),
                                             "description", Map.of("type", "string"),
                                             "role", Map.of("type", "string", "enum",
-                                                    List.of("FRONTEND", "BACKEND", "DESIGN", "QA", "PLANNER")),
+                                                    DevRoles.ALL),
                                             "days", Map.of("type", "integer"))))));
 
     record Requirement(String label, List<String> fields, String priority, String text) {
@@ -50,7 +51,7 @@ final class TaskGeneratePrompt {
 
     static String user(List<Requirement> requirements, List<String> roles) {
         StringBuilder text = new StringBuilder();
-        text.append("팀 직무: ").append(roles.isEmpty() ? "(없음)" : String.join(", ", roles)).append("\n\n요구사항:\n");
+        text.append("팀 개발 직무: ").append(roles.isEmpty() ? "(없음)" : String.join(", ", roles)).append("\n\n요구사항:\n");
         for (Requirement requirement : requirements) {
             text.append(requirement.label());
             if (requirement.fields() != null && !requirement.fields().isEmpty()) {

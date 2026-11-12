@@ -3,7 +3,6 @@ package com.plint.domain.task.service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -28,7 +27,6 @@ public class TaskUpdateGenerator {
 
     private static final int CHUNK = 10;
     private static final long MAX_TOKENS = 6_000;
-    private static final Set<String> ROLES = Set.of("FRONTEND", "BACKEND", "DESIGN", "QA", "PLANNER");
     private static final int TITLE_LIMIT = 200;
     private static final int MAX_DAYS = 10;
 
@@ -84,7 +82,7 @@ public class TaskUpdateGenerator {
             String role = item.path("role").asString("");
             String reason = item.path("reason").asString("").strip();
             if ("ADD".equals(action)) {
-                if (title.isEmpty() || !ROLES.contains(role)) {
+                if (title.isEmpty() || !DevRoles.contains(role)) {
                     continue;
                 }
                 proposals.add(new Proposal(action, requirement, null, title, blankToNull(description), role,
@@ -100,7 +98,9 @@ public class TaskUpdateGenerator {
                     || ("MODIFY".equals(action) && title.isEmpty())) {
                 continue;
             }
-            proposals.add(new Proposal(action, requirement, task, title, blankToNull(description), task.role(), 0,
+            // 개발 직무가 아닌 옛 태스크의 직무는 비움
+            String taskRole = DevRoles.contains(task.role()) ? task.role() : null;
+            proposals.add(new Proposal(action, requirement, task, title, blankToNull(description), taskRole, 0,
                     blankToNull(reason)));
         }
         return proposals;

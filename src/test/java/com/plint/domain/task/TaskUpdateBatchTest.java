@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -147,7 +149,9 @@ class TaskUpdateBatchTest {
             {"items": [
               {"requirement": "R-01", "action": "MODIFY", "task": "T-01", "title": "가입 폼 UI (20초)", "description": "20초 안에 끝나는 폼", "role": "FRONTEND", "days": 0, "reason": "기준이 20초로 바뀜"},
               {"requirement": "R-01", "action": "ADD", "task": "", "title": "가입 시간 측정", "description": "가입 시간 로그", "role": "BACKEND", "days": 2, "reason": "20초 확인"},
-              {"requirement": "R-01", "action": "DELETE", "task": "T-09", "title": "", "description": "", "role": "BACKEND", "days": 0, "reason": "없는 태스크"}
+              {"requirement": "R-01", "action": "DELETE", "task": "T-09", "title": "", "description": "", "role": "BACKEND", "days": 0, "reason": "없는 태스크"},
+              {"requirement": "R-01", "action": "ADD", "task": "", "title": "가입 정책 문서", "description": "정책 정리", "role": "PLANNER", "days": 1, "reason": "개발 직무 아님"},
+              {"requirement": "R-01", "action": "ADD", "task": "", "title": "가입 QA", "description": "20초 확인", "role": "QA", "days": 1, "reason": "개발 직무 아님"}
             ]}
             """;
 
@@ -170,7 +174,9 @@ class TaskUpdateBatchTest {
                 SELECT change_type, task_id, requirement_id, status, proposed::text AS proposed FROM task_update_items
                 WHERE task_update_batch_id = ? ORDER BY task_update_item_id
                 """, batchId);
+        // 개발 직무(FRONTEND · BACKEND)가 아닌 ADD는 버림, AI에는 팀의 개발 직무만 보여 줌
         assertThat(items).extracting(item -> item.get("change_type")).containsExactly("DELETE", "MODIFY", "ADD");
+        verify(claudeClient).askJson(anyString(), contains("팀 개발 직무: FRONTEND, BACKEND\n"), anyMap(), anyLong());
         assertThat(items.get(0)).containsEntry("task_id", t2).containsEntry("status", "PENDING");
         assertThat(items.get(1)).containsEntry("task_id", t1);
         assertThat((String) items.get(1).get("proposed")).contains("가입 폼 UI (20초)").contains("\"before\"");

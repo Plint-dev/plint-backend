@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -158,11 +160,12 @@ class TaskGenerateApiTest {
                 SELECT task_no, title, role, assignee_id, start_date, period_confirmed, created_via FROM tasks
                 WHERE project_id = ? ORDER BY task_no
                 """, projectId);
-        assertThat(tasks).hasSize(3);
+        // QA는 개발 직무가 아니라 버림, AI에는 팀의 개발 직무만 보여 줌
+        assertThat(tasks).hasSize(2);
+        verify(claudeClient).askJson(anyString(), contains("팀 개발 직무: FRONTEND, BACKEND\n"), anyMap(), anyLong());
         assertThat(tasks.get(0)).containsEntry("title", "가입 폼 UI").containsEntry("assignee_id", frontend.getId())
                 .containsEntry("period_confirmed", false).containsEntry("created_via", "AI");
         assertThat(tasks.get(1)).containsEntry("assignee_id", fullstack.getId());
-        assertThat(tasks.get(2)).containsEntry("role", "QA").containsEntry("assignee_id", qa.getId());
         assertThat(tasks).allSatisfy(task -> assertThat(task.get("start_date")).isNotNull());
 
         generate(frontend).andExpect(status().isConflict())
@@ -191,7 +194,7 @@ class TaskGenerateApiTest {
                 .andExpect(status().isAccepted())).get("jobId").asLong();
         assertThat(waitForJob(retried)).isEqualTo("DONE");
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM tasks WHERE project_id = ?", Integer.class,
-                projectId)).isEqualTo(3);
+                projectId)).isEqualTo(2);
     }
 
     @Test

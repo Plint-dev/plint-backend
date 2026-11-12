@@ -3,7 +3,6 @@ package com.plint.domain.task.service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -25,7 +24,6 @@ public class TaskGenerator {
 
     static final int CHUNK = 20;
     private static final long MAX_TOKENS = 6_000;
-    private static final Set<String> ROLES = Set.of("FRONTEND", "BACKEND", "DESIGN", "QA", "PLANNER");
     private static final int TITLE_LIMIT = 200;
     private static final int MAX_DAYS = 10;
 
@@ -76,7 +74,7 @@ public class TaskGenerator {
             Long requirementId = ids.get(item.path("requirement").asString("").strip());
             String title = item.path("title").asString("").strip();
             String role = item.path("role").asString("");
-            if (requirementId == null || title.isEmpty() || !ROLES.contains(role)) {
+            if (requirementId == null || title.isEmpty() || !DevRoles.contains(role)) {
                 continue;
             }
             String description = item.path("description").asString("").strip();
