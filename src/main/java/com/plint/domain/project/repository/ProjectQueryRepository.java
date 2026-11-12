@@ -1,5 +1,8 @@
 package com.plint.domain.project.repository;
 
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -9,6 +12,7 @@ import org.springframework.stereotype.Repository;
 
 import com.plint.domain.project.dto.HomeResponse.ChangeNotice;
 import com.plint.domain.project.dto.HomeResponse.IssueToDecide;
+import com.plint.domain.project.dto.HomeResponse.NextInterview;
 import com.plint.domain.project.dto.HomeResponse.OpinionRequest;
 import com.plint.domain.project.dto.HomeResponse.Recruiting;
 import com.plint.domain.project.dto.ProjectSummaryResponse;
@@ -19,6 +23,8 @@ import com.plint.domain.project.dto.ProjectSummaryResponse;
 @Repository
 @RequiredArgsConstructor
 public class ProjectQueryRepository {
+
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     private final JdbcClient jdbcClient;
 
@@ -129,9 +135,34 @@ public class ProjectQueryRepository {
                         """)
                 .param("teamId", teamId)
                 .query((rs, rowNum) -> new Recruiting(
-                        rs.getInt("open_posts"), rs.getInt("new_applicants"), rs.getInt("interviews_today")))
+                        rs.getInt("open_posts"), rs.getInt("new_applicants"), rs.getInt("interviews_today"), null))
                 .optional()
-                .filter(recruiting -> recruiting.openPosts() > 0);
+                .filter(recruiting -> recruiting.openPosts() > 0)
+                .map(recruiting -> new Recruiting(recruiting.openPosts(), recruiting.newApplicants(),
+                        recruiting.interviewsToday(), findNextInterview(teamId).orElse(null)));
+    }
+
+    /**
+     * 지금 이후 확정된(SELECTED) 가장 가까운 면접. 면접관 = 그 면접 일정을 만든 사람
+     */
+    public Optional<NextInterview> findNextInterview(Long teamId) {
+        return jdbcClient.sql("""
+                        SELECT s.start_at, a.profile_snapshot ->> 'name' AS applicant, r.role, s.mode, s.location,
+                               ARRAY(SELECT DISTINCT u.name FROM events e JOIN users u ON u.user_id = e.owner_id
+                                     WHERE e.interview_slot_id = s.interview_slot_id) AS attendees
+                        FROM interview_slots s
+                        JOIN applications a ON a.application_id = s.application_id
+                        JOIN job_post_roles r ON r.job_post_role_id = a.job_post_role_id
+                        JOIN job_posts jp ON jp.job_post_id = r.job_post_id
+                        WHERE jp.team_id = :teamId AND s.status = 'SELECTED' AND s.start_at >= now()
+                        ORDER BY s.start_at LIMIT 1
+                        """)
+                .param("teamId", teamId)
+                .query((rs, rowNum) -> new NextInterview(
+                        rs.getObject("start_at", OffsetDateTime.class).atZoneSameInstant(KST).toOffsetDateTime(),
+                        rs.getString("applicant"), rs.getString("role"), rs.getString("mode"), rs.getString("location"),
+                        List.of((String[]) rs.getArray("attendees").getArray())))
+                .optional();
     }
 
     private static final String OPEN_ISSUE = "i.status IN ('DISCUSSION', 'REQUESTING', 'HELD')";
@@ -152,7 +183,18 @@ public class ProjectQueryRepository {
                                (SELECT COUNT(*) FROM tasks t
                                 WHERE t.requirement_id IN (SELECT ir.requirement_id FROM issue_requirements ir
                                                            WHERE ir.issue_id = i.issue_id)
-                                  AND t.status IN ('TODO', 'IN_PROGRESS')) AS blocked
+                                  AND t.status IN ('TODO', 'IN_PROGRESS')) AS blocked,
+                               (SELECT rr.section_title FROM issue_requirements ir
+                                JOIN requirements r ON r.requirement_id = ir.requirement_id
+                                JOIN requirement_revisions rr ON rr.requirement_id = r.requirement_id
+                                JOIN document_versions v ON v.document_version_id = rr.document_version_id
+                                WHERE ir.issue_id = i.issue_id
+                                ORDER BY v.major DESC, v.minor DESC, r.req_no LIMIT 1) AS section,
+                               ARRAY(SELECT u.name FROM opinion_requests req
+                                     JOIN opinions o ON o.opinion_request_id = req.opinion_request_id
+                                     JOIN users u ON u.user_id = o.user_id
+                                     WHERE req.issue_id = i.issue_id AND o.answered_at IS NULL
+                                     ORDER BY o.opinion_id) AS waiting
                         FROM issues i
                         WHERE i.project_id = :projectId AND %s
                         ORDER BY i.deadline NULLS LAST, i.issue_no DESC
@@ -163,7 +205,8 @@ public class ProjectQueryRepository {
                 .query((rs, rowNum) -> new IssueToDecide(rs.getLong("issue_id"), "I-%02d".formatted(rs.getInt("issue_no")),
                         rs.getString("title"), rs.getString("issue_type"), rs.getString("detect_type"),
                         rs.getString("severity"), rs.getDate("deadline") == null ? null : rs.getDate("deadline").toLocalDate(),
-                        rs.getInt("options"), rs.getInt("answered"), rs.getInt("requested"), rs.getInt("blocked")))
+                        rs.getInt("options"), rs.getInt("answered"), rs.getInt("requested"), rs.getInt("blocked"),
+                        rs.getString("section"), List.of((String[]) rs.getArray("waiting").getArray())))
                 .list();
     }
 
@@ -220,5 +263,55 @@ public class ProjectQueryRepository {
                         rs.getDate("deadline") == null ? null : rs.getDate("deadline").toLocalDate(),
                         rs.getBoolean("answered")))
                 .list();
+    }
+
+    /**
+     * 요약 · 팀 진행 상황 (02c)에 쓰는 프로젝트 이슈 · 태스크 수
+     *
+     * @param blockedTasks 결정 대기 이슈가 걸린 요구사항의 열린 태스크
+     */
+    public record Counts(int openIssues, int totalIssues, int blockedTasks, int doneTasks, int totalTasks) {
+    }
+
+    public Counts countProgress(Long projectId) {
+        return jdbcClient.sql("""
+                        SELECT (SELECT COUNT(*) FROM issues i WHERE i.project_id = :projectId AND %1$s) AS open_issues,
+                               (SELECT COUNT(*) FROM issues i WHERE i.project_id = :projectId) AS total_issues,
+                               (SELECT COUNT(*) FROM tasks t
+                                WHERE t.project_id = :projectId AND t.status IN ('TODO', 'IN_PROGRESS')
+                                  AND EXISTS (SELECT 1 FROM issue_requirements ir JOIN issues i ON i.issue_id = ir.issue_id
+                                              WHERE ir.requirement_id = t.requirement_id AND %1$s)) AS blocked_tasks,
+                               (SELECT COUNT(*) FROM tasks t WHERE t.project_id = :projectId AND t.status = 'DONE') AS done_tasks,
+                               (SELECT COUNT(*) FROM tasks t WHERE t.project_id = :projectId AND t.status <> 'CANCELED')
+                                   AS total_tasks
+                        """.formatted(OPEN_ISSUE))
+                .param("projectId", projectId)
+                .query((rs, rowNum) -> new Counts(rs.getInt("open_issues"), rs.getInt("total_issues"),
+                        rs.getInt("blocked_tasks"), rs.getInt("done_tasks"), rs.getInt("total_tasks")))
+                .single();
+    }
+
+    /**
+     * @param fileName PDF 파일 이름 (붙여넣었으면 null)
+     */
+    public record FirstDocument(String fileName, LocalDate uploadedAt) {
+    }
+
+    public Optional<FirstDocument> findFirstDocument(Long projectId) {
+        return jdbcClient.sql("""
+                        SELECT file_name, created_at FROM document_versions WHERE project_id = :projectId
+                        ORDER BY major, minor LIMIT 1
+                        """)
+                .param("projectId", projectId)
+                .query((rs, rowNum) -> new FirstDocument(rs.getString("file_name"),
+                        rs.getObject("created_at", OffsetDateTime.class).atZoneSameInstant(KST).toLocalDate()))
+                .optional();
+    }
+
+    public int countInvites(Long teamId) {
+        return jdbcClient.sql("SELECT COUNT(*) FROM team_invites WHERE team_id = :teamId")
+                .param("teamId", teamId)
+                .query(Integer.class)
+                .single();
     }
 }
