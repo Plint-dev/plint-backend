@@ -166,6 +166,14 @@ class VersionHistoryApiTest {
                 .andExpect(jsonPath("$.data.newIssues[0].label").value("I-02"))
                 .andExpect(jsonPath("$.data.newIssues[0].version").value("v2"));
 
+        mockMvc.perform(get("/api/v1/projects/" + projectId + "/compare")
+                        .param("from", String.valueOf(v1))
+                        .param("to", String.valueOf(v2))
+                        .param("all", "true")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(jsonPath("$.data.steps[1].rows.length()").value(8))
+                .andExpect(jsonPath("$.data.steps[1].more").value(0));
+
         compare(v11, v2, "DELETED", owner)
                 .andExpect(jsonPath("$.data.steps.length()").value(1))
                 .andExpect(jsonPath("$.data.steps[0].counts.added").value(6))
