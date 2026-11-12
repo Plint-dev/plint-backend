@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.plint.domain.version.dto.MatchAcceptAiResponse;
 import com.plint.domain.version.dto.MatchChoiceRequest;
 import com.plint.domain.version.dto.MatchChoiceResponse;
 import com.plint.domain.version.dto.MatchCompleteResponse;
@@ -88,6 +89,20 @@ public class VersionController {
                                                    @RequestBody MatchChoiceRequest request) {
         return ApiResponse.success(versionMatchService.choose(loginUser.id(), matchId,
                 request == null ? null : request.finalChoice()));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.DOC_404_VERSION_NOT_FOUND,
+            ErrorCode.DOC_409_MATCH_LOCKED,
+            ErrorCode.DOC_409_NOT_ANALYZED})
+    @Operation(summary = "AI 추천 한 번에 적용 (DOC-16)",
+            description = "관리자 기획자만. 아직 고르지 않은(finalChoice가 null) 확인 항목 전부를 finalChoice = aiChoice로 정함. "
+                    + "이미 고른 항목은 그대로. 확인 마치기는 하지 않으므로 이어서 DOC-13을 부름")
+    @PostMapping("/versions/{versionId}/matches/accept-ai")
+    public ApiResponse<MatchAcceptAiResponse> acceptAi(@AuthenticationPrincipal LoginUser loginUser,
+                                                       @PathVariable Long versionId) {
+        return ApiResponse.success(versionMatchService.acceptAi(loginUser.id(), versionId));
     }
 
     @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
