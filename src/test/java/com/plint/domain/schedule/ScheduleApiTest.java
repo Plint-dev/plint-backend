@@ -244,6 +244,10 @@ class ScheduleApiTest {
         create(planner, event("회의", "TEAM", "11:00", "10:00")).andExpect(status().isBadRequest());
         create(planner, event("회의", "ALL", null, null)).andExpect(status().isBadRequest());
         create(planner, event(" ", "TEAM", null, null)).andExpect(status().isBadRequest());
+        // 제목은 100자까지
+        create(planner, event("가".repeat(101), "TEAM", null, null)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("제목을 1 ~ 100자로 입력해 주세요."));
+        create(planner, event("가".repeat(100), "TEAM", null, null)).andExpect(status().isCreated());
         create(planner, event("회의", "TEAM", null, null).replace("\"endDate\": \"" + DAY, "\"endDate\": \"2026-11-01"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("끝나는 날짜는 시작 날짜보다 빠를 수 없습니다."));
