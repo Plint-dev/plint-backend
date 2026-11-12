@@ -2,7 +2,10 @@ package com.plint.domain.issue;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -288,6 +291,26 @@ class IssueApiTest {
         list(qa, "?size=1&page=2")
                 .andExpect(jsonPath("$.data.items[*].issueId", contains((int) late)))
                 .andExpect(jsonPath("$.data.totalPages").value(3));
+    }
+
+    @Test
+    void 의견_요청_중_탭은_REQUESTING_이슈만_돌려준다() throws Exception {
+        long requesting = data(create(owner, "{\"title\": \"의견 받는 중\", \"issueType\": \"POLICY\"}")).get("issueId").asLong();
+        long aiRequesting = data(create(owner, "{\"title\": \"AI 의견 받는 중\", \"issueType\": \"DEV\"}")).get("issueId").asLong();
+        data(create(qa, "{\"title\": \"논의 중\", \"issueType\": \"DEV\"}"));
+        jdbcTemplate.update("UPDATE issues SET status = 'REQUESTING' WHERE issue_id IN (?, ?)", requesting, aiRequesting);
+        jdbcTemplate.update("UPDATE issues SET source = 'AI', requester_id = NULL WHERE issue_id = ?", aiRequesting);
+
+        list(owner, "?tab=REQUESTING")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tabs.REQUESTING").value(2))
+                .andExpect(jsonPath("$.data.tabs.PENDING").value(3))
+                .andExpect(jsonPath("$.data.items[*].issueId", containsInAnyOrder((int) requesting, (int) aiRequesting)))
+                .andExpect(jsonPath("$.data.items[*].status", everyItem(is("REQUESTING"))));
+        list(owner, "?tab=REQUESTING&source=AI")
+                .andExpect(jsonPath("$.data.tabs.REQUESTING").value(1))
+                .andExpect(jsonPath("$.data.items[*].issueId", contains((int) aiRequesting)));
+        list(owner, "?tab=REQUESTING&q=논의").andExpect(jsonPath("$.data.tabs.REQUESTING").value(0));
     }
 
     @Test

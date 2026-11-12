@@ -49,7 +49,7 @@ import com.plint.global.util.KstTime;
 public class IssueService {
 
     private static final Set<String> OPEN = Set.of("DISCUSSION", "REQUESTING", "HELD");
-    private static final Set<String> TABS = Set.of("PENDING", "MINE", "REQUESTED_TO_ME", "ALL");
+    private static final List<String> TABS = List.of("PENDING", "REQUESTING", "MINE", "REQUESTED_TO_ME", "ALL");
     private static final Set<String> SOURCES = Set.of("AI", "FEEDBACK", "MANUAL");
     private static final int TITLE_LIMIT = 200;
     private static final int MAX_REQUIREMENTS = 5;
@@ -72,7 +72,7 @@ public class IssueService {
     public IssueListResponse list(Long userId, Long projectId, ListQuery query) {
         teamPermission.requireProjectMember(userId, projectId);
         if (!TABS.contains(query.tab())) {
-            throw invalid("tab은 PENDING / MINE / REQUESTED_TO_ME / ALL 중에서 보내 주세요.");
+            throw invalid("tab은 PENDING / REQUESTING / MINE / REQUESTED_TO_ME / ALL 중에서 보내 주세요.");
         }
         if (query.source() != null && !SOURCES.contains(query.source())) {
             throw invalid("source는 AI / FEEDBACK / MANUAL 중에서 보내 주세요.");
@@ -89,7 +89,7 @@ public class IssueService {
                 .filter(row -> tokens.stream().allMatch(token -> matches(row, token)))
                 .toList();
         Map<String, Integer> tabs = new LinkedHashMap<>();
-        for (String tab : List.of("PENDING", "MINE", "REQUESTED_TO_ME", "ALL")) {
+        for (String tab : TABS) {
             tabs.put(tab, (int) filtered.stream().filter(tab(tab, userId)).count());
         }
         List<Row> rows = filtered.stream()
@@ -251,6 +251,7 @@ public class IssueService {
     private static Predicate<Row> tab(String tab, Long userId) {
         return switch (tab) {
             case "PENDING" -> row -> OPEN.contains(row.status());
+            case "REQUESTING" -> row -> "REQUESTING".equals(row.status());
             case "MINE" -> row -> userId.equals(row.requesterId());
             case "REQUESTED_TO_ME" -> Row::requestedToMe;
             default -> row -> true;
