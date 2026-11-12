@@ -1,0 +1,77 @@
+name: Deploy
+
+# main의 CI(빌드 · 테스트)가 통과하면 Docker 이미지를 만들어 운영 서버(plint.site)의 app 컨테이너를 바꿈
+# 서버(메모리 2GB)에서 Gradle 빌드를 하지 않도록 이미지는 여기서 만들고, SSH로 넘겨 서버의 deploy.sh가 올림
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 배포가 겹치지 않게 하나씩. 진행 중인 배포는 끊지 않고 끝까지
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # CI가 main push에서 통과했을 때만 (수동 실행은 지금 main 그대로)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://plint.site
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 이미지 빌드
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          tags: plint-backend:latest
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 배포 전용 키 (서버에서 deploy.sh만 실행되게 제한됨)
+      - name: SSH 키 준비
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: 서버에 올리기
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          docker save plint-backend:latest | gzip \
+            | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+                -o ServerAliveInterval=30 "ubuntu@${DEPLOY_HOST}"
+
+      # 앱이 받으면 GITHUB_* 에러 코드, 예전 버전이거나 안 떴으면 다른 응답
+      - name: 배포 확인
+        run: |
+          body=$(curl -sS --retry 3 --retry-delay 5 -X POST https://plint.site/api/v1/webhooks/github)
+          echo "$body"
+          echo "$body" | grep -q '"code":"GITHUB_'
+
+      - name: SSH 키 지우기
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
