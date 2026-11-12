@@ -30,7 +30,7 @@ public class ScheduleService {
 
     static final int MAX_MONTHS = 6;
     private static final Set<String> VISIBILITIES = Set.of("TEAM", "PERSONAL");
-    private static final int TITLE_LIMIT = 200;
+    private static final int TITLE_LIMIT = 100;
     private static final int MEMO_LIMIT = 2000;
 
     private final ScheduleRepository scheduleRepository;
