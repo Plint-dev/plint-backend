@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -69,12 +70,25 @@ class VersionMatchApiTest {
             픽업 30분 전에 알림을 보낸다.
             """;
 
+    // 2. 주문의 버튼 문장에서 "취소"만 지움 (일부만 고친 문장)
+    private static final String V2_TRIM = """
+            1. 개요
+            반찬 픽업 예약 앱이다.
+            2. 주문
+            결제한 주문은 픽업 1시간 전까지 무료로 취소할 수 있다. 픽업 2시간이 지나면 버튼을 숨긴다.
+            3. 회원
+            회원은 이메일로 가입한다.
+            4. 알림
+            픽업 30분 전에 알림을 보낸다.
+            """;
+
     private static final String CANCEL_V1 = "결제한 주문은 픽업 2시간 전까지 무료로 취소할 수 있다.";
     private static final String HIDE_V1 = "픽업 2시간이 지나면 취소 버튼을 숨긴다.";
     private static final String MEMBER = "회원은 이메일로 가입한다.";
     private static final String CANCEL_V2 = "결제한 주문은 픽업 1시간 전까지 무료로 취소할 수 있다.";
     private static final String HIDE_V2 = "픽업 1시간이 지나면 취소 버튼을 비활성으로 둔다.";
     private static final String NOTICE = "픽업 30분 전에 알림을 보낸다.";
+    private static final String HIDE_TRIM = "픽업 2시간이 지나면 버튼을 숨긴다.";
 
     // 취소 문장끼리는 거의 같고(0.99, 바로 고친 것), 버튼 문장끼리는 애매하게(0.71, LLM에 물음), 나머지는 서로 다름
     private static final Map<String, float[]> VECTORS = Map.of(
@@ -82,6 +96,7 @@ class VersionMatchApiTest {
             CANCEL_V2, vector(1, 0.1f, 0, 0, 0, 0),
             HIDE_V1, vector(0, 0, 1, 0, 0, 0),
             HIDE_V2, vector(0, 0, 1, 1, 0, 0),
+            HIDE_TRIM, vector(0, 0, 1, 1, 0, 0),
             MEMBER, vector(0, 0, 0, 0, 1, 0),
             NOTICE, vector(0, 0, 0, 0, 0, 1));
 
@@ -254,6 +269,32 @@ class VersionMatchApiTest {
 
         choose(matchId, "SAME_EDITED").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DOC_409_MATCH_LOCKED"));
+    }
+
+    @Test
+    void 문장_일부만_지운_짝은_AI에_묻지_않고_같은_요구사항으로_본다() throws Exception {
+        when(claudeClient.askJson(anyString(), contains("2시간이 지나면 버튼을"), anyMap(), anyLong())).thenReturn("""
+                {"requirements": [
+                  {"text": "%s", "sentences": [2], "fields": ["POLICY"], "priority": "MUST"},
+                  {"text": "%s", "sentences": [3], "fields": ["UX"], "priority": "SHOULD"}]}
+                """.formatted(CANCEL_V2, HIDE_TRIM));
+        long v2 = data(upload(V2_TRIM)).get("versionId").asLong();
+
+        assertThat(waitForJob(analyze(v2).get("jobId").asLong())).isEqualTo("DONE");
+        // 유사도는 애매(0.71)하지만 앞 · 뒤가 그대로라 사람 확인 없이 바로 완료
+        verify(claudeClient, never()).askJson(anyString(), contains("[짝 1]"), anyMap(), anyLong());
+        assertThat(versionStatus(v2)).isEqualTo("READY");
+        assertThat(revisionText(requirementId(2), v2)).isEqualTo(HIDE_TRIM);
+    }
+
+    @Test
+    void AI가_조금_덜_확신해도_기준_0점7_이상이면_사람_확인_없이_완료한다() throws Exception {
+        judgeMatch("SAME_EDITED", 0.75);
+        long v2 = data(upload(V2)).get("versionId").asLong();
+
+        assertThat(waitForJob(analyze(v2).get("jobId").asLong())).isEqualTo("DONE");
+        assertThat(versionStatus(v2)).isEqualTo("READY");
+        assertThat(revisionText(requirementId(2), v2)).isEqualTo(HIDE_V2);
     }
 
     @Test
