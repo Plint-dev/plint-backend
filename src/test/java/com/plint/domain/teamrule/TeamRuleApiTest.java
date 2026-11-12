@@ -225,6 +225,33 @@ class TeamRuleApiTest {
     }
 
     @Test
+    void 같은_팀에_같은_문장의_규칙은_추가하거나_고칠_수_없다() throws Exception {
+        JsonNode first = data(create(owner, "{\"content\": \"" + RULE + "\"}"));
+        long ruleId = first.get("ruleId").asLong();
+        waitForJob(first.get("recheckJobs").get(0).get("jobId").asLong());
+
+        // 앞뒤 · 연속 공백만 다르면 같은 규칙
+        String spaced = "  " + RULE.replace(" ", "   ") + " ";
+        create(owner, "{\"content\": \"" + spaced + "\", \"category\": \"LEGAL\"}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RULE_409_DUPLICATE"))
+                .andExpect(jsonPath("$.message").value("이미 등록된 팀 규칙입니다."));
+
+        JsonNode other = data(create(owner, "{\"content\": \"탈퇴한 회원의 개인정보는 즉시 지운다.\"}")
+                .andExpect(status().isCreated()));
+        long otherId = other.get("ruleId").asLong();
+        waitForJob(other.get("recheckJobs").get(0).get("jobId").asLong());
+        update(owner, otherId, "{\"content\": \"" + spaced + "\"}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RULE_409_DUPLICATE"));
+        // 자기 문장의 공백만 바꾸거나 끄고 켜는 것은 됨
+        update(owner, ruleId, "{\"content\": \"" + spaced + "\", \"active\": false}").andExpect(status().isOk());
+
+        // 지운 규칙과는 겹쳐도 됨
+        perform(delete("/api/v1/rules/" + ruleId), owner).andExpect(status().isOk());
+        JsonNode again = data(create(owner, "{\"content\": \"" + RULE + "\"}").andExpect(status().isCreated()));
+        waitForJob(again.get("recheckJobs").get(0).get("jobId").asLong());
+    }
+
+    @Test
     void 실패한_재검사는_다시_시도할_수_있다() throws Exception {
         when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong()))
                 .thenThrow(new com.plint.infra.ai.AiCallException("AI 호출 실패"));

@@ -41,9 +41,10 @@ public class TeamRuleController {
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
             ErrorCode.COMMON_403_FORBIDDEN,
-            ErrorCode.TEAM_403_NOT_MEMBER})
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.RULE_409_DUPLICATE})
     @Operation(summary = "팀 규칙 추가 (RULE-02)",
-            description = "대표 관리자만. 팀의 모든 프로젝트(분석이 끝난 최신 기획서)를 새 규칙으로 재검사 → recheckJobs (프로젝트별 작업)")
+            description = "대표 관리자만. 같은 팀 · 삭제 안 된 규칙과 문장이 같으면(앞뒤 · 연속 공백 정리 후) 409. 팀의 모든 프로젝트(분석이 끝난 최신 기획서)를 새 규칙으로 재검사 → recheckJobs (프로젝트별 작업)")
     @PostMapping("/teams/{teamId}/rules")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<RuleSaveResponse> create(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long teamId,
@@ -54,9 +55,10 @@ public class TeamRuleController {
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
             ErrorCode.COMMON_403_FORBIDDEN,
             ErrorCode.TEAM_403_NOT_MEMBER,
-            ErrorCode.RULE_404_NOT_FOUND})
+            ErrorCode.RULE_404_NOT_FOUND,
+            ErrorCode.RULE_409_DUPLICATE})
     @Operation(summary = "팀 규칙 수정 · 켜고 끄기 (RULE-03)",
-            description = "대표 관리자만. 문장 · 분류를 고치거나 다시 켜면 재검사. 고치거나 끄면 기존 위반 이슈는 그대로 두고 "
+            description = "대표 관리자만. 고친 문장이 같은 팀의 다른 규칙과 같으면 409. 문장 · 분류를 고치거나 다시 켜면 재검사. 고치거나 끄면 기존 위반 이슈는 그대로 두고 "
                     + "담당자에게 RULE_CHANGED 알림")
     @PatchMapping("/rules/{ruleId}")
     public ApiResponse<RuleSaveResponse> update(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long ruleId,

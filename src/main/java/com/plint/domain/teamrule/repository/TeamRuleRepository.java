@@ -78,6 +78,36 @@ public class TeamRuleRepository {
                 .optional();
     }
 
+    /**
+     * 같은 팀의 규칙 추가 · 수정을 차례로 (같은 문장이 동시에 두 번 들어가지 않게)
+     */
+    public void lockTeam(Long teamId) {
+        jdbcClient.sql("SELECT team_id FROM teams WHERE team_id = :teamId FOR UPDATE")
+                .param("teamId", teamId)
+                .query(Long.class)
+                .optional();
+    }
+
+    /**
+     * 같은 팀 · 삭제 안 된 규칙 중 앞뒤 · 연속 공백을 정리한 문장이 같은 것이 있는지
+     *
+     * @param exceptRuleId 고치는 규칙 자신 (추가면 null)
+     */
+    public boolean existsSameContent(Long teamId, String normalized, Long exceptRuleId) {
+        return jdbcClient.sql("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM team_rules
+                            WHERE team_id = :teamId AND deleted_at IS NULL
+                              AND btrim(regexp_replace(content, '\\s+', ' ', 'g')) = :content
+                              AND (CAST(:exceptId AS BIGINT) IS NULL OR team_rule_id <> :exceptId))
+                        """)
+                .param("teamId", teamId)
+                .param("content", normalized)
+                .param("exceptId", exceptRuleId)
+                .query(Boolean.class)
+                .single();
+    }
+
     public Long insert(Long teamId, String content, String category) {
         return jdbcClient.sql("""
                         INSERT INTO team_rules (team_id, content, category, active, created_at)

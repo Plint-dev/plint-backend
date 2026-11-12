@@ -102,6 +102,7 @@ public enum ErrorCode {
     MATCH_409_SLOT_ALREADY_TAKEN(HttpStatus.CONFLICT, "이미 면접 시간을 골랐습니다."),
     MATCH_410_SLOT_EXPIRED(HttpStatus.GONE, "지난 면접 시간입니다. 다른 시간을 골라 주세요."),
     RULE_404_NOT_FOUND(HttpStatus.NOT_FOUND, "규칙을 찾을 수 없습니다."),
+    RULE_409_DUPLICATE(HttpStatus.CONFLICT, "이미 등록된 팀 규칙입니다."),
     FEEDBACK_404_TOPIC_NOT_FOUND(HttpStatus.NOT_FOUND, "주제를 찾을 수 없습니다."),
     FEEDBACK_400_STORE_ID_REQUIRED(HttpStatus.BAD_REQUEST, "자동 수집을 켜려면 앱스토어 앱을 먼저 골라 주세요."),
     FEEDBACK_403_FORM_CLOSED(HttpStatus.FORBIDDEN, "지금은 피드백을 받지 않습니다."),
