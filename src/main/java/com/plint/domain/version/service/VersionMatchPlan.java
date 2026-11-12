@@ -23,8 +23,8 @@ public final class VersionMatchPlan {
     public static final double SAME_THRESHOLD = 0.9;
     /** 이 미만이면 짝짓지 않음 (새 문장 · 지운 문장) */
     public static final double NEW_THRESHOLD = 0.6;
-    /** 중간 구간은 LLM에 묻고, 확신이 이 미만이면 사람 확인 */
-    public static final double CONFIDENT = 0.8;
+    /** 중간 구간은 LLM에 묻고, 확신이 이 미만이면 사람 확인 (지시문의 "애매하면 0.7 아래"와 맞춤) */
+    public static final double CONFIDENT = 0.7;
     /** 짧은 쪽 글자 중 앞 · 뒤가 그대로 겹치는 비율이 이 이상이면 일부만 고친 것 */
     static final double LOCAL_EDIT_OVERLAP = 0.8;
     /** 이보다 짧은 문장은 몇 글자만 같아도 비율이 높아져 규칙으로 정하지 않음 */
