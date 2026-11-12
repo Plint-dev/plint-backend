@@ -107,7 +107,11 @@ public enum ErrorCode {
     SCHEDULE_400_RANGE_TOO_LONG(HttpStatus.BAD_REQUEST, "한 번에 6개월까지 조회할 수 있습니다."),
     SCHEDULE_404_EVENT_NOT_FOUND(HttpStatus.NOT_FOUND, "일정을 찾을 수 없습니다."),
     SCHEDULE_409_INTERVIEW_EVENT(HttpStatus.CONFLICT, "면접 일정은 팀원 모집에서 바꿔 주세요."),
-    NOTIFICATION_400_LOCKED_TYPE(HttpStatus.BAD_REQUEST, "담당 이슈 알림은 늘 즉시 받으며 바꿀 수 없습니다.");
+    NOTIFICATION_400_LOCKED_TYPE(HttpStatus.BAD_REQUEST, "담당 이슈 알림은 늘 즉시 받으며 바꿀 수 없습니다."),
+    TASK_400_ROLE_REQUIRED(HttpStatus.BAD_REQUEST, "담당자의 직무가 여러 개라 담당 직무를 골라 주세요."),
+    TASK_404_NOT_FOUND(HttpStatus.NOT_FOUND, "태스크를 찾을 수 없습니다."),
+    TASK_409_NOT_GENERATED(HttpStatus.CONFLICT, "AI 첫 태스크를 만든 뒤에 추가할 수 있습니다."),
+    TASK_409_PR_NOT_MERGED(HttpStatus.CONFLICT, "연결된 PR이 모두 머지되어야 완료할 수 있습니다.");
 
     // 도메인별 에러는 아래에 주석으로 구분해서 추가 (예: ISSUE_404_NOT_FOUND, ISSUE_409_ALREADY_DECIDED)
 
