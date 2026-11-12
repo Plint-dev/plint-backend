@@ -33,14 +33,15 @@ public class VersionHistoryController {
             ErrorCode.DOC_409_NOT_ANALYZED})
     @Operation(summary = "버전 비교 (DOC-14)",
             description = "기획 직무만. from 다음부터 to까지 분석이 끝난 버전마다 바로 앞 버전과의 요구사항 차이"
-                    + "(MODIFIED · ADDED · DELETED). 단계마다 5줄까지, 나머지는 more. 결정으로 바뀐 줄은 decisionLabel")
+                    + "(MODIFIED · ADDED · DELETED). 단계마다 5줄까지, 나머지는 more (all=true면 전부). 결정으로 바뀐 줄은 decisionLabel")
     @GetMapping("/compare")
     public ApiResponse<VersionCompareResponse> compare(@AuthenticationPrincipal LoginUser loginUser,
                                                        @PathVariable Long projectId,
                                                        @RequestParam Long from,
                                                        @RequestParam Long to,
-                                                       @RequestParam(required = false) String kind) {
-        return ApiResponse.success(versionHistoryService.compare(loginUser.id(), projectId, from, to, kind));
+                                                       @RequestParam(required = false) String kind,
+                                                       @RequestParam(defaultValue = "false") boolean all) {
+        return ApiResponse.success(versionHistoryService.compare(loginUser.id(), projectId, from, to, kind, all));
     }
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
