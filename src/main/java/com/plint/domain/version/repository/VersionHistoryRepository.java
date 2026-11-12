@@ -1,7 +1,9 @@
 package com.plint.domain.version.repository;
 
 import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -100,5 +102,121 @@ public class VersionHistoryRepository {
                 .query((rs, rowNum) -> new NewIssue(rs.getLong("issue_id"), rs.getInt("issue_no"),
                         rs.getString("title"), rs.getString("severity"), rs.getLong("detected_version_id")))
                 .list();
+    }
+
+    /**
+     * @param closedAt 결정 · 닫힌 시각 (아직 열려 있으면 null)
+     */
+    public record IssueSpan(OffsetDateTime createdAt, OffsetDateTime closedAt) {
+    }
+
+    /**
+     * @param appliedVersionId 반영한 버전
+     */
+    public record AppliedDecision(Long decisionId, Long issueId, int issueNo, String title,
+                                  OffsetDateTime decidedAt, Long appliedVersionId) {
+    }
+
+    /**
+     * @param afterText 결정 뒤 문장 (요구사항을 지우는 결정이면 null)
+     */
+    public record DecisionChange(Long decisionId, Long requirementId, String afterText) {
+    }
+
+    /**
+     * 버전마다 요구사항 문장 수
+     */
+    public Map<Long, Integer> requirementCounts(Long projectId) {
+        Map<Long, Integer> counts = new HashMap<>();
+        jdbcClient.sql("""
+                        SELECT rr.document_version_id, COUNT(*) AS count FROM requirement_revisions rr
+                        JOIN document_versions v ON v.document_version_id = rr.document_version_id
+                        WHERE v.project_id = :projectId GROUP BY rr.document_version_id
+                        """)
+                .param("projectId", projectId)
+                .query((rs, rowNum) -> counts.put(rs.getLong(1), rs.getInt(2)))
+                .list();
+        return counts;
+    }
+
+    /**
+     * 프로젝트 이슈가 열려 있던 기간. 열린 상태(DISCUSSION · REQUESTING · HELD)면 closedAt null,
+     * 아니면 결정 시각 (결정 없이 닫혔으면 마지막으로 바뀐 시각)
+     */
+    public List<IssueSpan> issueSpans(Long projectId) {
+        return jdbcClient.sql("""
+                        SELECT i.created_at,
+                               CASE WHEN i.status IN ('DISCUSSION', 'REQUESTING', 'HELD') THEN NULL
+                                    ELSE COALESCE(d.decided_at, i.updated_at) END AS closed_at
+                        FROM issues i LEFT JOIN decisions d ON d.issue_id = i.issue_id
+                        WHERE i.project_id = :projectId
+                        """)
+                .param("projectId", projectId)
+                .query((rs, rowNum) -> new IssueSpan(rs.getObject("created_at", OffsetDateTime.class),
+                        rs.getObject("closed_at", OffsetDateTime.class)))
+                .list();
+    }
+
+    public long countAppliedDecisions(Long projectId) {
+        return jdbcClient.sql("""
+                        SELECT COUNT(*) FROM decisions d JOIN issues i ON i.issue_id = d.issue_id
+                        WHERE i.project_id = :projectId AND d.result = 'APPROVED' AND d.applied_version_id IS NOT NULL
+                        """)
+                .param("projectId", projectId)
+                .query(Long.class)
+                .single();
+    }
+
+    /**
+     * 승인돼 기획서에 반영된 결정 (최근 결정 먼저)
+     */
+    public List<AppliedDecision> appliedDecisions(Long projectId, int offset, int limit) {
+        return jdbcClient.sql("""
+                        SELECT d.decision_id, i.issue_id, i.issue_no, i.title, d.decided_at, d.applied_version_id
+                        FROM decisions d JOIN issues i ON i.issue_id = d.issue_id
+                        WHERE i.project_id = :projectId AND d.result = 'APPROVED' AND d.applied_version_id IS NOT NULL
+                        ORDER BY d.decided_at DESC, d.decision_id DESC
+                        OFFSET :offset LIMIT :limit
+                        """)
+                .param("projectId", projectId)
+                .param("offset", offset)
+                .param("limit", limit)
+                .query((rs, rowNum) -> new AppliedDecision(rs.getLong("decision_id"), rs.getLong("issue_id"),
+                        rs.getInt("issue_no"), rs.getString("title"), rs.getObject("decided_at", OffsetDateTime.class),
+                        rs.getLong("applied_version_id")))
+                .list();
+    }
+
+    public List<DecisionChange> decisionChanges(List<Long> decisionIds) {
+        if (decisionIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbcClient.sql("""
+                        SELECT decision_id, requirement_id, after_text FROM decision_changes
+                        WHERE decision_id IN (:ids) ORDER BY decision_change_id
+                        """)
+                .param("ids", decisionIds)
+                .query((rs, rowNum) -> new DecisionChange(rs.getLong("decision_id"), rs.getLong("requirement_id"),
+                        rs.getString("after_text")))
+                .list();
+    }
+
+    /**
+     * 요구사항들의 버전별 문장 (requirementId → versionId → 문장)
+     */
+    public Map<Long, Map<Long, String>> texts(List<Long> requirementIds) {
+        Map<Long, Map<Long, String>> texts = new HashMap<>();
+        if (requirementIds.isEmpty()) {
+            return texts;
+        }
+        jdbcClient.sql("""
+                        SELECT requirement_id, document_version_id, text FROM requirement_revisions
+                        WHERE requirement_id IN (:ids)
+                        """)
+                .param("ids", requirementIds)
+                .query((rs, rowNum) -> texts.computeIfAbsent(rs.getLong(1), k -> new HashMap<>())
+                        .put(rs.getLong(2), rs.getString(3)))
+                .list();
+        return texts;
     }
 }
