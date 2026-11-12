@@ -16,6 +16,7 @@ import com.plint.domain.document.service.DocumentAnalyzeService;
 import com.plint.domain.issue.service.IssueOptionService;
 import com.plint.domain.project.repository.ProjectRepository;
 import com.plint.domain.task.service.TaskGenerateService;
+import com.plint.domain.task.service.TaskUpdateLauncher;
 import com.plint.domain.teamrule.service.TeamRuleService;
 import com.plint.domain.version.service.ReverifyLauncher;
 import com.plint.global.auth.Job;
@@ -38,6 +39,7 @@ public class AiJobService {
     private final ProjectRepository projectRepository;
     private final ReverifyLauncher reverifyLauncher;
     private final TaskGenerateService taskGenerateService;
+    private final TaskUpdateLauncher taskUpdateLauncher;
 
     /**
      * 프로젝트 팀 멤버면 누구나 (프론트엔드가 2~3초마다 부름)
@@ -65,6 +67,7 @@ public class AiJobService {
             case ISSUE_OPTIONS -> issueOptionService.retry(userId, job.getTargetId());
             case RULE_RECHECK -> teamRuleService.retry(userId, job);
             case TASK_GENERATE -> taskGenerateService.start(userId, job.getProjectId());
+            case TASK_UPDATE -> taskUpdateLauncher.retry(job);
             // 다른 작업은 만드는 이슈에서 이어 붙임
             default -> throw new IllegalStateException("다시 시도를 아직 지원하지 않는 작업: " + job.getKind());
         };

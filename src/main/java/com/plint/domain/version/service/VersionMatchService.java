@@ -10,6 +10,7 @@ import com.plint.domain.document.entity.DocumentVersion;
 import com.plint.domain.document.entity.DocumentVersionStatus;
 import com.plint.domain.document.repository.DocumentVersionRepository;
 import com.plint.domain.project.repository.ProjectRepository;
+import com.plint.domain.task.service.TaskUpdateLauncher;
 import com.plint.domain.version.dto.MatchChoiceResponse;
 import com.plint.domain.version.dto.MatchCompleteResponse;
 import com.plint.domain.version.dto.VersionMatchesResponse;
@@ -33,6 +34,7 @@ public class VersionMatchService {
     private final ProjectRepository projectRepository;
     private final VersionMatchRepository versionMatchRepository;
     private final VersionMatchCompleter versionMatchCompleter;
+    private final TaskUpdateLauncher taskUpdateLauncher;
     private final TeamPermission teamPermission;
 
     @Transactional(readOnly = true)
@@ -74,7 +76,7 @@ public class VersionMatchService {
         DocumentVersion version = lockMatching(userId, versionId);
         VersionMatchCompleter.Completed completed = versionMatchCompleter.complete(version);
         return new MatchCompleteResponse(completed.reverifyJob().getId(), completed.reverifyJob().getKind(),
-                completed.closedIssues(), null);
+                completed.closedIssues(), taskUpdateLauncher.queue(version.getProjectId(), version.getId(), "NEW_VERSION"));
     }
 
     // 버전을 잠그고 확인 중(MATCHING)인지
