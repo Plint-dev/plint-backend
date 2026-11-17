@@ -58,7 +58,7 @@ github:
     webhook-url: ${GITHUB_WEBHOOK_URL:} # GitHub이 PR 이벤트를 보낼 주소 (예: https://plint.site/api/v1/webhooks/github). 비우면 웹훅 FAILED
 
 frontend:
-  url: ${FRONTEND_URL:http://localhost:3000} # Google 로그인 후 돌아갈 주소
+  url: ${FRONTEND_URL:http://localhost:5173} # Google 로그인 후 돌아갈 주소
 
 storage:
   local-dir: ${STORAGE_LOCAL_DIR:./storage} # 업로드 파일 저장 폴더 (S3 준비 전 임시)

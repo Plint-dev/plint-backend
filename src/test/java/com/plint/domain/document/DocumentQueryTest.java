@@ -247,7 +247,7 @@ class DocumentQueryTest {
                 .andExpect(content().bytes("%PDF-1.4 test".getBytes()))
                 // 프론트 화면 안(iframe)에 띄울 수 있게 파일 링크만 프론트 주소 허용
                 .andExpect(header().doesNotExist("X-Frame-Options"))
-                .andExpect(header().string("Content-Security-Policy", "frame-ancestors 'self' http://localhost:3000"));
+                .andExpect(header().string("Content-Security-Policy", "frame-ancestors 'self' http://localhost:5173"));
         mockMvc.perform(get("/api/v1/versions/" + versionId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtTokenProvider.createAccessToken(owner.getId())))
                 .andExpect(header().string("X-Frame-Options", "DENY"));
