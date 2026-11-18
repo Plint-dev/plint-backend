@@ -11,9 +11,11 @@ public record NotificationListResponse(int unread, List<Item> items, int page, i
                                        int totalPages, boolean hasNext) {
 
     /**
-     * @param link 이동할 화면(screen)과 대상 id (teamId · projectId · issueId 등)
+     * @param link        이동할 화면(screen)과 대상 id (teamId · projectId · issueId 등)
+     * @param teamName    알림이 속한 팀 이름. 팀 알림이 아니거나 팀이 삭제됐으면 null (APPLICATION_STAGE는 payload의 팀 이름)
+     * @param projectName 알림이 속한 프로젝트 이름. 프로젝트 알림이 아니거나 프로젝트가 삭제됐으면 null
      */
-    public record Item(Long notificationId, String type, String title, Map<String, Object> link, boolean read,
-                       OffsetDateTime createdAt) {
+    public record Item(Long notificationId, String type, String title, Map<String, Object> link, String teamName,
+                       String projectName, boolean read, OffsetDateTime createdAt) {
     }
 }

@@ -3,6 +3,7 @@ package com.plint.domain.notification.service;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -37,9 +38,14 @@ public class NotificationService {
             throw invalid("size는 1~" + MAX_SIZE + " 사이로 보내 주세요.");
         }
         long total = notificationRepository.count(userId, unreadOnly);
-        List<NotificationListResponse.Item> items = notificationRepository
-                .mine(userId, unreadOnly, (page - 1) * size, size).stream()
-                .map(NotificationService::item)
+        List<Row> rows = notificationRepository.mine(userId, unreadOnly, (page - 1) * size, size);
+        // 이 페이지의 팀 · 프로젝트 이름을 한 번에 (N+1 없이)
+        Map<Long, String> teamNames = notificationRepository.teamNames(rows.stream()
+                .map(Row::teamId).filter(Objects::nonNull).collect(Collectors.toSet()));
+        Map<Long, String> projectNames = notificationRepository.projectNames(rows.stream()
+                .map(NotificationService::projectId).filter(Objects::nonNull).collect(Collectors.toSet()));
+        List<NotificationListResponse.Item> items = rows.stream()
+                .map(row -> item(row, teamNames, projectNames))
                 .toList();
         int totalPages = (int) ((total + size - 1) / size);
         int unread = (int) (unreadOnly ? total : notificationRepository.count(userId, true));
@@ -54,12 +60,39 @@ public class NotificationService {
         return new NotificationReadResponse((int) notificationRepository.count(userId, true));
     }
 
-    private static NotificationListResponse.Item item(Row row) {
+    private static NotificationListResponse.Item item(Row row, Map<Long, String> teamNames,
+                                                      Map<Long, String> projectNames) {
         NotificationTypes.Spec spec = NotificationTypes.find(row.type()).orElse(null);
         String title = spec == null ? "새 알림이 있어요" : spec.title().apply(row.payload());
         Map<String, Object> link = spec == null ? Map.of() : NotificationTypes.link(spec, row.teamId(), row.payload());
-        return new NotificationListResponse.Item(row.notificationId(), row.type(), title, link, row.read(),
+        Long projectId = projectId(row);
+        String projectName = projectId == null ? null : projectNames.get(projectId);
+        String teamName = row.teamId() != null ? teamNames.get(row.teamId()) : payloadTeamName(row);
+        return new NotificationListResponse.Item(row.notificationId(), row.type(), title, link, teamName, projectName,
+                row.read(),
                 row.createdAt() == null ? null : row.createdAt().atZoneSameInstant(KstTime.ZONE).toOffsetDateTime());
+    }
+
+    // payload의 projectId (숫자 · 문자 모두). 없거나 숫자가 아니면 null
+    private static Long projectId(Row row) {
+        Object value = row.payload().get("projectId");
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value instanceof String text) {
+            try {
+                return Long.valueOf(text.strip());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    // 팀 밖 사람이 받는 알림(APPLICATION_STAGE 등)은 팀 id 없이 payload에 팀 이름을 담음
+    private static String payloadTeamName(Row row) {
+        Object value = row.payload().get("teamName");
+        return value instanceof String text && !text.isBlank() ? text : null;
     }
 
     private static BusinessException invalid(String message) {

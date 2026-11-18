@@ -30,7 +30,9 @@ public class NotificationController {
             ErrorCode.COMMON_401_UNAUTHORIZED})
     @Operation(summary = "알림 목록 조회 (NOTI-01)",
             description = "내가 받은 알림 최신순. title은 알림 종류 · payload로 만들고, link(screen + 대상 id)로 화면 이동. "
-                    + "page는 1부터, size 최대 100")
+                    + "projectName = 프로젝트 알림이면 그 프로젝트 이름, teamName = 팀 알림이면 그 팀 이름 "
+                    + "(APPLICATION_STAGE는 지원한 팀 이름). 해당 없거나 삭제됐으면 null. "
+                    + "배너 표시는 projectName ?? teamName. page는 1부터, size 최대 100")
     @GetMapping
     public ApiResponse<NotificationListResponse> list(@AuthenticationPrincipal LoginUser loginUser,
                                                       @RequestParam(defaultValue = "false") boolean unreadOnly,
