@@ -1,6 +1,8 @@
 package com.plint.domain.notification.repository;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -127,6 +129,32 @@ public class NotificationRepository {
                 .param("userId", userId)
                 .param("ids", ids)
                 .update();
+    }
+
+    /**
+     * 팀 id → 이름. 없는(삭제된) 팀은 빠짐
+     */
+    public Map<Long, String> teamNames(Collection<Long> teamIds) {
+        return names("SELECT team_id AS id, name FROM teams WHERE team_id IN (:ids)", teamIds);
+    }
+
+    /**
+     * 프로젝트 id → 이름. 없는(삭제된) 프로젝트는 빠짐
+     */
+    public Map<Long, String> projectNames(Collection<Long> projectIds) {
+        return names("SELECT project_id AS id, name FROM projects WHERE project_id IN (:ids)", projectIds);
+    }
+
+    private Map<Long, String> names(String sql, Collection<Long> ids) {
+        Map<Long, String> names = new HashMap<>();
+        if (ids.isEmpty()) {
+            return names;
+        }
+        jdbcClient.sql(sql)
+                .param("ids", ids)
+                .query((rs, rowNum) -> names.put(rs.getLong("id"), rs.getString("name")))
+                .list();
+        return names;
     }
 
     private Map<String, Object> payload(String json) {

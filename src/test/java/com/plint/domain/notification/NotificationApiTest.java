@@ -1,6 +1,7 @@
 package com.plint.domain.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -36,6 +37,7 @@ import com.plint.global.security.jwt.JwtTokenProvider;
 class NotificationApiTest {
 
     private static final String DOMAIN = "@notilist.test.plint";
+    private static final String TEAM_PREFIX = "notilist-test-";
 
     @Autowired
     private MockMvc mockMvc;
@@ -64,6 +66,10 @@ class NotificationApiTest {
         String users = "SELECT user_id FROM users WHERE email LIKE '%" + DOMAIN + "'";
         jdbcTemplate.update("DELETE FROM notifications WHERE user_id IN (" + users + ")");
         jdbcTemplate.update("DELETE FROM users WHERE email LIKE '%" + DOMAIN + "'");
+        String teams = "SELECT team_id FROM teams WHERE name LIKE '" + TEAM_PREFIX + "%'";
+        jdbcTemplate.update("DELETE FROM notifications WHERE team_id IN (" + teams + ")");
+        jdbcTemplate.update("DELETE FROM projects WHERE team_id IN (" + teams + ")");
+        jdbcTemplate.update("DELETE FROM teams WHERE name LIKE '" + TEAM_PREFIX + "%'");
     }
 
     @Test
@@ -131,6 +137,45 @@ class NotificationApiTest {
     }
 
     @Test
+    void 알림마다_어느_프로젝트_팀_알림인지_이름을_붙인다() throws Exception {
+        long teamId = jdbcTemplate.queryForObject(
+                "INSERT INTO teams (name, created_at) VALUES (?, now()) RETURNING team_id", Long.class,
+                TEAM_PREFIX + "플린트");
+        long projectId = project(teamId, "쇼핑몰 리뉴얼");
+        long deletedProjectId = project(teamId, "지운 프로젝트");
+
+        teamNotification(me, teamId, "TASK_ASSIGNED", """
+                {"taskId": 88, "label": "T-08", "title": "가입 폼 UI", "projectId": %d}""".formatted(projectId),
+                "2026-11-05 09:00");
+        teamNotification(me, teamId, "ADMIN_CHANGED", "{\"role\": \"PROPOSER\"}", "2026-11-04 09:00");
+        notification(me, "APPLICATION_STAGE", "{\"applicationId\": 3, \"teamName\": \"다른 팀\"}",
+                "2026-11-03 09:00");
+        teamNotification(me, teamId, "NEW_ISSUE", """
+                {"issueId": 9, "label": "I-09", "title": "삭제된 곳", "projectId": "%d"}""".formatted(deletedProjectId),
+                "2026-11-02 09:00");
+        notification(me, "ISSUE_ASSIGNED", "{\"issueId\": 1, \"label\": \"I-01\", \"title\": \"팀 없음\"}",
+                "2026-11-01 09:00");
+        jdbcTemplate.update("DELETE FROM projects WHERE project_id = ?", deletedProjectId);
+
+        mockMvc.perform(get("/api/v1/me/notifications").header(HttpHeaders.AUTHORIZATION, bearer(me)))
+                .andExpect(status().isOk())
+                // 프로젝트 알림: 프로젝트 이름 (팀 이름도 함께)
+                .andExpect(jsonPath("$.data.items[0].projectName").value("쇼핑몰 리뉴얼"))
+                .andExpect(jsonPath("$.data.items[0].teamName").value(TEAM_PREFIX + "플린트"))
+                // 팀 알림: 팀 이름만
+                .andExpect(jsonPath("$.data.items[1].teamName").value(TEAM_PREFIX + "플린트"))
+                .andExpect(jsonPath("$.data.items[1].projectName").value(nullValue()))
+                // 팀 밖 지원자 알림: payload의 팀 이름
+                .andExpect(jsonPath("$.data.items[2].teamName").value("다른 팀"))
+                .andExpect(jsonPath("$.data.items[2].projectName").value(nullValue()))
+                // 삭제된 프로젝트: null (projectId가 문자여도 찾음)
+                .andExpect(jsonPath("$.data.items[3].projectName").value(nullValue()))
+                // 팀 · 프로젝트 둘 다 없으면 null
+                .andExpect(jsonPath("$.data.items[4].teamName").value(nullValue()))
+                .andExpect(jsonPath("$.data.items[4].projectName").value(nullValue()));
+    }
+
+    @Test
     void 잘못된_페이지는_400_로그인_안_하면_401() throws Exception {
         mockMvc.perform(get("/api/v1/me/notifications").param("page", "0")
                         .header(HttpHeaders.AUTHORIZATION, bearer(me)))
@@ -146,6 +191,19 @@ class NotificationApiTest {
                 INSERT INTO notifications (user_id, type, payload, created_at)
                 VALUES (?, ?, CAST(? AS jsonb), CAST(? AS timestamp) AT TIME ZONE 'Asia/Seoul') RETURNING notification_id
                 """, Long.class, user.getId(), type, payload, createdAt);
+    }
+
+    private long project(long teamId, String name) {
+        return jdbcTemplate.queryForObject(
+                "INSERT INTO projects (team_id, name, created_at) VALUES (?, ?, now()) RETURNING project_id", Long.class,
+                teamId, name);
+    }
+
+    private long teamNotification(User user, long teamId, String type, String payload, String createdAt) {
+        return jdbcTemplate.queryForObject("""
+                INSERT INTO notifications (user_id, team_id, type, payload, created_at)
+                VALUES (?, ?, ?, CAST(? AS jsonb), CAST(? AS timestamp) AT TIME ZONE 'Asia/Seoul') RETURNING notification_id
+                """, Long.class, user.getId(), teamId, type, payload, createdAt);
     }
 
     private User user(String localPart, String name) {
