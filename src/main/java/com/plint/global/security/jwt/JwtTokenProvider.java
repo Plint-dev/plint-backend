@@ -33,6 +33,7 @@ import com.plint.global.error.ErrorCode;
 public class JwtTokenProvider {
 
     public static final String TOKEN_TYPE_CLAIM = "type";
+    public static final String SESSION_CLAIM = "sid";
     public static final String ACCESS_TYPE = "access";
     public static final String REFRESH_TYPE = "refresh";
 
@@ -59,7 +60,28 @@ public class JwtTokenProvider {
     }
 
     public String createRefreshToken(Long userId) {
-        return create(userId, REFRESH_TYPE, properties.refreshTokenValidity());
+        return create(userId, REFRESH_TYPE, properties.refreshTokenValidity(), null);
+    }
+
+    /**
+     * @param sessionId 로그인한 기기(세션). 재발급해도 같은 값을 이어 씀
+     */
+    public String createRefreshToken(Long userId, String sessionId) {
+        return create(userId, REFRESH_TYPE, properties.refreshTokenValidity(), sessionId);
+    }
+
+    /**
+     * @param sessionId 세션 없이 만든 옛 토큰이면 null
+     */
+    public record RefreshSession(Long userId, String sessionId) {
+    }
+
+    /**
+     * @throws BusinessException 만료 · 위조 모두 {@code AUTH_401_REFRESH_EXPIRED} (다시 로그인)
+     */
+    public RefreshSession parseRefreshSession(String token) {
+        Jwt jwt = decode(token, REFRESH_TYPE, ErrorCode.AUTH_401_REFRESH_EXPIRED, ErrorCode.AUTH_401_REFRESH_EXPIRED);
+        return new RefreshSession(userId(jwt, ErrorCode.AUTH_401_REFRESH_EXPIRED), jwt.getClaimAsString(SESSION_CLAIM));
     }
 
     /**
@@ -79,6 +101,10 @@ public class JwtTokenProvider {
     }
 
     private Long parse(String token, String expectedType, ErrorCode expired, ErrorCode invalid) {
+        return userId(decode(token, expectedType, expired, invalid), invalid);
+    }
+
+    private Jwt decode(String token, String expectedType, ErrorCode expired, ErrorCode invalid) {
         Jwt jwt;
         try {
             jwt = jwtDecoder.decode(token);
@@ -92,6 +118,10 @@ public class JwtTokenProvider {
         if (jwt.getExpiresAt() == null || !jwt.getExpiresAt().isAfter(Instant.now())) {
             throw new BusinessException(expired);
         }
+        return jwt;
+    }
+
+    private static Long userId(Jwt jwt, ErrorCode invalid) {
         try {
             return Long.valueOf(jwt.getSubject());
         } catch (NumberFormatException e) {
@@ -100,14 +130,21 @@ public class JwtTokenProvider {
     }
 
     private String create(Long userId, String type, Duration validity) {
+        return create(userId, type, validity, null);
+    }
+
+    private String create(Long userId, String type, Duration validity, String sessionId) {
         Instant now = Instant.now();
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+        JwtClaimsSet.Builder builder = JwtClaimsSet.builder()
                 .id(UUID.randomUUID().toString()) // 같은 초에 발급해도 토큰이 겹치지 않게
                 .subject(String.valueOf(userId))
                 .issuedAt(now)
                 .expiresAt(now.plus(validity))
-                .claim(TOKEN_TYPE_CLAIM, type)
-                .build();
+                .claim(TOKEN_TYPE_CLAIM, type);
+        if (sessionId != null) {
+            builder.claim(SESSION_CLAIM, sessionId);
+        }
+        JwtClaimsSet claims = builder.build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }

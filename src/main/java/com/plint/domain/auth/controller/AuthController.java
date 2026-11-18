@@ -142,10 +142,12 @@ public class AuthController {
         return withRefreshCookie(authService.refresh(refreshToken));
     }
 
-    @Operation(summary = "로그아웃 (AUTH-08)")
+    @Operation(summary = "로그아웃 (AUTH-08)", description = "이 기기(refreshToken 쿠키의 세션)만 로그아웃. 쿠키가 없으면 모든 기기")
     @PostMapping("/logout")
-    public ResponseEntity<ApiResponse<Void>> logout(@AuthenticationPrincipal LoginUser loginUser) {
-        authService.logout(loginUser.id());
+    public ResponseEntity<ApiResponse<Void>> logout(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken) {
+        authService.logout(loginUser.id(), refreshToken);
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.delete().toString())
                 .body(ApiResponse.success());
