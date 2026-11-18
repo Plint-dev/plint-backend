@@ -92,8 +92,10 @@ class ApplicationApiTest {
                 """, teamId, member.getId());
         applicant = user("chaewon", "윤채원");
         jdbcTemplate.update("""
-                UPDATE users SET roles = '{QA}', skills = '{테스트 설계,Postman}', available_hours = '주 10시간',
-                                 work_type = 'ONLINE', portfolio_url = 'https://notion.so/chaewon' WHERE user_id = ?
+                INSERT INTO applicant_profiles (user_id, title, roles, skills, available_hours, work_type, portfolio_url,
+                                                is_default, created_at, updated_at)
+                VALUES (?, '기본 프로필', '{QA}', '{테스트 설계,Postman}', '주 10시간', 'ONLINE', 'https://notion.so/chaewon',
+                        true, now(), now())
                 """, applicant.getId());
         postId = data(perform(post("/api/v1/teams/" + teamId + "/job-posts").contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -199,7 +201,10 @@ class ApplicationApiTest {
                 .andExpect(jsonPath("$.code").value("MATCH_400_CONSENT_REQUIRED"));
         apply(applicant, -1L, true, true).andExpect(status().isBadRequest());
         apply(member, qaRoleId, true, true).andExpect(status().isBadRequest());   // 프로필 없음
-        jdbcTemplate.update("UPDATE users SET roles = '{QA}' WHERE user_id = ?", member.getId());
+        jdbcTemplate.update("""
+                INSERT INTO applicant_profiles (user_id, title, roles, is_default, created_at, updated_at)
+                VALUES (?, '기본 프로필', '{QA}', true, now(), now())
+                """, member.getId());
         apply(member, qaRoleId, true, true).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("TEAM_409_ALREADY_MEMBER"));
         perform(post("/api/v1/job-posts/" + postId + "/applications").contentType(MediaType.APPLICATION_JSON)
@@ -327,6 +332,30 @@ class ApplicationApiTest {
         applicationPurgeJob.purge();
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM applications WHERE application_id = ?",
                 Integer.class, rejected)).isZero();
+    }
+
+    @Test
+    void 지원할_때_고른_지원용_프로필을_보내고_안_고르면_기본_프로필을_보낸다() throws Exception {
+        long other = jdbcTemplate.queryForObject("""
+                INSERT INTO applicant_profiles (user_id, title, roles, skills, is_default, created_at, updated_at)
+                VALUES (?, '디자인용', '{DESIGN}', '{Figma}', false, now(), now()) RETURNING profile_id
+                """, Long.class, applicant.getId());
+        perform(post("/api/v1/job-posts/" + postId + "/applications").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"postRoleId": %d, "answers": [{"index": 1, "answer": "답"}], "consent": true, "submit": true,
+                         "profileId": %d}
+                        """.formatted(qaRoleId, other)), applicant)
+                .andExpect(status().isCreated());
+        org.assertj.core.api.Assertions.assertThat(jdbcTemplate.queryForObject("""
+                SELECT profile_snapshot ->> 'skills' FROM applications WHERE applicant_id = ? AND status <> 'DRAFT'
+                """, String.class, applicant.getId())).contains("Figma");
+
+        perform(post("/api/v1/job-posts/" + postId + "/applications").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"postRoleId": %d, "consent": true, "submit": false, "profileId": 999999999}
+                        """.formatted(qaRoleId)), applicant)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MATCH_404_PROFILE_NOT_FOUND"));
     }
 
     private ResultActions apply(User user, long roleId, boolean submit, boolean consent) throws Exception {

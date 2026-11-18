@@ -91,9 +91,12 @@ public class ApplicationService {
                 .filter(found -> found.postRoleId().equals(request.postRoleId()))
                 .findFirst()
                 .orElseThrow(() -> invalid("이 공고의 모집 역할이 아닙니다."));
-        ProfileResponse profile = profileRepository.find(userId)
+        // 고른 지원용 프로필 (안 고르면 기본 프로필)
+        ProfileResponse profile = profileRepository.find(userId, request.profileId())
                 .filter(ProfileResponse::exists)
-                .orElseThrow(() -> new BusinessException(ErrorCode.MATCH_400_PROFILE_REQUIRED));
+                .orElseThrow(() -> request.profileId() == null
+                        ? new BusinessException(ErrorCode.MATCH_400_PROFILE_REQUIRED)
+                        : new BusinessException(ErrorCode.MATCH_404_PROFILE_NOT_FOUND));
         if (applicationRepository.isJoined(post.teamId(), userId)) {
             throw new BusinessException(ErrorCode.TEAM_409_ALREADY_MEMBER);
         }

@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -151,6 +153,72 @@ class ProfileApiTest {
                 .andExpect(header().string(HttpHeaders.LOCATION,
                         frontendUrl + "/find-team/profile?error=MATCH_401_GITHUB_FAILED"));
         profile(user).andExpect(jsonPath("$.data.githubConnected").value(false));
+    }
+
+    @Test
+    void 지원용_프로필을_여러_개_만들고_기본을_바꾸면_MAT_07이_기본_프로필을_보여_준다() throws Exception {
+        long first = createProfile("{\"title\": \"백엔드용\", \"roles\": [\"BACKEND\"], \"skills\": [\"Spring\"]}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.isDefault").value(true))
+                .andReturn().getResponse().getContentAsString().transform(ProfileApiTest::profileId);
+        long second = createProfile("{\"title\": \"QA용\", \"roles\": [\"QA\"], \"workType\": \"ONLINE\"}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.isDefault").value(false))
+                .andReturn().getResponse().getContentAsString().transform(ProfileApiTest::profileId);
+
+        perform(get("/api/v1/me/profiles"))
+                .andExpect(jsonPath("$.data[*].profileId", contains((int) first, (int) second)));
+        profile(user).andExpect(jsonPath("$.data.roles[0]").value("BACKEND"));
+
+        perform(put("/api/v1/me/profiles/" + second + "/default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isDefault").value(true));
+        profile(user).andExpect(jsonPath("$.data.roles[0]").value("QA"));
+        perform(get("/api/v1/me/profiles")).andExpect(jsonPath("$.data[0].profileId").value(second));
+
+        perform(put("/api/v1/me/profiles/" + first).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\": \"서버용\", \"roles\": [\"BACKEND\"], \"skills\": [\"Kotlin\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.title").value("서버용"))
+                .andExpect(jsonPath("$.data.skills[0]").value("Kotlin"));
+
+        // 기본 프로필을 지우면 남은 것 중 최근에 고친 프로필이 기본
+        perform(delete("/api/v1/me/profiles/" + second)).andExpect(status().isOk());
+        perform(get("/api/v1/me/profiles"))
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].profileId").value(first))
+                .andExpect(jsonPath("$.data[0].isDefault").value(true));
+    }
+
+    @Test
+    void 지원용_프로필은_5개까지_이름이_없거나_남의_프로필이면_막는다() throws Exception {
+        for (int i = 1; i <= 5; i++) {
+            createProfile("{\"title\": \"프로필" + i + "\", \"roles\": [\"QA\"]}").andExpect(status().isCreated());
+        }
+        createProfile("{\"title\": \"여섯\", \"roles\": [\"QA\"]}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MATCH_409_PROFILE_LIMIT"));
+        createProfile("{\"title\": \" \", \"roles\": [\"QA\"]}").andExpect(status().isBadRequest());
+
+        long mine = jdbcTemplate.queryForObject(
+                "SELECT profile_id FROM applicant_profiles WHERE user_id = ? LIMIT 1", Long.class, user.getId());
+        User other = userRepository.save(User.createWithEmail("other" + DOMAIN, "hash", "남"));
+        mockMvc.perform(delete("/api/v1/me/profiles/" + mine).header(HttpHeaders.AUTHORIZATION, bearer(other)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MATCH_404_PROFILE_NOT_FOUND"));
+    }
+
+    private ResultActions createProfile(String body) throws Exception {
+        return perform(post("/api/v1/me/profiles").contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private ResultActions perform(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request)
+            throws Exception {
+        return mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, bearer(user)));
+    }
+
+    private static long profileId(String body) {
+        return Long.parseLong(body.replaceAll(".*\"profileId\":(\\d+).*", "$1"));
     }
 
     private ResultActions profile(User user) throws Exception {

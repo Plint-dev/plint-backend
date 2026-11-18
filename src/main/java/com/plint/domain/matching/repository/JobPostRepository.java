@@ -250,8 +250,14 @@ public class JobPostRepository {
                 .list());
     }
 
+    /**
+     * 공고 맞춤 점수에 쓰는 기본 지원용 프로필
+     */
     public Profile profile(Long userId) {
-        return jdbcClient.sql("SELECT roles, skills, available_hours, work_type FROM users WHERE user_id = :userId")
+        return jdbcClient.sql("""
+                        SELECT roles, skills, available_hours, work_type FROM applicant_profiles
+                        WHERE user_id = :userId AND is_default
+                        """)
                 .param("userId", userId)
                 .query((rs, rowNum) -> new Profile(strings(rs.getArray("roles")), strings(rs.getArray("skills")),
                         rs.getString("available_hours"), rs.getString("work_type")))
