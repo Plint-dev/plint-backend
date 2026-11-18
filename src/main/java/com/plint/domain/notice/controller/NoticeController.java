@@ -40,7 +40,7 @@ public class NoticeController {
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
             ErrorCode.NOTICE_403_NOT_OPERATOR})
     @Operation(summary = "관리자 공지 올리기 (NOTICE-01)",
-            description = "Plint 운영자(plint.team@gmail.com)만. kind MAINTENANCE / UPDATE / NOTICE")
+            description = "Plint 운영자(plint.service@gmail.com)만. kind MAINTENANCE / UPDATE / NOTICE")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<NoticeCreateResponse> create(@AuthenticationPrincipal LoginUser loginUser,
@@ -72,7 +72,7 @@ public class NoticeController {
             ErrorCode.NOTICE_403_NOT_OPERATOR,
             ErrorCode.NOTICE_404_NOT_FOUND})
     @Operation(summary = "관리자 공지 수정 (NOTICE-04)",
-            description = "Plint 운영자(plint.team@gmail.com)만. 본문은 올리기와 같음. 숨긴 공지도 가능. updatedAt이 바뀌고 "
+            description = "Plint 운영자(plint.service@gmail.com)만. 본문은 올리기와 같음. 숨긴 공지도 가능. updatedAt이 바뀌고 "
                     + "숨김 상태 · 읽음 기록은 그대로. 응답은 운영자용 상세(NOTICE-08)와 같음")
     @PutMapping("/{noticeId}")
     public ApiResponse<NoticeAdminDetailResponse> update(@AuthenticationPrincipal LoginUser loginUser,
@@ -96,7 +96,7 @@ public class NoticeController {
     @ApiErrors({ErrorCode.NOTICE_403_NOT_OPERATOR,
             ErrorCode.NOTICE_404_NOT_FOUND})
     @Operation(summary = "관리자 공지 삭제 (NOTICE-05)",
-            description = "Plint 운영자(plint.team@gmail.com)만. 운영자 화면에서도 사라지고 읽음 기록도 함께 삭제")
+            description = "Plint 운영자(plint.service@gmail.com)만. 운영자 화면에서도 사라지고 읽음 기록도 함께 삭제")
     @DeleteMapping("/{noticeId}")
     public ApiResponse<Void> delete(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long noticeId) {
         noticeService.delete(loginUser.id(), noticeId);

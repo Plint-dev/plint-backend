@@ -10,6 +10,6 @@ public record MeResponse(
         List<String> loginMethods,
         List<MeTeamResponse> teams,
         int unreadNotifications,
-        boolean operator // Plint 운영자(plint.team@gmail.com)면 true. 관리자 메뉴 · 화면 접근 막을 때 씀
+        boolean operator // Plint 운영자(plint.service@gmail.com)면 true. 관리자 메뉴 · 화면 접근 막을 때 씀
 ) {
 }
