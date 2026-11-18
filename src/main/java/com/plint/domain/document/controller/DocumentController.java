@@ -47,7 +47,8 @@ public class DocumentController {
     @ApiErrors({ErrorCode.TEAM_403_NOT_MEMBER,
             ErrorCode.DOC_404_VERSION_NOT_FOUND})
     @Operation(summary = "버전 원문 조회 (DOC-04)",
-            description = "프로젝트 팀 멤버. 원문(편집기 JSON) · 섹션 · 추출 확인 항목 · 원본 PDF 10분 링크. 이전 버전은 readOnly")
+            description = "프로젝트 팀 멤버. 원문(편집기 JSON) · 섹션 · 추출 확인 항목 · 원본 PDF 10분 링크. 이전 버전은 readOnly. "
+                    + "contentRevision = 이 버전 원문이 고쳐진 횟수 (요구사항 직접 추가 REQ-04에 그대로 보냄)")
     @GetMapping
     public ApiResponse<VersionDetailResponse> get(@AuthenticationPrincipal LoginUser loginUser,
                                                   @PathVariable Long versionId) {

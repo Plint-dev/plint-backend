@@ -144,6 +144,9 @@ public class RequirementAddService {
                 || request.start() < 0 || request.end() <= request.start()) {
             throw invalid("versionId와 원문 위치(start < end)를 보내 주세요.");
         }
+        if (request.contentRevision() == null) {
+            throw invalid("contentRevision(버전 원문 조회의 원문 번호)을 보내 주세요.");
+        }
         Latest latest = readyLatest(projectId);
         if (!latest.versionId().equals(request.versionId())) {
             throw new BusinessException(ErrorCode.DOC_409_NOT_LATEST_VERSION, "최신 버전에서만 요구사항을 추가할 수 있습니다.");
@@ -195,6 +198,10 @@ public class RequirementAddService {
             throw new BusinessException(ErrorCode.DOC_409_NOT_LATEST_VERSION, "최신 버전에서만 요구사항을 추가할 수 있습니다.");
         }
         DocumentVersion base = documentVersionRepository.findById(latest.versionId()).orElseThrow();
+        // 같은 버전이라도 화면을 연 뒤 같은 날 결정이 원문을 고쳤으면 start/end가 밀렸으니 다시 받게
+        if (base.getContentRevision() != request.contentRevision()) {
+            throw new BusinessException(ErrorCode.REQ_409_CONTENT_CHANGED);
+        }
         DocumentVersion target;
         // 오늘(KST) 결정 · 직접 추가로 생긴 작은 버전이고 이어서 고쳐도 안전하면 그 버전에 (SameDayMinorVersion)
         if (sameDayMinorVersion.reusable(base)) {

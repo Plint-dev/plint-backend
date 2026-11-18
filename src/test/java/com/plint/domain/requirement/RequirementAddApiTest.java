@@ -1,6 +1,7 @@
 package com.plint.domain.requirement;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -10,12 +11,14 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -215,6 +218,32 @@ class RequirementAddApiTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void 원문을_받은_뒤_같은_버전_원문이_고쳐졌으면_409_번호가_없으면_400() throws Exception {
+        long v11 = data(add(v1, OK, owner).andExpect(status().isCreated())).get("versionId").asLong();
+        mockMvc.perform(get("/api/v1/versions/" + v11).header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.contentRevision").value(0));
+
+        // 화면이 번호 0으로 원문을 받은 뒤, 같은 날 결정이 v1.1 원문을 이어서 고침 (번호 +1)
+        jdbcTemplate.update("UPDATE document_versions SET content_revision = content_revision + 1 "
+                + "WHERE document_version_id = ?", v11);
+        add(v11, "배송 전 취소는 전액 환불한다.", owner, 0)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REQ_409_CONTENT_CHANGED"))
+                .andExpect(jsonPath("$.message").value("다른 사람이 기획서를 고쳤어요. 다시 불러와 주세요."));
+
+        // 다시 불러온 번호로는 추가됨
+        mockMvc.perform(get("/api/v1/versions/" + v11).header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(jsonPath("$.data.contentRevision").value(1));
+        add(v11, "배송 전 취소는 전액 환불한다.", owner, 1).andExpect(status().isCreated());
+
+        // 번호를 안 보내면 400
+        add(v11, "배송 후 취소는 배송비를 뺀다.", owner, null)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("contentRevision")));
+    }
+
     private ResultActions precheck(String text) throws Exception {
         return precheck(text, owner);
     }
@@ -226,12 +255,22 @@ class RequirementAddApiTest {
                 .content(objectMapper.writeValueAsString(Map.of("text", text))));
     }
 
+    // contentRevision은 지금 DB 값 (화면이 방금 원문을 받은 것처럼)
     private ResultActions add(long versionId, String text, User user) throws Exception {
+        return add(versionId, text, user, jdbcTemplate.queryForObject(
+                "SELECT content_revision FROM document_versions WHERE document_version_id = ?", Integer.class, versionId));
+    }
+
+    private ResultActions add(long versionId, String text, User user, Integer contentRevision) throws Exception {
+        Map<String, Object> body = new HashMap<>(Map.of("versionId", versionId, "start", 33,
+                "end", 50, "text", text, "reason", "취소 기준이 빠져 있어서", "fields", List.of("POLICY")));
+        if (contentRevision != null) {
+            body.put("contentRevision", contentRevision);
+        }
         return mockMvc.perform(post("/api/v1/projects/" + projectId + "/requirements")
                 .header(HttpHeaders.AUTHORIZATION, bearer(user))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("versionId", versionId, "start", 33,
-                        "end", 50, "text", text, "reason", "취소 기준이 빠져 있어서", "fields", List.of("POLICY")))));
+                .content(objectMapper.writeValueAsString(body)));
     }
 
     private ResultActions undo(long requirementId) throws Exception {

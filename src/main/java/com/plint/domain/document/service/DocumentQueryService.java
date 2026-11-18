@@ -99,7 +99,7 @@ public class DocumentQueryService {
         String fileUrl = version.getFileKey() == null ? null
                 : fileStorage.temporaryUrl(version.getFileKey(), FILE_URL_VALIDITY);
         return new VersionDetailResponse(version.getId(), version.label(), latest, !latest, version.getStatus(),
-                layout.sections(), checks, content, fileUrl);
+                layout.sections(), checks, content, version.getContentRevision(), fileUrl);
     }
 
     /**

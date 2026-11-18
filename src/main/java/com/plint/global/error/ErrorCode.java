@@ -67,6 +67,7 @@ public enum ErrorCode {
     REQ_404_NOT_FOUND(HttpStatus.NOT_FOUND, "요구사항을 찾을 수 없습니다."),
     REQ_409_CONFLICT(HttpStatus.CONFLICT, "다른 요구사항과 충돌합니다."),
     REQ_409_UNDO_EXPIRED(HttpStatus.CONFLICT, "되돌릴 수 있는 시간이 지났습니다."),
+    REQ_409_CONTENT_CHANGED(HttpStatus.CONFLICT, "다른 사람이 기획서를 고쳤어요. 다시 불러와 주세요."),
     ISSUE_404_NOT_FOUND(HttpStatus.NOT_FOUND, "이슈를 찾을 수 없습니다."),
     ISSUE_409_ALREADY_DECIDED(HttpStatus.CONFLICT, "이미 결정된 이슈입니다."),
     ISSUE_403_CANNOT_DECIDE(HttpStatus.FORBIDDEN, "이슈를 결정할 권한이 없습니다."),

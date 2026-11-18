@@ -50,6 +50,10 @@ public class DocumentVersion extends BaseCreatedTimeEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     private String content;
 
+    // 같은 버전 원문을 고칠 때마다 +1. 원문 위치를 보내는 요청(요구사항 직접 추가)이 같은 원문을 보고 있는지 확인용
+    @Column(nullable = false)
+    private int contentRevision;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private DocumentVersionStatus status;
@@ -93,6 +97,7 @@ public class DocumentVersion extends BaseCreatedTimeEntity {
      */
     public void reviseContent(String content) {
         this.content = content;
+        this.contentRevision++;
     }
 
     /**
@@ -143,6 +148,7 @@ public class DocumentVersion extends BaseCreatedTimeEntity {
         this.fileName = fileName;
         this.fileKey = null;
         this.content = content;
+        this.contentRevision++;
         this.status = extractionStatus(extractionChecks);
     }
 
@@ -151,6 +157,7 @@ public class DocumentVersion extends BaseCreatedTimeEntity {
      */
     public void editContent(String content, int remainingChecks) {
         this.content = content;
+        this.contentRevision++;
         this.status = extractionStatus(remainingChecks);
     }
 
