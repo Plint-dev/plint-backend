@@ -62,6 +62,41 @@ public class NotificationRepository {
                 .list();
     }
 
+    /**
+     * 이 프로젝트의 안 읽은 알림 중 types만, 최신순
+     */
+    public List<Row> unreadInProject(Long userId, Long projectId, List<String> types, int limit) {
+        return jdbcClient.sql("""
+                        SELECT notification_id, team_id, type, payload::text AS payload, false AS read, created_at
+                        FROM notifications
+                        WHERE user_id = :userId AND read_at IS NULL AND type IN (:types)
+                          AND payload ->> 'projectId' = :projectId
+                        ORDER BY created_at DESC, notification_id DESC
+                        LIMIT :limit
+                        """)
+                .param("userId", userId)
+                .param("projectId", String.valueOf(projectId))
+                .param("types", types)
+                .param("limit", limit)
+                .query((rs, rowNum) -> new Row(rs.getLong("notification_id"), (Long) rs.getObject("team_id"),
+                        rs.getString("type"), payload(rs.getString("payload")), false,
+                        rs.getObject("created_at", OffsetDateTime.class)))
+                .list();
+    }
+
+    public long countUnreadInProject(Long userId, Long projectId, List<String> types) {
+        return jdbcClient.sql("""
+                        SELECT COUNT(*) FROM notifications
+                        WHERE user_id = :userId AND read_at IS NULL AND type IN (:types)
+                          AND payload ->> 'projectId' = :projectId
+                        """)
+                .param("userId", userId)
+                .param("projectId", String.valueOf(projectId))
+                .param("types", types)
+                .query(Long.class)
+                .single();
+    }
+
     public long count(Long userId, boolean unreadOnly) {
         return jdbcClient.sql("""
                         SELECT COUNT(*) FROM notifications
