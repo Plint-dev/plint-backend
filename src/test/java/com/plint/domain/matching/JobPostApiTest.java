@@ -75,8 +75,9 @@ class JobPostApiTest {
                 """, teamId, admin.getId());
         seeker = user("seeker", "임도윤");
         jdbcTemplate.update("""
-                UPDATE users SET roles = '{QA}', skills = '{테스트 설계,Postman,SQL}', available_hours = '주 12시간 · 평일 저녁',
-                                 work_type = 'ONLINE' WHERE user_id = ?
+                INSERT INTO applicant_profiles (user_id, title, roles, skills, available_hours, work_type, is_default,
+                                                created_at, updated_at)
+                VALUES (?, '기본 프로필', '{QA}', '{테스트 설계,Postman,SQL}', '주 12시간 · 평일 저녁', 'ONLINE', true, now(), now())
                 """, seeker.getId());
     }
 

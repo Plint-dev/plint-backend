@@ -93,6 +93,8 @@ public enum ErrorCode {
     MATCH_409_POST_CLOSED(HttpStatus.CONFLICT, "마감된 공고는 고칠 수 없습니다."),
     MATCH_409_POST_ALREADY_OPEN(HttpStatus.CONFLICT, "이미 게시된 공고가 존재합니다."),
     MATCH_400_PROFILE_REQUIRED(HttpStatus.BAD_REQUEST, "팀 찾기 프로필을 먼저 저장해 주세요."),
+    MATCH_404_PROFILE_NOT_FOUND(HttpStatus.NOT_FOUND, "지원용 프로필을 찾을 수 없습니다."),
+    MATCH_409_PROFILE_LIMIT(HttpStatus.CONFLICT, "지원용 프로필은 5개까지 만들 수 있습니다."),
     MATCH_400_CONSENT_REQUIRED(HttpStatus.BAD_REQUEST, "개인정보 수집 · 이용에 동의해 주세요."),
     MATCH_401_GITHUB_FAILED(HttpStatus.UNAUTHORIZED, "GitHub 연결에 실패했습니다. 다시 시도해 주세요."),
     MATCH_404_APPLICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "지원서를 찾을 수 없습니다."),
@@ -134,6 +136,13 @@ public enum ErrorCode {
     TASK_409_BATCH_APPLIED(HttpStatus.CONFLICT, "이미 적용한 갱신안입니다."),
     TASK_409_CHECKS_REMAINING(HttpStatus.CONFLICT, "확인할 항목이 남아 있습니다."),
     TASK_409_UNDO_EXPIRED(HttpStatus.CONFLICT, "되돌릴 수 있는 시간이 지났습니다."),
+
+    // 마이페이지
+    USER_400_INVALID_IMAGE(HttpStatus.BAD_REQUEST, "PNG · JPG · WEBP 이미지(5MB 이하)만 올릴 수 있습니다."),
+
+    // 관리자 공지
+    NOTICE_403_NOT_OPERATOR(HttpStatus.FORBIDDEN, "Plint 운영자만 공지를 올릴 수 있습니다."),
+    NOTICE_404_NOT_FOUND(HttpStatus.NOT_FOUND, "공지를 찾을 수 없습니다."),
 
     // 계정 보안
     AUTH_404_SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "로그인한 기기를 찾을 수 없습니다."),

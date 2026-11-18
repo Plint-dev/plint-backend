@@ -30,7 +30,7 @@ public class ProfileController {
     private final ProfileService profileService;
 
     @ApiErrors({ErrorCode.AUTH_404_USER_NOT_FOUND})
-    @Operation(summary = "팀 찾기 프로필 조회 (MAT-07)", description = "아직 만들지 않았으면 exists false")
+    @Operation(summary = "팀 찾기 프로필 조회 (MAT-07)", description = "기본 지원용 프로필. 아직 만들지 않았으면 exists false")
     @GetMapping
     public ApiResponse<ProfileResponse> get(@AuthenticationPrincipal LoginUser loginUser) {
         return ApiResponse.success(profileService.get(loginUser.id()));
@@ -38,7 +38,7 @@ public class ProfileController {
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION})
     @Operation(summary = "팀 찾기 프로필 저장 (MAT-08)",
-            description = "통째로 바꿈. 역할 1개 이상. GitHub을 연결했으면 githubUrl은 연결한 계정 주소로 유지")
+            description = "기본 지원용 프로필을 통째로 바꿈(없으면 만듦). 역할 1개 이상. GitHub을 연결했으면 githubUrl은 연결한 계정 주소로 보임")
     @PutMapping
     public ApiResponse<Void> save(@AuthenticationPrincipal LoginUser loginUser, @RequestBody ProfileRequest request) {
         profileService.save(loginUser.id(), request);

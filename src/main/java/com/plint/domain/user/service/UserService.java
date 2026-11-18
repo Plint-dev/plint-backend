@@ -21,6 +21,7 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final UserTeamQueryRepository userTeamQueryRepository;
+    private final AccountService accountService;
 
     @Transactional(readOnly = true)
     public MeResponse getMe(Long userId) {
@@ -39,7 +40,8 @@ public class UserService {
         List<MeTeamResponse> teams = userTeamQueryRepository.findMemberships(userId).stream()
                 .map(MeTeamResponse::from)
                 .toList();
-        return new MeResponse(user.getId(), user.getName(), user.getEmail(), loginMethods, teams,
+        return new MeResponse(user.getId(), user.getName(), user.getEmail(),
+                accountService.profileImageUrl(userId), loginMethods, teams,
                 userTeamQueryRepository.countUnreadNotifications(userId));
     }
 }
