@@ -15,6 +15,7 @@ public record VersionDetailResponse(
         List<String> sections, // 최상위 섹션 제목 (원문 순서)
         List<ExtractionCheck> extractionChecks,
         JsonNode content,
+        int contentRevision, // 원문이 고쳐진 횟수. 요구사항 직접 추가(REQ-04) 요청에 그대로 보냄
         String originalFileUrl // 원본 PDF 10분 임시 링크 (붙여넣은 글이면 null)
 ) {
 

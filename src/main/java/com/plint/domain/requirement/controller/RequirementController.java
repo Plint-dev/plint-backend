@@ -128,10 +128,13 @@ public class RequirementController {
             ErrorCode.DOC_409_NOT_LATEST_VERSION,
             ErrorCode.DOC_409_NOT_ANALYZED,
             ErrorCode.REQ_409_CONFLICT,
+            ErrorCode.REQ_409_CONTENT_CHANGED,
             ErrorCode.AI_502_FAILED})
     @Operation(summary = "원문에서 요구사항 추가 (REQ-04)",
             description = "기획 직무만 (관리자가 아니어도). 최신 버전 원문의 문장을 요구사항으로 추가. 사전 충돌 검사에서 "
-                    + "충돌이면 409. 그날의 작은 버전(MANUAL_ADD)에 들어가고 태스크 갱신안(REQ_ADDED)을 다시 만듦. "
+                    + "충돌이면 409. 그날의 작은 버전에 들어가고 태스크 갱신안(REQ_ADDED)을 다시 만듦. "
+                    + "contentRevision(필수)은 원문을 받은 버전 원문 조회(DOC-04) 값 그대로, 그 뒤 같은 날 결정으로 원문이 "
+                    + "고쳐졌으면 409 REQ_409_CONTENT_CHANGED (다시 불러와서 위치를 다시 골라야 함). "
                     + "3초 안에 되돌릴 수 있음(undoUntil)")
     @PostMapping("/projects/{projectId}/requirements")
     @ResponseStatus(HttpStatus.CREATED)
