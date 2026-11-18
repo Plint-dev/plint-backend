@@ -82,7 +82,10 @@ class InterviewApiTest {
                 "INSERT INTO projects (team_id, name, created_at) VALUES (?, '반찬앱', now()) RETURNING project_id",
                 Long.class, teamId);
         applicant = user("chaewon", "윤채원");
-        jdbcTemplate.update("UPDATE users SET roles = '{QA}' WHERE user_id = ?", applicant.getId());
+        jdbcTemplate.update("""
+                INSERT INTO applicant_profiles (user_id, title, roles, is_default, created_at, updated_at)
+                VALUES (?, '기본 프로필', '{QA}', true, now(), now())
+                """, applicant.getId());
         long postId = data(perform(post("/api/v1/teams/" + teamId + "/job-posts").contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"roles": [{"role": "QA", "headcount": 1}], "intro": "QA를 찾아요.", "stage": "PLANNING",
