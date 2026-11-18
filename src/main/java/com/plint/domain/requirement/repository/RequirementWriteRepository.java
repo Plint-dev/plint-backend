@@ -135,6 +135,42 @@ public class RequirementWriteRepository {
         }
     }
 
+    /**
+     * 같은 버전 원문을 이어서 고친 뒤 (하루 단위 작은 버전), 그 버전의 요구사항 문장을 제자리에서 고침.
+     * 바뀐 요구사항은 문장 · 임베딩도, 나머지는 위치만 옮김. 행 id는 그대로 둠
+     */
+    public void reviseInPlace(Long versionId, Map<Long, RevisedText> revised, BiFunction<Long, int[], int[]> offsets) {
+        List<StoredRevision> revisions = jdbcClient.sql("""
+                        SELECT requirement_revision_id, requirement_id, start_offset, end_offset
+                        FROM requirement_revisions WHERE document_version_id = :versionId
+                        """)
+                .param("versionId", versionId)
+                .query((rs, rowNum) -> new StoredRevision(rs.getLong("requirement_revision_id"),
+                        rs.getLong("requirement_id"), (Integer) rs.getObject("start_offset"),
+                        (Integer) rs.getObject("end_offset")))
+                .list();
+        for (StoredRevision revision : revisions) {
+            int[] moved = revision.start() == null || revision.end() == null ? null
+                    : offsets.apply(revision.requirementId(), new int[]{revision.start(), revision.end()});
+            RevisedText text = revised.get(revision.requirementId());
+            jdbcClient.sql("""
+                            UPDATE requirement_revisions
+                            SET text = CASE WHEN :revised THEN :text ELSE text END,
+                                embedding = CASE WHEN :revised THEN CAST(:embedding AS vector) ELSE embedding END,
+                                start_offset = :start, end_offset = :end
+                            WHERE requirement_revision_id = :id
+                            """)
+                    .param("revised", text != null)
+                    .param("text", text == null ? null : text.text(), Types.VARCHAR)
+                    .param("embedding", text == null || text.embedding() == null ? null : vectorLiteral(text.embedding()),
+                            Types.VARCHAR)
+                    .param("start", moved == null ? null : moved[0], Types.INTEGER)
+                    .param("end", moved == null ? null : moved[1], Types.INTEGER)
+                    .param("id", revision.revisionId())
+                    .update();
+        }
+    }
+
     private record StoredRevision(Long revisionId, Long requirementId, Integer start, Integer end) {
     }
 

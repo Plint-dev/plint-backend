@@ -15,6 +15,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -124,6 +128,7 @@ class DecisionApiTest {
             jdbcTemplate.update("DELETE FROM ai_jobs WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM conflict_candidates WHERE document_version_id IN "
                     + "(SELECT document_version_id FROM document_versions WHERE project_id IN (" + projects + "))");
+            jdbcTemplate.update("DELETE FROM task_update_batches WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM notifications WHERE team_id = ?", id);
             jdbcTemplate.update("DELETE FROM decisions WHERE issue_id IN (" + issues + ")");
             jdbcTemplate.update("DELETE FROM issues WHERE project_id IN (" + projects + ")");
@@ -326,22 +331,163 @@ class DecisionApiTest {
                 .andExpect(jsonPath("$.data.decision.label").value("I-01"));
     }
 
+    // ---- 작은 버전 하루 단위로 묶기
+
+    private static final String AFTER_1 = "2단계 인증은 결제할 때만 요구한다.";
+    private static final String AFTER_2 = "가입은 1분 안에 끝나야 한다.";
+    private static final String MERGED = "1. 회원\n" + AFTER_1 + " " + AFTER_2 + "\n2. 결제\n카드로만 결제한다.";
+
     @Test
-    void 두_번째_승인은_다음_작은_버전을_만든다() throws Exception {
+    void 같은_날_두_번째_승인은_오늘의_작은_버전에_이어서_반영한다() throws Exception {
         long r2 = requirement(2, R2_TEXT);
         long second = issue(2, "가입 시간", qa, null);
         link(second, r2);
 
-        decide(owner, change("APPROVED", r1, "2단계 인증은 결제할 때만 요구한다.")).andExpect(status().isOk());
-        decide(second, owner, change("APPROVED", r2, "가입은 1분 안에 끝나야 한다."))
+        long v11 = decideFirstAndWait();
+        decide(second, owner, change("APPROVED", r2, AFTER_2))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.appliedVersion").value("v1.2"));
+                .andExpect(jsonPath("$.data.appliedVersion").value("v1.1"));
 
+        // 버전은 v1 · v1.1 두 개, 두 결정 모두 v1.1에 반영
+        assertThat(versions()).containsExactly("v1", "v1.1");
+        assertThat(jdbcTemplate.queryForList("SELECT applied_version_id FROM decisions WHERE issue_id IN (?, ?)",
+                Long.class, issueId, second)).containsOnly(v11);
+        assertThat(plain(v11)).isEqualTo(MERGED);
+        assertThat(plain(versionId)).isEqualTo(SOURCE);
+
+        // 요구사항 문장 · 위치는 같은 행에서 고침 (R-01은 위치만, R-02는 문장 · 위치)
+        Map<String, Object> rev1 = revision(r1, v11);
+        Map<String, Object> rev2 = revision(r2, v11);
+        assertThat(rev1).containsEntry("text", AFTER_1);
+        assertThat(rev2).containsEntry("text", AFTER_2);
+        assertThat(MERGED.substring((Integer) rev1.get("start_offset"), (Integer) rev1.get("end_offset"))).isEqualTo(AFTER_1);
+        assertThat(MERGED.substring((Integer) rev2.get("start_offset"), (Integer) rev2.get("end_offset"))).isEqualTo(AFTER_2);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM requirement_revisions WHERE document_version_id = ?", Integer.class, v11)).isEqualTo(2);
+
+        // 문장 표도 새 원문으로 다시 나뉨
+        assertThat(jdbcTemplate.queryForList("SELECT text FROM document_sentences WHERE document_version_id = ? ORDER BY seq",
+                String.class, v11)).contains(AFTER_1, AFTER_2).doesNotContain(R2_TEXT);
+    }
+
+    @Test
+    void 오늘의_작은_버전에서_이슈가_나왔으면_다음_승인은_새_작은_버전을_만든다() throws Exception {
+        long second = secondIssue();
+        long v11 = decideFirstAndWait();
+        jdbcTemplate.update("""
+                INSERT INTO issues (project_id, issue_no, title, source, issue_type, status, detected_version_id, created_at, updated_at)
+                VALUES (?, 9, '재검사가 찾은 충돌', 'AI', 'POLICY', 'DISCUSSION', ?, now(), now())
+                """, projectId, v11);
+
+        decideSecondAndExpect(second, "v1.2");
+        assertThat(plain(v11)).isEqualTo("1. 회원\n" + AFTER_1 + " " + R2_TEXT + "\n2. 결제\n카드로만 결제한다.");
+    }
+
+    @Test
+    void 오늘의_작은_버전_태스크_갱신안을_처리했으면_다음_승인은_새_작은_버전을_만든다() throws Exception {
+        long second = secondIssue();
+        long v11 = decideFirstAndWait();
+        jdbcTemplate.update("""
+                INSERT INTO task_update_batches (project_id, trigger_type, status, created_at, trigger_version_id)
+                VALUES (?, 'DECISION', 'APPLIED', now(), ?)
+                """, projectId, v11);
+
+        decideSecondAndExpect(second, "v1.2");
+    }
+
+    @Test
+    void 다음_날_첫_승인은_새_작은_버전을_만든다() throws Exception {
+        long second = secondIssue();
+        long v11 = decideFirstAndWait();
+        jdbcTemplate.update("UPDATE document_versions SET created_at = created_at - interval '1 day' WHERE document_version_id = ?",
+                v11);
+
+        decideSecondAndExpect(second, "v1.2");
+    }
+
+    @Test
+    void 큰_버전_뒤_첫_승인은_새_작은_버전을_만든다() throws Exception {
+        long second = secondIssue();
+        long v11 = decideFirstAndWait();
+        // 새 파일을 올려 분석까지 끝난 v2 (원문 · 요구사항 위치는 v1.1과 같게)
+        long v2 = jdbcTemplate.queryForObject("""
+                INSERT INTO document_versions (project_id, major, minor, source, content, status, created_by, created_at)
+                SELECT project_id, 2, 0, 'UPLOAD', content, 'READY', created_by, now() FROM document_versions
+                WHERE document_version_id = ? RETURNING document_version_id
+                """, Long.class, v11);
+        jdbcTemplate.update("""
+                INSERT INTO requirement_revisions (requirement_id, document_version_id, section_title, text, start_offset,
+                                                   end_offset, embedding, created_at)
+                SELECT requirement_id, ?, section_title, text, start_offset, end_offset, embedding, now()
+                FROM requirement_revisions WHERE document_version_id = ?
+                """, v2, v11);
+
+        decideSecondAndExpect(second, "v2.1");
+        assertThat(versions()).containsExactly("v1", "v1.1", "v2", "v2.1");
+        assertThat(plain(v2)).isEqualTo(plain(v11));
+    }
+
+    @Test
+    void 동시에_승인해도_버전_번호가_겹치지_않고_두_변경이_모두_남는다() throws Exception {
+        long second = secondIssue();
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> first = pool.submit(() -> decide(owner, change("APPROVED", r1, AFTER_1))
+                    .andReturn().getResponse().getStatus());
+            Future<Integer> other = pool.submit(() -> decide(second, owner, change("APPROVED", r2Of(second), AFTER_2))
+                    .andReturn().getResponse().getStatus());
+            assertThat(first.get(30, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(other.get(30, TimeUnit.SECONDS)).isEqualTo(200);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // 재검사가 끝나기 전에 겹치면 새 버전, 끝난 뒤면 같은 버전. 어느 쪽이든 최신 원문에 두 변경이 다 있음
+        List<String> versions = versions();
+        assertThat(versions).doesNotHaveDuplicates().startsWith("v1", "v1.1");
         long latest = jdbcTemplate.queryForObject("""
                 SELECT document_version_id FROM document_versions WHERE project_id = ? ORDER BY major DESC, minor DESC LIMIT 1
                 """, Long.class, projectId);
-        assertThat(plain(latest)).isEqualTo(
-                "1. 회원\n2단계 인증은 결제할 때만 요구한다. 가입은 1분 안에 끝나야 한다.\n2. 결제\n카드로만 결제한다.");
+        assertThat(plain(latest)).isEqualTo(MERGED);
+    }
+
+    // 두 번째 이슈 (R-02에 걸림)
+    private long secondIssue() {
+        long r2 = requirement(2, R2_TEXT);
+        long second = issue(2, "가입 시간", qa, null);
+        link(second, r2);
+        return second;
+    }
+
+    private long r2Of(long issueId) {
+        return jdbcTemplate.queryForObject("SELECT requirement_id FROM issue_requirements WHERE issue_id = ?",
+                Long.class, issueId);
+    }
+
+    // 첫 승인으로 v1.1을 만들고 재검사가 끝날 때까지 기다림
+    private long decideFirstAndWait() throws Exception {
+        decide(owner, change("APPROVED", r1, AFTER_1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appliedVersion").value("v1.1"));
+        waitForJobs(String.valueOf(projectId));
+        return jdbcTemplate.queryForObject("SELECT applied_version_id FROM decisions WHERE issue_id = ?", Long.class,
+                issueId);
+    }
+
+    private void decideSecondAndExpect(long second, String label) throws Exception {
+        decide(second, owner, change("APPROVED", r2Of(second), AFTER_2))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appliedVersion").value(label));
+        long applied = jdbcTemplate.queryForObject("SELECT applied_version_id FROM decisions WHERE issue_id = ?",
+                Long.class, second);
+        assertThat(plain(applied)).isEqualTo(MERGED);
+    }
+
+    private List<String> versions() {
+        return jdbcTemplate.queryForList("""
+                SELECT CASE WHEN minor = 0 THEN 'v' || major ELSE 'v' || major || '.' || minor END
+                FROM document_versions WHERE project_id = ? ORDER BY major, minor
+                """, String.class, projectId);
     }
 
     @Test
