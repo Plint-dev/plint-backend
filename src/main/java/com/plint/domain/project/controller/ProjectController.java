@@ -1,5 +1,6 @@
 package com.plint.domain.project.controller;
 
+import java.time.LocalDate;
 import java.util.List;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -7,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,7 +24,9 @@ import com.plint.domain.document.dto.VersionSummaryResponse;
 import com.plint.domain.document.service.DocumentQueryService;
 import com.plint.domain.document.service.ProjectCreateService;
 import com.plint.domain.project.dto.HomeResponse;
+import com.plint.domain.project.dto.HomeStatsResponse;
 import com.plint.domain.project.dto.ProjectSummaryResponse;
+import com.plint.domain.project.service.HomeStatsService;
 import com.plint.domain.project.service.ProjectService;
 import com.plint.global.error.ApiErrors;
 import com.plint.global.error.ErrorCode;
@@ -35,6 +39,7 @@ import com.plint.global.security.LoginUser;
 public class ProjectController {
 
     private final ProjectService projectService;
+    private final HomeStatsService homeStatsService;
     private final ProjectCreateService projectCreateService;
     private final DocumentQueryService documentQueryService;
 
@@ -72,6 +77,20 @@ public class ProjectController {
     public ApiResponse<HomeResponse> getHome(@AuthenticationPrincipal LoginUser loginUser,
                                              @PathVariable Long projectId) {
         return ApiResponse.success(projectService.getHome(loginUser.id(), projectId));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND})
+    @Operation(summary = "홈 대시보드 통계 (TEAM-21)",
+            description = "프로젝트 팀 멤버 누구나. date가 든 주(월~일, 기본 이번 주)의 팀 전체 날짜별 새 이슈 수와 "
+                    + "고른 프로젝트의 날짜별 새 이슈 · 해결 수, 지난주 합계")
+    @GetMapping("/projects/{projectId}/home/stats")
+    public ApiResponse<HomeStatsResponse> getHomeStats(@AuthenticationPrincipal LoginUser loginUser,
+                                                       @PathVariable Long projectId,
+                                                       @RequestParam(required = false)
+                                                       @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ApiResponse.success(homeStatsService.stats(loginUser.id(), projectId, date));
     }
 
     @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
