@@ -28,7 +28,9 @@ public class SecurityConfig {
 
     // /api/v1/auth/** 중에서도 로그인한 회원만 부르는 경로
     private static final String[] AUTH_REQUIRED_URLS = {
-            "/api/v1/auth/logout"
+            "/api/v1/auth/logout",
+            "/api/v1/auth/sessions", // 로그인한 기기 목록 · 다른 기기 모두 로그아웃 (AUTH-17 · 18)
+            "/api/v1/auth/sessions/**" // 기기 하나 로그아웃 (AUTH-18)
     };
 
     private static final String[] PUBLIC_URLS = {
