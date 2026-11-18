@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
@@ -35,6 +36,7 @@ import com.plint.domain.user.repository.UserTeamQueryRepository.TeamMembershipRo
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
 import com.plint.global.security.jwt.JwtTokenProvider;
+import com.plint.global.security.jwt.JwtTokenProvider.RefreshSession;
 import com.plint.infra.oauth.GoogleUser;
 
 @Service
@@ -199,15 +201,21 @@ public class AuthService {
         if (refreshToken == null || refreshToken.isBlank()) {
             throw new BusinessException(ErrorCode.AUTH_401_REFRESH_EXPIRED);
         }
-        Long userId = jwtTokenProvider.parseRefreshToken(refreshToken);
-        if (!userRepository.existsById(userId)) {
+        RefreshSession session = jwtTokenProvider.parseRefreshSession(refreshToken);
+        Long userId = session.userId();
+        // 기기별 세션 전의 옛 토큰은 다시 로그인
+        if (session.sessionId() == null || !userRepository.existsById(userId)) {
             throw new BusinessException(ErrorCode.AUTH_401_REFRESH_EXPIRED);
         }
 
-        String issued = refreshTokenRepository.rotate(
-                userId, refreshToken, jwtTokenProvider.createRefreshToken(userId), refreshTokenValidity());
+        // 로그아웃한 기기 (세션이 없으면 탈취로 보지 않고 다시 로그인만)
+        if (!refreshTokenRepository.exists(userId, session.sessionId())) {
+            throw new BusinessException(ErrorCode.AUTH_401_REFRESH_EXPIRED);
+        }
+        String issued = refreshTokenRepository.rotate(userId, session.sessionId(), refreshToken,
+                jwtTokenProvider.createRefreshToken(userId, session.sessionId()), refreshTokenValidity());
         if (issued == null) {
-            refreshTokenRepository.delete(userId);
+            refreshTokenRepository.deleteAll(userId);
             throw new BusinessException(ErrorCode.AUTH_401_REFRESH_EXPIRED);
         }
         return new LoginResult<>(new TokenRefreshResponse(jwtTokenProvider.createAccessToken(userId)), issued);
@@ -216,13 +224,37 @@ public class AuthService {
     /**
      * Refresh Token을 무효로 함. 이미 발급한 Access Token은 만료(30분)까지 남으므로 프론트엔드가 버림
      */
-    public void logout(Long userId) {
-        refreshTokenRepository.delete(userId);
+    public void logout(Long userId, String refreshToken) {
+        String sessionId = currentSessionId(userId, refreshToken);
+        if (sessionId == null) {
+            refreshTokenRepository.deleteAll(userId);
+        } else {
+            refreshTokenRepository.delete(userId, sessionId);
+        }
     }
 
+    /**
+     * 이 요청의 Refresh Token 쿠키가 가리키는 내 세션 (없거나 남의 것이면 null)
+     */
+    public String currentSessionId(Long userId, String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            return null;
+        }
+        try {
+            RefreshSession session = jwtTokenProvider.parseRefreshSession(refreshToken);
+            return userId.equals(session.userId()) ? session.sessionId() : null;
+        } catch (BusinessException e) {
+            return null;
+        }
+    }
+
+    // 로그인할 때마다 새 기기(세션). 기기 정보는 요청의 User-Agent · IP
     private String issueRefreshToken(Long userId) {
-        String refreshToken = jwtTokenProvider.createRefreshToken(userId);
-        refreshTokenRepository.save(userId, refreshToken, refreshTokenValidity());
+        String sessionId = UUID.randomUUID().toString();
+        String refreshToken = jwtTokenProvider.createRefreshToken(userId, sessionId);
+        RequestDevice device = RequestDevice.current();
+        refreshTokenRepository.save(userId, sessionId, refreshToken, refreshTokenValidity(), device.name(),
+                device.ip());
         return refreshToken;
     }
 
