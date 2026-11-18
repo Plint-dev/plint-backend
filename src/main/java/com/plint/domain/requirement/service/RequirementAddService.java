@@ -2,7 +2,6 @@ package com.plint.domain.requirement.service;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -23,6 +22,7 @@ import com.plint.domain.document.entity.DocumentVersion;
 import com.plint.domain.document.repository.DocumentChunkRepository;
 import com.plint.domain.document.repository.DocumentVersionRepository;
 import com.plint.domain.document.service.DocumentSegmenter;
+import com.plint.domain.document.service.SameDayMinorVersion;
 import com.plint.domain.requirement.dto.RequirementAddRequest;
 import com.plint.domain.requirement.dto.RequirementAddResponse;
 import com.plint.domain.requirement.dto.RequirementPrecheckRequest;
@@ -71,6 +71,7 @@ public class RequirementAddService {
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
     private final JdbcClient jdbcClient;
+    private final SameDayMinorVersion sameDayMinorVersion;
 
     // 프로젝트 + 문장 → 검사 결과 (최근 것만)
     private final Map<String, Checked> checked = Collections.synchronizedMap(
@@ -88,7 +89,7 @@ public class RequirementAddService {
                                  TaskUpdateLauncher taskUpdateLauncher, TeamPermission teamPermission,
                                  OpenAiEmbeddingClient embeddingClient, ClaudeClient claudeClient,
                                  ObjectMapper objectMapper, TransactionTemplate transactionTemplate,
-                                 JdbcClient jdbcClient) {
+                                 JdbcClient jdbcClient, SameDayMinorVersion sameDayMinorVersion) {
         this.requirementAddRepository = requirementAddRepository;
         this.requirementWriteRepository = requirementWriteRepository;
         this.documentVersionRepository = documentVersionRepository;
@@ -100,6 +101,7 @@ public class RequirementAddService {
         this.objectMapper = objectMapper;
         this.transactionTemplate = transactionTemplate;
         this.jdbcClient = jdbcClient;
+        this.sameDayMinorVersion = sameDayMinorVersion;
     }
 
     /**
@@ -118,7 +120,8 @@ public class RequirementAddService {
     }
 
     /**
-     * 충돌하면 추가하지 않음. 최신 버전이 오늘 원문 추가로 생긴 버전이면 그 버전에, 아니면 작은 버전을 새로 만들어 넣음
+     * 충돌하면 추가하지 않음. 최신 버전이 오늘 결정 · 원문 추가로 생긴 작은 버전이고 이어 써도 안전하면 그 버전에,
+     * 아니면 작은 버전을 새로 만들어 넣음
      */
     public RequirementAddResponse add(Long userId, Long projectId, RequirementAddRequest request) {
         requirePlanner(userId, projectId);
@@ -173,8 +176,10 @@ public class RequirementAddService {
             }
             requirementAddRepository.deletePendingTaskUpdates(versionId);
             requirementAddRepository.delete(requirementId);
+            // 같은 날 결정도 이 버전에 반영됐으면 원문이 바뀌었으니 버전은 남김
             if (requirementAddRepository.addedIn(versionId) == 0
-                    && DocumentSource.MANUAL_ADD.name().equals(latest.source())) {
+                    && DocumentSource.MANUAL_ADD.name().equals(latest.source())
+                    && !requirementAddRepository.hasAppliedDecision(versionId)) {
                 requirementAddRepository.deleteVersion(versionId);
             } else {
                 taskUpdateLauncher.queue(added.projectId(), versionId, "REQ_ADDED");
@@ -189,15 +194,13 @@ public class RequirementAddService {
         if (!latest.versionId().equals(request.versionId())) {
             throw new BusinessException(ErrorCode.DOC_409_NOT_LATEST_VERSION, "최신 버전에서만 요구사항을 추가할 수 있습니다.");
         }
-        boolean reuse = DocumentSource.MANUAL_ADD.name().equals(latest.source())
-                && latest.createdAt().atZoneSameInstant(KstTime.ZONE).toLocalDate().equals(LocalDate.now(KstTime.ZONE))
-                && !requirementAddRepository.hasHandledTaskUpdate(latest.versionId());
+        DocumentVersion base = documentVersionRepository.findById(latest.versionId()).orElseThrow();
         DocumentVersion target;
-        if (reuse) {
-            target = documentVersionRepository.findById(latest.versionId()).orElseThrow();
-            requirementAddRepository.deletePendingTaskUpdates(target.getId());
+        // 오늘(KST) 결정 · 직접 추가로 생긴 작은 버전이고 이어서 고쳐도 안전하면 그 버전에 (SameDayMinorVersion)
+        if (sameDayMinorVersion.reusable(base)) {
+            target = base;
+            sameDayMinorVersion.deletePendingTaskUpdates(target.getId());
         } else {
-            DocumentVersion base = documentVersionRepository.findById(latest.versionId()).orElseThrow();
             target = documentVersionRepository.save(
                     DocumentVersion.nextMinor(base, DocumentSource.MANUAL_ADD, base.getContent(), userId));
             documentChunkRepository.replace(target.getId(),

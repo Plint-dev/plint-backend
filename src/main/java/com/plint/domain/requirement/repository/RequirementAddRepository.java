@@ -73,23 +73,6 @@ public class RequirementAddRepository {
     }
 
     /**
-     * 이 버전에 걸린 태스크 갱신안이 적용 · 처리된 적이 있는지 (그러면 그 버전에 요구사항을 더 넣지 않음)
-     */
-    public boolean hasHandledTaskUpdate(Long versionId) {
-        return jdbcClient.sql("""
-                        SELECT EXISTS (SELECT 1 FROM task_update_batches b
-                                       WHERE b.trigger_version_id = :versionId
-                                         AND (b.status <> 'PENDING' OR EXISTS (
-                                             SELECT 1 FROM task_update_items i
-                                             WHERE i.task_update_batch_id = b.task_update_batch_id
-                                               AND i.status <> 'PENDING')))
-                        """)
-                .param("versionId", versionId)
-                .query(Boolean.class)
-                .single();
-    }
-
-    /**
      * 이 버전으로 만든 적용 전 태스크 갱신안을 지움 (요구사항을 더하거나 되돌린 뒤 다시 만듦)
      */
     public void deletePendingTaskUpdates(Long versionId) {
@@ -201,6 +184,16 @@ public class RequirementAddRepository {
     /**
      * 원문 추가로만 생긴 버전을 통째로 지움 (되돌려서 더한 요구사항이 하나도 없을 때)
      */
+    /**
+     * 이 버전에 반영된 이슈 결정이 있는지 (같은 날 작은 버전에 결정이 이어서 반영된 경우)
+     */
+    public boolean hasAppliedDecision(Long versionId) {
+        return jdbcClient.sql("SELECT EXISTS (SELECT 1 FROM decisions WHERE applied_version_id = :versionId)")
+                .param("versionId", versionId)
+                .query(Boolean.class)
+                .single();
+    }
+
     public void deleteVersion(Long versionId) {
         deletePendingTaskUpdates(versionId);
         jdbcClient.sql("DELETE FROM requirement_revisions WHERE document_version_id = :id").param("id", versionId).update();

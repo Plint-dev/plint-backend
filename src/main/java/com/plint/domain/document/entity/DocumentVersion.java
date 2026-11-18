@@ -89,6 +89,13 @@ public class DocumentVersion extends BaseCreatedTimeEntity {
     }
 
     /**
+     * 같은 날 다음 결정을 오늘의 작은 버전에 이어서 반영 (번호 그대로). 재사용 조건은 SameDayMinorVersion
+     */
+    public void reviseContent(String content) {
+        this.content = content;
+    }
+
+    /**
      * 서비스 밖에서 고친 기획서를 새 파일로 올린 큰 버전 (v2.1 → v3). 추출 확인부터 다시
      */
     public static DocumentVersion nextMajor(DocumentVersion base, DocumentSource source, String fileName,
