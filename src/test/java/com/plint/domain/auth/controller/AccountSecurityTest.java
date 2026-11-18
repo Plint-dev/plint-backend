@@ -90,6 +90,17 @@ class AccountSecurityTest {
     }
 
     @Test
+    void 로그인하지_않으면_기기_API는_401() throws Exception {
+        mockMvc.perform(get("/api/v1/auth/sessions"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("COMMON_401_UNAUTHORIZED"));
+        mockMvc.perform(delete("/api/v1/auth/sessions").param("others", "true"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/v1/auth/sessions/{sessionId}", "anything"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void 기기마다_세션이_생기고_지금_기기를_표시한다() throws Exception {
         Login mac = login(MAC_CHROME);
         Login phone = login(IPHONE_SAFARI);
