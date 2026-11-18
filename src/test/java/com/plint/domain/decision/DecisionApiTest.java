@@ -354,6 +354,9 @@ class DecisionApiTest {
                 Long.class, issueId, second)).containsOnly(v11);
         assertThat(plain(v11)).isEqualTo(MERGED);
         assertThat(plain(versionId)).isEqualTo(SOURCE);
+        // 같은 버전 원문을 고쳤으니 원문 번호 +1 (직접 추가 화면이 다시 불러오게)
+        assertThat(jdbcTemplate.queryForObject("SELECT content_revision FROM document_versions WHERE document_version_id = ?",
+                Integer.class, v11)).isEqualTo(1);
 
         // 요구사항 문장 · 위치는 같은 행에서 고침 (R-01은 위치만, R-02는 문장 · 위치)
         Map<String, Object> rev1 = revision(r1, v11);
