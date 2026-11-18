@@ -9,6 +9,7 @@ public record MeResponse(
         String profileImageUrl, // 없으면 null (글자 아바타)
         List<String> loginMethods,
         List<MeTeamResponse> teams,
-        int unreadNotifications
+        int unreadNotifications,
+        boolean operator // Plint 운영자(plint.team@gmail.com)면 true. 관리자 메뉴 · 화면 접근 막을 때 씀
 ) {
 }

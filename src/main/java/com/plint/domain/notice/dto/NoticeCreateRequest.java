@@ -6,6 +6,8 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
+ * 공지 올리기 (NOTICE-01) · 수정 (NOTICE-04) 본문
+ *
  * @param kind MAINTENANCE(점검) / UPDATE(업데이트) / NOTICE(안내)
  */
 public record NoticeCreateRequest(
