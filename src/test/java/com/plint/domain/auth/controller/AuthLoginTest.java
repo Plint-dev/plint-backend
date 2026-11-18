@@ -226,15 +226,13 @@ class AuthLoginTest {
     }
 
     @Test
-    void 다시_로그인하면_옛_세션_토큰은_유예를_받지_못한다() throws Exception {
+    void 다른_기기에서_다시_로그인해도_처음_기기의_세션은_그대로다() throws Exception {
         verifiedUser();
-        String oldRefresh = refreshCookie(login(EMAIL, PASSWORD).andReturn());
-        refresh(oldRefresh).andExpect(status().isOk()); // oldRefresh가 직전 토큰으로 10초 기록됨
-        login(EMAIL, PASSWORD).andExpect(status().isOk()); // 새 세션
+        String first = refreshCookie(login(EMAIL, PASSWORD).andReturn());
+        String second = refreshCookie(login(EMAIL, PASSWORD).andReturn()); // 다른 기기
 
-        refresh(oldRefresh)
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("AUTH_401_REFRESH_EXPIRED"));
+        refresh(first).andExpect(status().isOk());
+        refresh(second).andExpect(status().isOk());
     }
 
     @Test
@@ -242,7 +240,7 @@ class AuthLoginTest {
         User user = verifiedUser();
         String oldRefresh = refreshCookie(login(EMAIL, PASSWORD).andReturn());
         String newRefresh = refreshCookie(refresh(oldRefresh).andReturn());
-        redisTemplate.delete("auth:refresh-prev:" + user.getId()); // 10초 유예가 지난 상태
+        redisTemplate.delete(redisTemplate.keys("auth:refresh-prev:" + user.getId() + ":*")); // 10초 유예가 지난 상태
 
         refresh(oldRefresh)
                 .andExpect(status().isUnauthorized())

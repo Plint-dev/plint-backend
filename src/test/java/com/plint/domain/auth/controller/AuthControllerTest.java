@@ -269,7 +269,7 @@ class AuthControllerTest {
 
         User user = userRepository.findByEmail(EMAIL).orElseThrow();
         assertThat(user.isEmailVerified()).isTrue();
-        assertThat(redisTemplate.hasKey("auth:refresh:" + user.getId())).isTrue();
+        assertThat(redisTemplate.keys("auth:refresh:" + user.getId() + ":*")).hasSize(1);
 
         // 한 번 쓴 코드는 다시 쓸 수 없음
         verifyCode(EMAIL, code)
