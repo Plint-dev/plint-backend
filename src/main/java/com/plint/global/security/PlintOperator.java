@@ -7,7 +7,7 @@ import java.util.Locale;
  */
 public final class PlintOperator {
 
-    public static final String EMAIL = "plint.team@gmail.com";
+    public static final String EMAIL = "plint.service@gmail.com";
 
     private PlintOperator() {
     }

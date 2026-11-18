@@ -30,7 +30,7 @@ public class AdminNoticeController {
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
             ErrorCode.NOTICE_403_NOT_OPERATOR})
     @Operation(summary = "운영자용 공지 목록 (NOTICE-07)",
-            description = "Plint 운영자(plint.team@gmail.com)만. 숨긴 공지 포함 최신순, page는 1부터 · size 기본 10 · 최대 10")
+            description = "Plint 운영자(plint.service@gmail.com)만. 숨긴 공지 포함 최신순, page는 1부터 · size 기본 10 · 최대 10")
     @GetMapping
     public ApiResponse<NoticeAdminListResponse> list(@AuthenticationPrincipal LoginUser loginUser,
                                                      @RequestParam(defaultValue = "1") int page,
