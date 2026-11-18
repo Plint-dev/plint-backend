@@ -135,6 +135,9 @@ public enum ErrorCode {
     TASK_409_CHECKS_REMAINING(HttpStatus.CONFLICT, "확인할 항목이 남아 있습니다."),
     TASK_409_UNDO_EXPIRED(HttpStatus.CONFLICT, "되돌릴 수 있는 시간이 지났습니다."),
 
+    // 마이페이지
+    USER_400_INVALID_IMAGE(HttpStatus.BAD_REQUEST, "PNG · JPG · WEBP 이미지(5MB 이하)만 올릴 수 있습니다."),
+
     // 관리자 공지
     NOTICE_403_NOT_OPERATOR(HttpStatus.FORBIDDEN, "Plint 운영자만 공지를 올릴 수 있습니다."),
     NOTICE_404_NOT_FOUND(HttpStatus.NOT_FOUND, "공지를 찾을 수 없습니다.");
