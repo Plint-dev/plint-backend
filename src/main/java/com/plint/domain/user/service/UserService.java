@@ -14,6 +14,7 @@ import com.plint.domain.user.repository.UserRepository;
 import com.plint.domain.user.repository.UserTeamQueryRepository;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
+import com.plint.global.security.PlintOperator;
 
 @Service
 @RequiredArgsConstructor
@@ -42,6 +43,6 @@ public class UserService {
                 .toList();
         return new MeResponse(user.getId(), user.getName(), user.getEmail(),
                 accountService.profileImageUrl(userId), loginMethods, teams,
-                userTeamQueryRepository.countUnreadNotifications(userId));
+                userTeamQueryRepository.countUnreadNotifications(userId), PlintOperator.is(user.getEmail()));
     }
 }
