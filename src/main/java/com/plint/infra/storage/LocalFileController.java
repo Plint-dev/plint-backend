@@ -38,9 +38,24 @@ public class LocalFileController {
             throw new BusinessException(ErrorCode.COMMON_404_NOT_FOUND, "파일을 찾을 수 없습니다.");
         }
         return ResponseEntity.ok()
-                .contentType(MediaType.APPLICATION_PDF)
+                .contentType(contentType(key))
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().build().toString())
                 .cacheControl(CacheControl.noStore())
                 .body(content);
+    }
+
+    // 저장 위치의 확장자로 (기획서 PDF · 프로필 이미지)
+    private static MediaType contentType(String key) {
+        String lower = key.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".png")) {
+            return MediaType.IMAGE_PNG;
+        }
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+            return MediaType.IMAGE_JPEG;
+        }
+        if (lower.endsWith(".webp")) {
+            return MediaType.parseMediaType("image/webp");
+        }
+        return MediaType.APPLICATION_PDF;
     }
 }
