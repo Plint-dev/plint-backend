@@ -52,6 +52,9 @@ oauth:
     client-secret: ${GITHUB_CLIENT_SECRET:}
     redirect-uri: ${GITHUB_REDIRECT_URI:http://localhost:8080/api/v1/me/profile/github/callback}
 
+plint:
+  operator-emails: ${PLINT_OPERATOR_EMAILS:} # 관리자 공지를 올릴 수 있는 Plint 운영자 이메일 (쉼표로 여러 개). 비우면 아무도 못 올림
+
 github:
   repo: # 프로젝트 GitHub 저장소 연결 (TSK-12 ~ 14 · 18). 값은 환경변수로만
     token-key: ${GITHUB_TOKEN_KEY:} # 저장소 토큰 · 웹훅 시크릿 암호화 키 (AES-256, base64 32바이트). 비우면 연결 때 에러
