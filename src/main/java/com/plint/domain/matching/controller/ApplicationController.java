@@ -45,12 +45,13 @@ public class ApplicationController {
             ErrorCode.MATCH_400_CONSENT_REQUIRED,
             ErrorCode.MATCH_400_PROFILE_REQUIRED,
             ErrorCode.MATCH_404_POST_NOT_FOUND,
+            ErrorCode.MATCH_404_PROFILE_NOT_FOUND,
             ErrorCode.MATCH_409_POST_CLOSED,
             ErrorCode.MATCH_409_ALREADY_APPLIED,
             ErrorCode.TEAM_409_ALREADY_MEMBER})
     @Operation(summary = "지원하기 (MAT-11)",
             description = "submit false = 임시 저장(같은 역할 임시 저장이 있으면 고침), true = 제출(개인정보 동의 필수). "
-                    + "지원 시점 프로필을 저장하고, 제출하면 대표 관리자에게 NEW_APPLICANT 알림")
+                    + "profileId로 보낼 지원용 프로필을 고름(없으면 기본 프로필). 지원 시점 프로필을 저장하고, 제출하면 대표 관리자에게 NEW_APPLICANT 알림")
     @PostMapping("/job-posts/{postId}/applications")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<ApplicationStatusResponse> apply(@AuthenticationPrincipal LoginUser loginUser,

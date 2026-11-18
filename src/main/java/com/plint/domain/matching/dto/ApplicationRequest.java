@@ -13,7 +13,8 @@ public record ApplicationRequest(
         Long postRoleId,
         List<Answer> answers,
         Boolean consent,
-        Boolean submit
+        Boolean submit,
+        Long profileId // 보낼 지원용 프로필 (없으면 기본 프로필)
 ) {
 
     public record Answer(Integer index, String answer) {

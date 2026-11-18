@@ -14,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import com.plint.domain.matching.dto.GithubAuthorizeResponse;
+import com.plint.domain.matching.dto.ApplicantProfileRequest;
+import com.plint.domain.matching.dto.ApplicantProfileResponse;
 import com.plint.domain.matching.dto.ProfileRequest;
 import com.plint.domain.matching.dto.ProfileResponse;
 import com.plint.domain.matching.repository.GithubStateRepository;
@@ -40,6 +42,10 @@ public class ProfileService {
     private static final int HOURS_LIMIT = 100;
     private static final int URL_LIMIT = 500;
     private static final int MAX_REDIRECT_LENGTH = 300;
+    // 지원용 프로필 최대 개수 · 이름 길이
+    static final int MAX_PROFILES = 5;
+    private static final int TITLE_LIMIT = 50;
+    static final String DEFAULT_TITLE = "기본 프로필";
 
     private final ProfileRepository profileRepository;
     private final GithubStateRepository githubStateRepository;
@@ -59,8 +65,91 @@ public class ProfileService {
         return profileRepository.find(userId).orElseThrow(() -> new BusinessException(ErrorCode.AUTH_404_USER_NOT_FOUND));
     }
 
+    /**
+     * 기본 프로필을 통째로 바꿈 (없으면 기본 프로필로 만듦)
+     */
     @Transactional
     public void save(Long userId, ProfileRequest request) {
+        ProfileRequest profile = normalize(request);
+        profileRepository.find(userId)
+                .filter(ProfileResponse::exists)
+                .ifPresentOrElse(found -> profileRepository.update(defaultProfileId(userId), null, profile),
+                        () -> profileRepository.insert(userId, DEFAULT_TITLE, profile, true));
+    }
+
+    // ---- MAT-21 ~ 25 지원용 프로필 여러 개
+
+    @Transactional(readOnly = true)
+    public List<ApplicantProfileResponse> list(Long userId) {
+        return profileRepository.list(userId);
+    }
+
+    /**
+     * 첫 프로필이면 기본 프로필
+     */
+    @Transactional
+    public ApplicantProfileResponse create(Long userId, ApplicantProfileRequest request) {
+        String title = title(request);
+        ProfileRequest profile = normalize(request.fields());
+        int count = profileRepository.count(userId);
+        if (count >= MAX_PROFILES) {
+            throw new BusinessException(ErrorCode.MATCH_409_PROFILE_LIMIT);
+        }
+        Long profileId = profileRepository.insert(userId, title, profile, count == 0);
+        return owned(userId, profileId);
+    }
+
+    @Transactional
+    public ApplicantProfileResponse update(Long userId, Long profileId, ApplicantProfileRequest request) {
+        owned(userId, profileId);
+        profileRepository.update(profileId, title(request), normalize(request.fields()));
+        return owned(userId, profileId);
+    }
+
+    /**
+     * 기본 프로필을 지우면 가장 최근에 고친 프로필이 기본이 됨
+     */
+    @Transactional
+    public void delete(Long userId, Long profileId) {
+        ApplicantProfileResponse profile = owned(userId, profileId);
+        profileRepository.delete(profileId);
+        if (profile.isDefault()) {
+            profileRepository.latest(userId).ifPresent(next -> profileRepository.makeDefault(userId, next));
+        }
+    }
+
+    @Transactional
+    public ApplicantProfileResponse makeDefault(Long userId, Long profileId) {
+        owned(userId, profileId);
+        profileRepository.makeDefault(userId, profileId);
+        return owned(userId, profileId);
+    }
+
+    private ApplicantProfileResponse owned(Long userId, Long profileId) {
+        return profileRepository.findOwned(userId, profileId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.MATCH_404_PROFILE_NOT_FOUND));
+    }
+
+    private Long defaultProfileId(Long userId) {
+        return profileRepository.list(userId).stream()
+                .filter(ApplicantProfileResponse::isDefault)
+                .map(ApplicantProfileResponse::profileId)
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static String title(ApplicantProfileRequest request) {
+        String title = request == null ? null : blankToNull(request.title());
+        if (title == null) {
+            throw invalid("프로필 이름을 입력해 주세요.");
+        }
+        if (title.length() > TITLE_LIMIT) {
+            throw invalid("프로필 이름은 %d자까지 쓸 수 있습니다.".formatted(TITLE_LIMIT));
+        }
+        return title;
+    }
+
+    private ProfileRequest normalize(ProfileRequest request) {
         if (request == null || request.roles() == null || request.roles().isEmpty()) {
             throw invalid("역할을 하나 이상 골라 주세요.");
         }
@@ -93,8 +182,8 @@ public class ProfileService {
         if (workType != null && !WORK_TYPES.contains(workType)) {
             throw invalid("진행 방식 값이 올바르지 않습니다: " + workType);
         }
-        profileRepository.save(userId, new ProfileRequest(List.copyOf(roles), List.copyOf(skills), hours, workType,
-                url(request.portfolioUrl(), "포트폴리오"), url(request.githubUrl(), "GitHub")));
+        return new ProfileRequest(List.copyOf(roles), List.copyOf(skills), hours, workType,
+                url(request.portfolioUrl(), "포트폴리오"), url(request.githubUrl(), "GitHub"));
     }
 
     // ---- MAT-09 · 10 GitHub 연결
