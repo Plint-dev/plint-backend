@@ -133,7 +133,11 @@ public enum ErrorCode {
     TASK_404_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "갱신안 항목을 찾을 수 없습니다."),
     TASK_409_BATCH_APPLIED(HttpStatus.CONFLICT, "이미 적용한 갱신안입니다."),
     TASK_409_CHECKS_REMAINING(HttpStatus.CONFLICT, "확인할 항목이 남아 있습니다."),
-    TASK_409_UNDO_EXPIRED(HttpStatus.CONFLICT, "되돌릴 수 있는 시간이 지났습니다.");
+    TASK_409_UNDO_EXPIRED(HttpStatus.CONFLICT, "되돌릴 수 있는 시간이 지났습니다."),
+
+    // 계정 보안
+    AUTH_404_SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "로그인한 기기를 찾을 수 없습니다."),
+    USER_409_OWNER_TRANSFER_REQUIRED(HttpStatus.CONFLICT, "대표 관리자인 팀이 있습니다. 대표 관리자를 넘긴 뒤 탈퇴할 수 있습니다.");
 
     // 도메인별 에러는 아래에 주석으로 구분해서 추가 (예: ISSUE_404_NOT_FOUND, ISSUE_409_ALREADY_DECIDED)
 
