@@ -18,6 +18,8 @@ public final class ExtractionChecks {
 
     public static final String DOC_ATTR = "extractionChecks";
     public static final String BLOCK_ATTR = "extractionCheck";
+    // 붙여넣은 글의 표 항목: 합치기 전 원래 줄들
+    public static final String ORIGINAL = "original";
 
     private ExtractionChecks() {
     }
@@ -25,13 +27,16 @@ public final class ExtractionChecks {
     public enum Status {
         PENDING, // 확인 전
         CONFIRMED, // 확인 완료
-        EDITED // 수정 완료
+        EDITED, // 수정 완료
+        EXCLUDED // 분석에서 뺌 (원문에는 남고, 문장 표 · 요구사항 추출 · AI 판정에서 빠짐)
     }
 
     public enum Action {
         CONFIRM(Status.CONFIRMED),
         EDIT(Status.EDITED),
-        REOPEN(Status.PENDING); // 다시 고치기
+        REOPEN(Status.PENDING), // 다시 고치기
+        EXCLUDE(Status.EXCLUDED), // 분석에서 빼기
+        INCLUDE(Status.PENDING); // 분석에 다시 넣기 (확인 전으로)
 
         private final Status to;
 

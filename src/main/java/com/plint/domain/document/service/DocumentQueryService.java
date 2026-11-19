@@ -94,7 +94,8 @@ public class DocumentQueryService {
             checks.add(new ExtractionCheck(index, check.path("kind").asString(null),
                     check.path("originalPage").isNumber() ? check.path("originalPage").asInt() : null,
                     range == null ? null : range[0], range == null ? null : range[1],
-                    check.path("status").asString(null)));
+                    check.path("status").asString(null),
+                    check.path(ExtractionChecks.ORIGINAL).isString() ? check.path(ExtractionChecks.ORIGINAL).asString() : null));
         }
         String fileUrl = version.getFileKey() == null ? null
                 : fileStorage.temporaryUrl(version.getFileKey(), FILE_URL_VALIDITY);

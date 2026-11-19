@@ -32,6 +32,38 @@ public final class EditorContent {
             item.put("status", ExtractionChecks.Status.PENDING.name());
             checks.add(item);
         }
+        return document(blocks, checks, objectMapper);
+    }
+
+    /**
+     * 표가 풀린 것으로 보이는 구간은 한 행에 한 문단으로 합치고 확인 항목(TABLE)으로 둠. 합치기 전 줄은 항목의 original에
+     */
+    public static Content fromText(String text, ObjectMapper objectMapper) {
+        PastedTable.Result pasted = PastedTable.detect(text);
+        List<Map<String, Object>> blocks = new ArrayList<>();
+        for (PastedTable.Line line : pasted.lines()) {
+            addParagraph(line.text(), line.table() == null ? null : line.table() + 1, blocks);
+        }
+        List<Map<String, Object>> checks = new ArrayList<>();
+        for (int i = 0; i < pasted.tables().size(); i++) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("index", i + 1);
+            item.put("kind", PdfLayout.Kind.TABLE.name());
+            item.put("status", ExtractionChecks.Status.PENDING.name());
+            item.put(ExtractionChecks.ORIGINAL, pasted.tables().get(i).original().replace("\0", ""));
+            checks.add(item);
+        }
+        return new Content(document(blocks, checks, objectMapper), checks.size());
+    }
+
+    /**
+     * @param checks 확인 항목 수
+     */
+    public record Content(String json, int checks) {
+    }
+
+    private static String document(List<Map<String, Object>> blocks, List<Map<String, Object>> checks,
+                                   ObjectMapper objectMapper) {
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("type", "doc");
         if (!checks.isEmpty()) {
@@ -39,14 +71,6 @@ public final class EditorContent {
         }
         doc.put("content", blocks);
         return objectMapper.writeValueAsString(doc);
-    }
-
-    public static String fromText(String text, ObjectMapper objectMapper) {
-        List<Map<String, Object>> blocks = new ArrayList<>();
-        for (String line : text.split("\\R")) {
-            addParagraph(line, null, blocks);
-        }
-        return objectMapper.writeValueAsString(Map.of("type", "doc", "content", blocks));
     }
 
     private static void addParagraph(String text, Integer check, List<Map<String, Object>> blocks) {

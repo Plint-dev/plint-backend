@@ -20,9 +20,12 @@ public record VersionDetailResponse(
 ) {
 
     /**
-     * @param textStart 원문 글자 위치 (확인할 문단이 지워졌으면 null)
+     * @param originalPage PDF 페이지 (붙여넣은 글이면 null)
+     * @param textStart    원문 글자 위치 (확인할 문단이 지워졌으면 null)
+     * @param status       PENDING / CONFIRMED / EDITED / EXCLUDED(분석에서 뺌: 원문에는 남고 흐리게)
+     * @param originalText 붙여넣은 글의 표 항목: 서버가 "키: 값" · " | "로 합치기 전 원래 줄들 (PDF면 null)
      */
     public record ExtractionCheck(int index, String kind, Integer originalPage, Integer textStart, Integer textEnd,
-                                  String status) {
+                                  String status, String originalText) {
     }
 }

@@ -48,7 +48,10 @@ public class DocumentController {
             ErrorCode.DOC_404_VERSION_NOT_FOUND})
     @Operation(summary = "버전 원문 조회 (DOC-04)",
             description = "프로젝트 팀 멤버. 원문(편집기 JSON) · 섹션 · 추출 확인 항목 · 원본 PDF 10분 링크. 이전 버전은 readOnly. "
-                    + "contentRevision = 이 버전 원문이 고쳐진 횟수 (요구사항 직접 추가 REQ-04에 그대로 보냄)")
+                    + "contentRevision = 이 버전 원문이 고쳐진 횟수 (요구사항 직접 추가 REQ-04에 그대로 보냄). "
+                    + "추출 확인 항목: PDF 표 · 2단, 붙여넣은 글의 표가 풀린 구간(kind TABLE, originalPage null, "
+                    + "originalText = 서버가 '키: 값' · ' | '로 합치기 전 원래 줄들). "
+                    + "status EXCLUDED면 분석에서 뺀 구간 (textStart ~ textEnd를 흐리게, 원문 검토 화면에서도)")
     @GetMapping
     public ApiResponse<VersionDetailResponse> get(@AuthenticationPrincipal LoginUser loginUser,
                                                   @PathVariable Long versionId) {
@@ -77,7 +80,10 @@ public class DocumentController {
             ErrorCode.DOC_409_ALREADY_ANALYZED,
             ErrorCode.DOC_409_NOT_LATEST_VERSION})
     @Operation(summary = "추출 확인 · 원문 수정 (DOC-05)",
-            description = "관리자 기획자 · 최신 버전 · 분석 전만. content(편집기 JSON)와 checks(CONFIRM / EDIT / REOPEN) 중 하나 이상")
+            description = "관리자 기획자 · 최신 버전 · 분석 전만. content(편집기 JSON)와 checks 중 하나 이상. "
+                    + "checks action: CONFIRM(확인 완료) / EDIT(수정 완료) / REOPEN(다시 고치기) / "
+                    + "EXCLUDE(분석에서 빼기: 원문에는 남고 문장 표 · 요구사항 · AI 판정에서 빠짐, 확인 전 개수에서도 빠짐) / "
+                    + "INCLUDE(다시 넣기: 확인 전으로)")
     @PatchMapping
     public ApiResponse<VersionEditResponse> edit(@AuthenticationPrincipal LoginUser loginUser,
                                                  @PathVariable Long versionId,

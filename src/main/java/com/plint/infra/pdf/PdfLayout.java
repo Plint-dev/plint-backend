@@ -2,16 +2,21 @@ package com.plint.infra.pdf;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * 글자 위치로 표 · 2단을 찾음 (AI 없이). 사람이 확인하는 용도라 조금 넉넉하게 잡음.
  * - 표: 큰 간격으로 3칸 이상 나뉜 줄이 2줄 이상 이어짐 → 칸을 " | "로 이음
+ * - 2칸 표: 2칸 줄이 2줄 이상 이어지고 왼쪽 칸이 모두 짧은 이름(20자 이하, 문장 아님) → 칸을 " | "로 이음
  * - 2단: 페이지 가운데에 세로 빈 띠가 있는 줄이 많음 → 왼쪽 단 전체, 오른쪽 단 전체 순서로 다시 읽음
  */
 public final class PdfLayout {
 
     static final int TABLE_MIN_CELLS = 3;
     static final int TABLE_MIN_ROWS = 2;
+    static final int KEY_MAX_LENGTH = 20;
+    // 왼쪽 칸이 문장이면 표의 이름 칸이 아님 (2단 본문 · 줄 끝 쪽 번호 등)
+    private static final Pattern SENTENCE_END = Pattern.compile("(다|함|됨)$|[.!?。]$");
     static final int TWO_COLUMN_MIN_LINES = 4;
     static final double TWO_COLUMN_MIN_RATIO = 0.4;
     // 단 사이 빈 띠는 페이지 너비의 이 범위 안에 있어야 함
@@ -70,14 +75,20 @@ public final class PdfLayout {
         return new Result(blocks, checks);
     }
 
-    // 표: 3칸 이상인 줄이 2줄 이상 이어진 곳
+    // 표: 3칸 이상인 줄이 2줄 이상, 또는 왼쪽 칸이 짧은 이름인 2칸 줄이 2줄 이상 이어진 곳
     private static void tables(Page page, List<Block> blocks, List<Check> checks) {
         List<Line> lines = page.lines();
         int i = 0;
         while (i < lines.size()) {
             int end = i;
-            while (end < lines.size() && lines.get(end).cells().size() >= TABLE_MIN_CELLS) {
-                end++;
+            if (lines.get(i).cells().size() >= TABLE_MIN_CELLS) {
+                while (end < lines.size() && lines.get(end).cells().size() >= TABLE_MIN_CELLS) {
+                    end++;
+                }
+            } else {
+                while (end < lines.size() && keyValue(lines.get(end))) {
+                    end++;
+                }
             }
             if (end - i >= TABLE_MIN_ROWS) {
                 int index = checks.size() + 1;
@@ -91,6 +102,14 @@ public final class PdfLayout {
                 i++;
             }
         }
+    }
+
+    private static boolean keyValue(Line line) {
+        if (line.cells().size() != 2) {
+            return false;
+        }
+        String key = line.cells().getFirst().text();
+        return !key.isEmpty() && key.length() <= KEY_MAX_LENGTH && !SENTENCE_END.matcher(key).find();
     }
 
     /**

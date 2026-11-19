@@ -51,7 +51,8 @@ public class ProjectController {
             ErrorCode.DOC_422_PDF_ENCRYPTED,
             ErrorCode.DOC_422_PDF_NO_TEXT})
     @Operation(summary = "프로젝트 만들기 · 첫 기획서 올리기 (DOC-01)",
-            description = "관리자 기획자만. form-data로 name과 file(PDF, 50MB 이하) 또는 text 중 하나")
+            description = "관리자 기획자만. form-data로 name과 file(PDF, 50MB 이하) 또는 text 중 하나. "
+                    + "PDF 표 · 2단이나 붙여넣은 글의 표가 풀린 구간이 있으면 next=EXTRACTION_CHECK")
     @PostMapping(value = "/teams/{teamId}/projects", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<ProjectCreateResponse> create(@AuthenticationPrincipal LoginUser loginUser,
