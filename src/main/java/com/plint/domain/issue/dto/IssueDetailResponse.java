@@ -61,10 +61,11 @@ public record IssueDetailResponse(
     }
 
     /**
-     * @param editable 내 의견이고 아직 결정 전
+     * @param opinionRequestId 어느 요청에 대한 답인지 (requests[].opinionRequestId)
+     * @param editable         내 의견이고 아직 결정 전
      */
-    public record OpinionItem(Long opinionId, String name, List<String> jobs, String body, OffsetDateTime answeredAt,
-                              boolean editable) {
+    public record OpinionItem(Long opinionId, Long opinionRequestId, String name, List<String> jobs, String body,
+                              OffsetDateTime answeredAt, boolean editable) {
     }
 
     public record Quote(Long versionId, int start, int end, String text, String proposedText) {

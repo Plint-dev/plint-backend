@@ -399,6 +399,7 @@ class IssueApiTest {
                 .andExpect(jsonPath("$.data.opinions.answered").value(1))
                 .andExpect(jsonPath("$.data.opinions.requested").value(2))
                 .andExpect(jsonPath("$.data.opinions.items[0].opinionId").value(answeredId))
+                .andExpect(jsonPath("$.data.opinions.items[0].opinionRequestId").value(request))
                 .andExpect(jsonPath("$.data.opinions.items[0].name").value("정개발"))
                 .andExpect(jsonPath("$.data.opinions.items[0].jobs[0]").value("BACKEND"))
                 .andExpect(jsonPath("$.data.opinions.items[0].body").value("버튼만 숨기면 API로 취소돼요."))

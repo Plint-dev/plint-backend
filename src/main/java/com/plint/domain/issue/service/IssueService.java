@@ -203,7 +203,8 @@ public class IssueService {
         List<Opinion> opinions = issueQueryRepository.opinions(issueId, issue.teamId());
         List<IssueDetailResponse.OpinionItem> answered = opinions.stream()
                 .filter(opinion -> opinion.answeredAt() != null)
-                .map(opinion -> new IssueDetailResponse.OpinionItem(opinion.opinionId(), opinion.name(), opinion.jobs(),
+                .map(opinion -> new IssueDetailResponse.OpinionItem(opinion.opinionId(),
+                        opinion.opinionRequestId(), opinion.name(), opinion.jobs(),
                         opinion.body(), KstTime.toOffset(opinion.answeredAt()), open && opinion.userId().equals(userId)))
                 .toList();
         // 같은 사람에게 여러 번 요청했으면 가장 최근 요청
