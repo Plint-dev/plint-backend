@@ -314,6 +314,58 @@ class IssueApiTest {
     }
 
     @Test
+    void 필터는_같은_칸_안은_OR_칸끼리_AND로_탭_안에서_좁힌다() throws Exception {
+        long contradiction = openIssue(11, qa);
+        long missing = openIssue(12, owner);
+        long noAssignee = openIssue(13, owner);
+        long held = openIssue(14, qa);
+        long decided = openIssue(15, qa);
+        jdbcTemplate.update("UPDATE issues SET source = 'AI', issue_type = 'POLICY', detect_type = 'CONTRADICTION', "
+                + "severity = 'HIGH' WHERE issue_id = ?", contradiction);
+        jdbcTemplate.update("UPDATE issues SET source = 'AI', issue_type = 'DEV', detect_type = 'MISSING', "
+                + "severity = 'LOW' WHERE issue_id = ?", missing);
+        jdbcTemplate.update("UPDATE issues SET assignee_id = NULL WHERE issue_id = ?", noAssignee);
+        jdbcTemplate.update("UPDATE issues SET status = 'HELD' WHERE issue_id = ?", held);
+        jdbcTemplate.update("UPDATE issues SET status = 'APPROVED' WHERE issue_id = ?", decided);
+
+        // 타입 · 유형 · 심각도: 같은 칸 여러 값은 OR (반복 · 쉼표 둘 다)
+        list(qa, "?issueType=POLICY&issueType=DEV")
+                .andExpect(jsonPath("$.data.items[*].issueId", containsInAnyOrder((int) contradiction, (int) missing)));
+        list(qa, "?detectType=contradiction,MISSING")
+                .andExpect(jsonPath("$.data.items[*].issueId", containsInAnyOrder((int) contradiction, (int) missing)));
+        list(qa, "?severity=HIGH").andExpect(jsonPath("$.data.items[*].issueId", contains((int) contradiction)));
+        // 칸끼리는 AND
+        list(qa, "?issueType=POLICY,DEV&severity=LOW").andExpect(jsonPath("$.data.items[*].issueId", contains((int) missing)));
+
+        // 담당자: 나 · 없음 · userId
+        list(qa, "?assignee=me")
+                .andExpect(jsonPath("$.data.items[*].issueId", containsInAnyOrder((int) contradiction, (int) held)));
+        list(qa, "?assignee=none").andExpect(jsonPath("$.data.items[*].issueId", contains((int) noAssignee)));
+        list(qa, "?assignee=" + owner.getId() + ",none")
+                .andExpect(jsonPath("$.data.items[*].issueId", containsInAnyOrder((int) missing, (int) noAssignee)));
+
+        // 상태는 탭 안에서 더 좁히고, tabs 개수에도 적용
+        list(qa, "?status=HELD")
+                .andExpect(jsonPath("$.data.items[*].issueId", contains((int) held)))
+                .andExpect(jsonPath("$.data.tabs.PENDING").value(1))
+                .andExpect(jsonPath("$.data.tabs.ALL").value(1));
+        list(qa, "?status=APPROVED").andExpect(jsonPath("$.data.totalElements").value(0));
+        list(qa, "?tab=ALL&status=APPROVED,HELD&assignee=me")
+                .andExpect(jsonPath("$.data.items[*].issueId", containsInAnyOrder((int) held, (int) decided)))
+                .andExpect(jsonPath("$.data.tabs.ALL").value(2))
+                .andExpect(jsonPath("$.data.tabs.PENDING").value(1));
+    }
+
+    @Test
+    void 필터_값이_틀리면_400() throws Exception {
+        list(qa, "?issueType=BUG").andExpect(status().isBadRequest());
+        list(qa, "?detectType=TYPO").andExpect(status().isBadRequest());
+        list(qa, "?severity=URGENT").andExpect(status().isBadRequest());
+        list(qa, "?status=DONE").andExpect(status().isBadRequest());
+        list(qa, "?assignee=someone").andExpect(status().isBadRequest());
+    }
+
+    @Test
     void 목록_입력_검사와_권한() throws Exception {
         list(qa, "?tab=DONE").andExpect(status().isBadRequest());
         list(qa, "?source=SLACK").andExpect(status().isBadRequest());
