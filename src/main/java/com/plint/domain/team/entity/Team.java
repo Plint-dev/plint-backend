@@ -9,15 +9,17 @@ import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.SQLRestriction;
 
 import com.plint.global.entity.BaseCreatedTimeEntity;
 
 /**
- * 팀 (권한 단위). 요약 메일 시간 · 방해 금지 시간은 알림 기능에서 매핑
+ * 팀 (권한 단위). 요약 메일 시간 · 방해 금지 시간은 알림 기능에서 매핑. 해체(deleted_at)한 팀은 엔티티 조회에서 빠짐
  */
 @Getter
 @Entity
 @Table(name = "teams")
+@SQLRestriction("deleted_at IS NULL")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Team extends BaseCreatedTimeEntity {
 

@@ -9,15 +9,17 @@ import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.SQLRestriction;
 
 import com.plint.global.entity.BaseCreatedTimeEntity;
 
 /**
- * 프로젝트. 기획서를 처음 올릴 때 만들어짐
+ * 프로젝트. 기획서를 처음 올릴 때 만들어짐. 삭제(deleted_at)한 프로젝트는 엔티티 조회에서 빠짐
  */
 @Getter
 @Entity
 @Table(name = "projects")
+@SQLRestriction("deleted_at IS NULL")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Project extends BaseCreatedTimeEntity {
 
