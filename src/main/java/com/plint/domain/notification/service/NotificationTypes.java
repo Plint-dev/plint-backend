@@ -83,7 +83,9 @@ public final class NotificationTypes {
             new Spec("ADMIN_CHANGED", "권한이 바뀐 멤버", "TEAM_MEMBERS", List.of(),
                     p -> "PROPOSER".equals(text(p, "role")) ? "관리자 권한이 해제됐어요" : "관리자 권한을 받았어요"),
             new Spec("OWNER_TRANSFERRED", "새 대표 관리자", "TEAM_MEMBERS", List.of(),
-                    p -> "대표 관리자를 넘겨받았어요"));
+                    p -> "대표 관리자를 넘겨받았어요"),
+            new Spec("TEAM_DISBANDED", "대표 관리자를 뺀 팀 멤버 전원", "HOME", List.of(),
+                    p -> "소속 팀이 해체됐어요 (%s)".formatted(text(p, "teamName"))));
 
     private static final Map<String, Spec> BY_TYPE = new LinkedHashMap<>();
 

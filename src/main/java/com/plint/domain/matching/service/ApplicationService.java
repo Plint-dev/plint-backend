@@ -52,7 +52,7 @@ import com.plint.global.util.KstTime;
 @RequiredArgsConstructor
 public class ApplicationService {
 
-    static final int PURGE_DAYS = 30;
+    public static final int PURGE_DAYS = 30;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int ANSWER_LIMIT = 2000;
     private static final int NOTE_LIMIT = 1000;
