@@ -1,5 +1,7 @@
 package com.plint.domain.issue.controller;
 
+import java.util.List;
+
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -40,7 +42,15 @@ public class IssueController {
             ErrorCode.TEAM_403_NOT_MEMBER,
             ErrorCode.PROJECT_404_NOT_FOUND})
     @Operation(summary = "이슈 목록 조회 (ISS-01)",
-            description = "팀 멤버 누구나. tab PENDING(기본) / REQUESTING / MINE / REQUESTED_TO_ME / ALL, 결정 기한이 가까운 순")
+            description = "팀 멤버 누구나. tab PENDING(기본) / REQUESTING / MINE / REQUESTED_TO_ME / ALL, 결정 기한이 가까운 순. "
+                    + "필터(issueType · detectType · severity · status · assignee)는 여러 값 가능 "
+                    + "(?status=HELD&status=REQUESTING 또는 ?status=HELD,REQUESTING): 같은 필터 안은 OR, 필터끼리 AND. "
+                    + "필터는 탭 안에서 더 좁히고 tabs 개수에도 같이 적용. "
+                    + "issueType PLANNING / POLICY / DESIGN / DEV / QA, "
+                    + "detectType CONTRADICTION / NUMERIC / PRIORITY / AMBIGUOUS / MISSING / INFEASIBLE / TEAM_RULE / LEGAL, "
+                    + "severity HIGH / MEDIUM / LOW (직접 올린 이슈는 detectType · severity가 없어 이 필터에 안 걸림), "
+                    + "status DISCUSSION / REQUESTING / HELD / APPROVED / REJECTED / APPLIED / CLOSED, "
+                    + "assignee 담당자 userId · me(나) · none(담당자 없음). 담당자 후보는 멤버 목록 조회(TEAM-03)")
     @GetMapping("/projects/{projectId}/issues")
     public ApiResponse<IssueListResponse> list(@AuthenticationPrincipal LoginUser loginUser,
                                                @PathVariable Long projectId,
@@ -48,10 +58,16 @@ public class IssueController {
                                                @RequestParam(required = false) String source,
                                                @RequestParam(required = false) String q,
                                                @RequestParam(required = false) Long requirementId,
+                                               @RequestParam(required = false) List<String> issueType,
+                                               @RequestParam(required = false) List<String> detectType,
+                                               @RequestParam(required = false) List<String> severity,
+                                               @RequestParam(required = false) List<String> status,
+                                               @RequestParam(required = false) List<String> assignee,
                                                @RequestParam(defaultValue = "1") int page,
                                                @RequestParam(defaultValue = "10") int size) {
         return ApiResponse.success(issueService.list(loginUser.id(), projectId, new IssueService.ListQuery(tab,
-                blankToNull(source), blankToNull(q), requirementId, page, size)));
+                blankToNull(source), blankToNull(q), requirementId, issueType, detectType, severity, status, assignee,
+                page, size)));
     }
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,

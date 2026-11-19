@@ -51,6 +51,14 @@ public class IssueService {
     private static final Set<String> OPEN = Set.of("DISCUSSION", "REQUESTING", "HELD");
     private static final List<String> TABS = List.of("PENDING", "REQUESTING", "MINE", "REQUESTED_TO_ME", "ALL");
     private static final Set<String> SOURCES = Set.of("AI", "FEEDBACK", "MANUAL");
+    private static final List<String> ISSUE_TYPES = List.of("PLANNING", "POLICY", "DESIGN", "DEV", "QA");
+    private static final List<String> DETECT_TYPES = List.of("CONTRADICTION", "NUMERIC", "PRIORITY", "AMBIGUOUS",
+            "MISSING", "INFEASIBLE", "TEAM_RULE", "LEGAL");
+    private static final List<String> SEVERITIES = List.of("HIGH", "MEDIUM", "LOW");
+    private static final List<String> STATUSES = List.of("DISCUSSION", "REQUESTING", "HELD", "APPROVED", "REJECTED",
+            "APPLIED", "CLOSED");
+    private static final String ASSIGNEE_ME = "me";
+    private static final String ASSIGNEE_NONE = "none";
     private static final int TITLE_LIMIT = 200;
     private static final int MAX_REQUIREMENTS = 5;
     private static final int MAX_SIZE = 100;
@@ -62,7 +70,14 @@ public class IssueService {
     private final NotificationRepository notificationRepository;
     private final JdbcClient jdbcClient;
 
-    public record ListQuery(String tab, String source, String q, Long requirementId, int page, int size) {
+    /**
+     * 필터 칸마다 여러 값 (같은 칸 안은 OR, 칸끼리 AND). 빈 목록이면 거르지 않음
+     *
+     * @param assignees 담당자 userId · "me"(나) · "none"(담당자 없음)
+     */
+    public record ListQuery(String tab, String source, String q, Long requirementId, List<String> issueTypes,
+                            List<String> detectTypes, List<String> severities, List<String> statuses,
+                            List<String> assignees, int page, int size) {
     }
 
     /**
@@ -80,6 +95,11 @@ public class IssueService {
         if (query.page() < 1 || query.size() < 1 || query.size() > MAX_SIZE) {
             throw invalid("page는 1 이상, size는 1 ~ " + MAX_SIZE + "로 보내 주세요.");
         }
+        Set<String> issueTypes = values("issueType", query.issueTypes(), ISSUE_TYPES);
+        Set<String> detectTypes = values("detectType", query.detectTypes(), DETECT_TYPES);
+        Set<String> severities = values("severity", query.severities(), SEVERITIES);
+        Set<String> statuses = values("status", query.statuses(), STATUSES);
+        Predicate<Row> assignee = assignee(query.assignees(), userId);
         List<String> tokens = query.q() == null ? List.of()
                 : List.of(query.q().trim().toLowerCase(Locale.ROOT).split("\\s+")).stream().filter(t -> !t.isEmpty()).toList();
 
@@ -87,6 +107,11 @@ public class IssueService {
                 .filter(row -> query.source() == null || query.source().equals(row.source()))
                 .filter(row -> query.requirementId() == null || row.requirementIds().contains(query.requirementId()))
                 .filter(row -> tokens.stream().allMatch(token -> matches(row, token)))
+                .filter(row -> issueTypes.isEmpty() || issueTypes.contains(row.issueType()))
+                .filter(row -> detectTypes.isEmpty() || detectTypes.contains(row.detectType()))
+                .filter(row -> severities.isEmpty() || severities.contains(row.severity()))
+                .filter(row -> statuses.isEmpty() || statuses.contains(row.status()))
+                .filter(assignee)
                 .toList();
         Map<String, Integer> tabs = new LinkedHashMap<>();
         for (String tab : TABS) {
@@ -246,6 +271,52 @@ public class IssueService {
     private Detail issue(Long issueId) {
         return issueQueryRepository.detail(issueId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ISSUE_404_NOT_FOUND));
+    }
+
+    // 쉼표로 이어 보낸 값도 나눔. 대소문자 무시, 모르는 값이면 400
+    private static Set<String> values(String name, List<String> raw, List<String> allowed) {
+        Set<String> values = new LinkedHashSet<>();
+        for (String value : split(raw)) {
+            String upper = value.toUpperCase(Locale.ROOT);
+            if (!allowed.contains(upper)) {
+                throw invalid(name + "는 " + String.join(" / ", allowed) + " 중에서 보내 주세요.");
+            }
+            values.add(upper);
+        }
+        return values;
+    }
+
+    // 담당자: userId · me · none 중 하나라도 맞으면 통과
+    private static Predicate<Row> assignee(List<String> raw, Long userId) {
+        List<String> values = split(raw);
+        if (values.isEmpty()) {
+            return row -> true;
+        }
+        boolean none = false;
+        Set<Long> ids = new LinkedHashSet<>();
+        for (String value : values) {
+            String lower = value.toLowerCase(Locale.ROOT);
+            if (lower.equals(ASSIGNEE_NONE)) {
+                none = true;
+            } else if (lower.equals(ASSIGNEE_ME)) {
+                ids.add(userId);
+            } else if (value.matches("\\d{1,18}")) {
+                ids.add(Long.parseLong(value));
+            } else {
+                throw invalid("assignee는 담당자 userId · me · none 중에서 보내 주세요.");
+            }
+        }
+        boolean includeNone = none;
+        return row -> row.assigneeId() == null ? includeNone : ids.contains(row.assigneeId());
+    }
+
+    private static List<String> split(List<String> raw) {
+        if (raw == null) {
+            return List.of();
+        }
+        return raw.stream().filter(v -> v != null)
+                .flatMap(v -> List.of(v.split(",")).stream())
+                .map(String::trim).filter(v -> !v.isEmpty()).toList();
     }
 
     private static Predicate<Row> tab(String tab, Long userId) {
