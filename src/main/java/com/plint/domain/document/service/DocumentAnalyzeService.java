@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 import com.plint.domain.ai.entity.AiJob;
 import com.plint.domain.ai.entity.AiJobKind;
@@ -34,6 +35,7 @@ public class DocumentAnalyzeService {
     private final AiJobRepository aiJobRepository;
     private final TeamPermission teamPermission;
     private final ApplicationEventPublisher eventPublisher;
+    private final ObjectMapper objectMapper;
 
     @Transactional
     public AnalyzeResponse start(Long userId, Long versionId, boolean force) {
@@ -48,6 +50,15 @@ public class DocumentAnalyzeService {
                 .orElse(false);
         if (!latest) {
             throw new BusinessException(ErrorCode.DOC_409_NOT_LATEST_VERSION);
+        }
+        // 표는 확인 · 수정 · 분석에서 빼기 중 하나를 해야 함 (2단 등 다른 항목만 force로 넘김).
+        // 실패 뒤 다시 시작할 때도 (이 규칙 전에 force로 넘긴 버전)
+        boolean retryable = switch (version.getStatus()) {
+            case CHECKING, FAILED -> true;
+            default -> false;
+        };
+        if (retryable && ExtractionChecks.pendingTables(version.getContent(), objectMapper) > 0) {
+            throw new BusinessException(ErrorCode.DOC_409_TABLE_CHECK_PENDING);
         }
         switch (version.getStatus()) {
             case EXTRACTED, FAILED -> {

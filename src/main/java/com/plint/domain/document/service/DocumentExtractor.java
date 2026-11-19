@@ -26,7 +26,7 @@ public class DocumentExtractor {
 
     /**
      * @param pdf          PDF면 원본 바이트 (붙여넣은 글이면 null)
-     * @param checks       확인할 표 · 2단 위치 수 (붙여넣은 글은 항상 0)
+     * @param checks       확인할 표 · 2단 위치 수 (붙여넣은 글은 표가 풀린 것으로 보이는 구간 수)
      */
     public record Extraction(DocumentSource source, String fileName, byte[] pdf, String content, int checks) {
     }
@@ -41,7 +41,8 @@ public class DocumentExtractor {
             throw new BusinessException(ErrorCode.COMMON_400_VALIDATION, "PDF 파일과 붙여넣은 글 중 하나만 보내 주세요.");
         }
         if (hasText) {
-            return new Extraction(DocumentSource.PASTE, null, null, EditorContent.fromText(text, objectMapper), 0);
+            EditorContent.Content content = EditorContent.fromText(text, objectMapper);
+            return new Extraction(DocumentSource.PASTE, null, null, content.json(), content.checks());
         }
         byte[] pdf = bytes(file);
         PdfLayout.Result result = pdfTextExtractor.extract(pdf);

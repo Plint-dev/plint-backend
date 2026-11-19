@@ -3,10 +3,12 @@ package com.plint.domain.document.service;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -59,7 +61,12 @@ public final class DocumentSegmenter {
     public record Span(int nodeIndex, String text, int start, int end, boolean heading) {
     }
 
-    private record Block(int nodeIndex, String text, int start, int end, int headingLevel, Integer check) {
+    /**
+     * @param tableRow 표 확인 항목의 행 (줄마다 한 문장)
+     * @param excluded 분석에서 뺀 확인 항목의 문단 (위치는 남고 조각 · 문장에서 빠짐)
+     */
+    private record Block(int nodeIndex, String text, int start, int end, int headingLevel, Integer check,
+                         boolean tableRow, boolean excluded) {
         boolean isHeading() {
             return headingLevel > 0;
         }
@@ -68,7 +75,7 @@ public final class DocumentSegmenter {
     /**
      * @param topTitle 최상위 제목 (첫 제목 앞 글이면 null)
      */
-    private record Section(String path, String topPath, String topTitle, List<Block> blocks) {
+    private record Section(String path, String topPath, String topTitle, List<Block> blocks, boolean afterExcluded) {
         int start() {
             return blocks.getFirst().start();
         }
@@ -92,7 +99,8 @@ public final class DocumentSegmenter {
             plain.append(block.text());
         }
         String plainText = plain.toString();
-        List<Chunk> chunks = chunks(sections(blocks, documentTitle), plainText);
+        List<Chunk> chunks = chunks(sections(blocks.stream().filter(block -> !block.excluded()).toList(),
+                blocks, documentTitle), plainText);
         return new Segmented(plainText, chunks);
     }
 
@@ -102,7 +110,7 @@ public final class DocumentSegmenter {
     public static Layout layout(String content, String documentTitle, ObjectMapper objectMapper) {
         List<Block> blocks = blocks(objectMapper.readTree(content));
         LinkedHashSet<String> sections = new LinkedHashSet<>();
-        for (Section section : sections(blocks, documentTitle)) {
+        for (Section section : sections(blocks, blocks, documentTitle)) {
             if (section.topTitle() != null) {
                 sections.add(section.topTitle());
             }
@@ -128,6 +136,17 @@ public final class DocumentSegmenter {
 
     // 편집기 JSON의 문단 · 제목을 순서대로 꺼내 위치를 매김 (마크다운 제목은 # 을 뗀 글로)
     private static List<Block> blocks(JsonNode doc) {
+        Set<Integer> tables = new HashSet<>();
+        Set<Integer> excluded = new HashSet<>();
+        for (JsonNode item : doc.path("attrs").path(ExtractionChecks.DOC_ATTR)) {
+            int index = item.path("index").asInt(-1);
+            if ("TABLE".equals(item.path("kind").asString(""))) {
+                tables.add(index);
+            }
+            if (ExtractionChecks.Status.EXCLUDED.name().equals(item.path("status").asString(""))) {
+                excluded.add(index);
+            }
+        }
         List<Block> blocks = new ArrayList<>();
         int offset = 0;
         int nodeIndex = -1;
@@ -146,9 +165,10 @@ public final class DocumentSegmenter {
             if (!blocks.isEmpty()) {
                 offset++; // 블록 사이 줄바꿈
             }
-            JsonNode check = node.path("attrs").path("extractionCheck");
-            blocks.add(new Block(nodeIndex, text, offset, offset + text.length(), level,
-                    check.isNumber() ? check.asInt() : null));
+            JsonNode checkNode = node.path("attrs").path(ExtractionChecks.BLOCK_ATTR);
+            Integer check = checkNode.isNumber() ? checkNode.asInt() : null;
+            blocks.add(new Block(nodeIndex, text, offset, offset + text.length(), level, check,
+                    check != null && tables.contains(check), check != null && excluded.contains(check)));
             offset += text.length();
         }
         return blocks;
@@ -192,23 +212,42 @@ public final class DocumentSegmenter {
         return markdown.matches() ? markdown.group(2).strip() : text;
     }
 
-    // 제목이 나올 때마다 새 섹션. 경로는 "문서 제목 > 1. 개요 > 1.1 목표"
-    private static List<Section> sections(List<Block> blocks, String documentTitle) {
+    /**
+     * 제목이 나올 때마다 새 섹션. 경로는 "문서 제목 > 1. 개요 > 1.1 목표".
+     * 분석에서 뺀 문단(blocks에 없고 all에만 있음)을 건너뛴 뒤는 같은 경로의 새 섹션으로 시작 (조각이 뺀 글을 감싸지 않게)
+     */
+    private static List<Section> sections(List<Block> blocks, List<Block> all, String documentTitle) {
+        Set<Integer> skippedBefore = new HashSet<>();
+        Block previous = null;
+        for (Block block : all) {
+            if (block.excluded()) {
+                previous = block;
+                continue;
+            }
+            if (previous != null && previous.excluded()) {
+                skippedBefore.add(block.nodeIndex());
+            }
+            previous = block;
+        }
         List<Section> sections = new ArrayList<>();
         Deque<Block> headings = new ArrayDeque<>();
         Section current = null;
         for (Block block : blocks) {
+            boolean afterExcluded = skippedBefore.contains(block.nodeIndex());
             if (block.isHeading()) {
                 while (!headings.isEmpty() && headings.peekLast().headingLevel() >= block.headingLevel()) {
                     headings.removeLast();
                 }
                 headings.addLast(block);
                 current = new Section(path(documentTitle, headings), path(documentTitle, List.of(headings.getFirst())),
-                        headings.getFirst().text(), new ArrayList<>());
+                        headings.getFirst().text(), new ArrayList<>(), afterExcluded);
                 sections.add(current);
             } else if (current == null) {
                 // 첫 제목 전의 글 (표지 · 머리말)
-                current = new Section(documentTitle, documentTitle, null, new ArrayList<>());
+                current = new Section(documentTitle, documentTitle, null, new ArrayList<>(), afterExcluded);
+                sections.add(current);
+            } else if (afterExcluded) {
+                current = new Section(current.path(), current.topPath(), current.topTitle(), new ArrayList<>(), true);
                 sections.add(current);
             }
             current.blocks().add(block);
@@ -237,6 +276,7 @@ public final class DocumentSegmenter {
                 continue;
             }
             boolean fits = !pending.isEmpty()
+                    && !section.afterExcluded()
                     && pending.getFirst().topPath().equals(section.topPath())
                     && section.end() - pending.getFirst().start() <= CHUNK_LIMIT;
             if (!pending.isEmpty() && !fits) {
@@ -291,7 +331,7 @@ public final class DocumentSegmenter {
                 start = addSentence(sentences, plainText, start, end);
                 continue;
             }
-            if (start >= 0 && (endsSentence(plainText, end) || LIST_ITEM.matcher(block.text()).find())) {
+            if (start >= 0 && (block.tableRow() || endsSentence(plainText, end) || LIST_ITEM.matcher(block.text()).find())) {
                 start = addSentence(sentences, plainText, start, end);
             }
             // 한 줄 안의 문장 경계
@@ -309,6 +349,10 @@ public final class DocumentSegmenter {
                 }
             }
             end = block.end();
+            // 표의 행은 마침표가 없어도 줄마다 한 문장
+            if (block.tableRow()) {
+                start = addSentence(sentences, plainText, start, end);
+            }
         }
         addSentence(sentences, plainText, start, end);
         return sentences;

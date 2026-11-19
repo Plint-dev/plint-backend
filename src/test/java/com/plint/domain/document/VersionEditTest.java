@@ -5,7 +5,10 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -27,6 +30,7 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -134,6 +138,111 @@ class VersionEditTest {
         assertThat(check.path("status").asString()).isEqualTo("PENDING");
         assertThat(paragraphs(content, 1)).containsExactly("Plan | Basic | Pro", "Price | 9900 | 19900");
         assertThat(paragraphs(content, null)).contains("Monthly plans for the side dish app.", "Prices exclude VAT.");
+    }
+
+    @Test
+    void 붙여넣은_글에서_표가_풀린_구간은_키_값으로_합쳐_확인_항목으로_보낸다() throws Exception {
+        JsonNode created = data(createText(BLOOM)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.status").value("CHECKING"))
+                .andExpect(jsonPath("$.data.extractionChecks").value(1))
+                .andExpect(jsonPath("$.data.next").value("EXTRACTION_CHECK")));
+        long versionId = created.get("versionId").asLong();
+
+        JsonNode content = content(versionId);
+        assertThat(paragraphs(content, 1)).containsExactly(
+                "버전: 1.3",
+                "작성일: 1.0 2026-10-22 / 1.1 2026-10-29 / 1.3 2026-11-12",
+                "상태: 1.3 정리본. 개발 착수 전 검토용",
+                "기준 플랫폼: 모바일(iOS·Android) 앱 우선",
+                "웹 대응: 2차 오픈 때 반응형 웹 제공");
+        assertThat(paragraphs(content, null)).containsExactly("BLOOM 기획서 v1.3", "1. 개요",
+                "BLOOM은 꽃 정기 구독 앱이다.", "사용자는 매주 받을 꽃을 고를 수 있다.");
+
+        getVersion(versionId)
+                .andExpect(jsonPath("$.data.extractionChecks[0].kind").value("TABLE"))
+                .andExpect(jsonPath("$.data.extractionChecks[0].originalPage").doesNotExist())
+                .andExpect(jsonPath("$.data.extractionChecks[0].status").value("PENDING"))
+                .andExpect(jsonPath("$.data.extractionChecks[0].originalText").value(
+                        "항목\n내용\n버전\n1.3\n작성일\n1.0 2026-10-22 / 1.1 2026-10-29 / 1.3 2026-11-12\n상태\n"
+                                + "1.3 정리본. 개발 착수 전 검토용\n기준 플랫폼\n모바일(iOS·Android) 앱 우선\n"
+                                + "웹 대응\n2차 오픈 때 반응형 웹 제공"));
+    }
+
+    @Test
+    void 분석에서_빼면_원문에는_남고_문장_표와_AI_입력에서_빠진다() throws Exception {
+        long versionId = data(createText(BLOOM)).get("versionId").asLong();
+
+        edit(versionId, "{\"checks\": [{\"index\": 1, \"action\": \"EXCLUDE\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("EXTRACTED"))
+                .andExpect(jsonPath("$.data.remainingChecks").value(0));
+        assertThat(paragraphs(content(versionId), 1)).hasSize(5);
+        getVersion(versionId)
+                .andExpect(jsonPath("$.data.extractionChecks[0].status").value("EXCLUDED"))
+                .andExpect(jsonPath("$.data.extractionChecks[0].textStart").isNumber());
+
+        // 다시 넣으면 확인 전으로
+        edit(versionId, "{\"checks\": [{\"index\": 1, \"action\": \"INCLUDE\"}]}")
+                .andExpect(jsonPath("$.data.status").value("CHECKING"))
+                .andExpect(jsonPath("$.data.remainingChecks").value(1));
+        edit(versionId, "{\"checks\": [{\"index\": 1, \"action\": \"EXCLUDE\"}]}");
+
+        mockMvc.perform(post("/api/v1/versions/" + versionId + "/analyze").header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isAccepted());
+        waitForAnalysis(versionId);
+
+        List<String> sentences = jdbcTemplate.queryForList(
+                "SELECT text FROM document_sentences WHERE document_version_id = ? ORDER BY seq", String.class, versionId);
+        assertThat(sentences).containsExactly("BLOOM 기획서 v1.3", "BLOOM은 꽃 정기 구독 앱이다.", "사용자는 매주 받을 꽃을 고를 수 있다.");
+        ArgumentCaptor<String> prompts = ArgumentCaptor.forClass(String.class);
+        verify(claudeClient, atLeastOnce()).askJson(anyString(), prompts.capture(), anyMap(), anyLong());
+        assertThat(prompts.getAllValues()).noneMatch(prompt -> prompt.contains("웹 대응") || prompt.contains("기준 플랫폼"));
+    }
+
+    @Test
+    void 분석에서_빼지_않은_표는_행마다_한_문장이_된다() throws Exception {
+        long versionId = data(createText(BLOOM)).get("versionId").asLong();
+        edit(versionId, "{\"checks\": [{\"index\": 1, \"action\": \"CONFIRM\"}]}");
+
+        mockMvc.perform(post("/api/v1/versions/" + versionId + "/analyze").header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isAccepted());
+        waitForAnalysis(versionId);
+
+        List<String> sentences = jdbcTemplate.queryForList(
+                "SELECT text FROM document_sentences WHERE document_version_id = ? ORDER BY seq", String.class, versionId);
+        assertThat(sentences).contains("버전: 1.3", "웹 대응: 2차 오픈 때 반응형 웹 제공", "기준 플랫폼: 모바일(iOS·Android) 앱 우선");
+    }
+
+    @Test
+    void 표_항목이_확인_전이면_force여도_분석을_시작할_수_없다() throws Exception {
+        long pasted = data(createText(BLOOM)).get("versionId").asLong();
+        analyze(pasted, "{\"force\": true}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DOC_409_TABLE_CHECK_PENDING"))
+                .andExpect(jsonPath("$.message").value("표로 보이는 구간을 확인해 주세요."));
+        analyze(pasted, "{}").andExpect(jsonPath("$.code").value("DOC_409_TABLE_CHECK_PENDING"));
+
+        long pdf = data(create(tablePdf())).get("versionId").asLong();
+        analyze(pdf, "{\"force\": true}").andExpect(jsonPath("$.code").value("DOC_409_TABLE_CHECK_PENDING"));
+    }
+
+    @Test
+    void 표_항목을_처리하면_분석을_시작한다() throws Exception {
+        long versionId = data(createText(BLOOM)).get("versionId").asLong();
+        edit(versionId, "{\"checks\": [{\"index\": 1, \"action\": \"EXCLUDE\"}]}");
+
+        analyze(versionId, "{}").andExpect(status().isAccepted());
+        waitForAnalysis(versionId);
+    }
+
+    @Test
+    void 표가_아닌_항목은_force로_넘길_수_있다() throws Exception {
+        long versionId = data(create(twoColumnPdf())).get("versionId").asLong();
+
+        analyze(versionId, "{}").andExpect(jsonPath("$.code").value("DOC_409_EXTRACTION_REMAINING"));
+        analyze(versionId, "{\"force\": true}").andExpect(status().isAccepted());
+        waitForAnalysis(versionId);
     }
 
     @Test
@@ -370,6 +479,44 @@ class VersionEditTest {
                 .file(file)
                 .param("name", "반찬앱")
                 .header(HttpHeaders.AUTHORIZATION, bearer(owner)));
+    }
+
+    private static final String BLOOM = """
+            BLOOM 기획서 v1.3
+            항목
+            내용
+            버전
+            1.3
+            작성일
+            1.0 2026-10-22 / 1.1 2026-10-29 / 1.3 2026-11-12
+            상태
+            1.3 정리본. 개발 착수 전 검토용
+            기준 플랫폼
+            모바일(iOS·Android) 앱 우선
+            웹 대응
+            2차 오픈 때 반응형 웹 제공
+
+            1. 개요
+            BLOOM은 꽃 정기 구독 앱이다.
+            사용자는 매주 받을 꽃을 고를 수 있다.
+            """;
+
+    private ResultActions createText(String text) throws Exception {
+        return mockMvc.perform(multipart("/api/v1/teams/" + teamId + "/projects")
+                .param("text", text)
+                .param("name", "BLOOM")
+                .header(HttpHeaders.AUTHORIZATION, bearer(owner)));
+    }
+
+    private ResultActions analyze(long versionId, String body) throws Exception {
+        return mockMvc.perform(post("/api/v1/versions/" + versionId + "/analyze")
+                .header(HttpHeaders.AUTHORIZATION, bearer(owner))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    private ResultActions getVersion(long versionId) throws Exception {
+        return mockMvc.perform(get("/api/v1/versions/" + versionId).header(HttpHeaders.AUTHORIZATION, bearer(owner)));
     }
 
     private ResultActions edit(long versionId, String body) throws Exception {
