@@ -237,6 +237,23 @@ class ScheduleApiTest {
     }
 
     @Test
+    void 장소와_추가한_사람이_보이고_장소는_고치거나_지울_수_있다() throws Exception {
+        long eventId = eventId(create(planner, """
+                {"title": "팀 회의", "visibility": "TEAM", "startDate": "%s", "endDate": "%s", "location": " 3층 회의실 "}
+                """.formatted(DAY, DAY)));
+        // 다른 팀원에게도 장소 · 추가한 사람이 보임
+        calendar(developer, "")
+                .andExpect(jsonPath("$.data.events[0].location").value("3층 회의실"))
+                .andExpect(jsonPath("$.data.events[0].ownerName").value("김기획"))
+                .andExpect(jsonPath("$.data.events[0].mine").value(false));
+
+        update(planner, eventId, "{\"location\": \"\"}").andExpect(status().isOk());
+        calendar(planner, "").andExpect(jsonPath("$.data.events[0].location").doesNotExist());
+        update(planner, eventId, "{\"location\": \"%s\"}".formatted("가".repeat(101)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void 입력_검사() throws Exception {
         create(planner, event("회의", "TEAM", "10:00", null)).andExpect(status().isBadRequest());
         create(planner, event("회의", "TEAM", "10:03", "11:00")).andExpect(status().isBadRequest())

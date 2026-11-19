@@ -17,12 +17,14 @@ public record CalendarResponse(List<Event> events, List<Version> versions, List<
      * @param visibility TEAM / PERSONAL (개인 일정은 만든 사람에게만 보임)
      * @param startTime  종일 일정이면 null
      * @param interview  면접 자동 일정인지 (팀원 모집에서만 바꿀 수 있음)
+     * @param location   장소 (없으면 null)
      * @param mine       내가 만든 일정인지 (고치기 · 지우기 가능)
+     * @param ownerName  일정을 추가한 사람 이름 (팀 일정을 누가 올렸는지 모두가 보게)
      */
     public record Event(Long eventId, String title, String visibility, LocalDate startDate, LocalDate endDate,
                         @JsonFormat(pattern = "HH:mm") LocalTime startTime,
-                        @JsonFormat(pattern = "HH:mm") LocalTime endTime, String memo, boolean interview,
-                        boolean mine) {
+                        @JsonFormat(pattern = "HH:mm") LocalTime endTime, String memo, String location,
+                        boolean interview, boolean mine, String ownerName) {
     }
 
     /**
