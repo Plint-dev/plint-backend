@@ -43,15 +43,29 @@ public record IssueDetailResponse(
      * @param answered  답한 수
      * @param requested 요청한 수
      * @param items     답한 의견
+     * @param requests  보낸 의견 요청 (보낸 순)
      */
-    public record Opinions(int answered, int requested, List<OpinionItem> items) {
+    public record Opinions(int answered, int requested, List<OpinionItem> items, List<OpinionRequest> requests) {
     }
 
     /**
-     * @param editable 내 의견이고 아직 결정 전
+     * @param deadline    답할 기한 (없으면 null)
+     * @param requestedAt 보낸 때
+     * @param recipients  받은 사람
      */
-    public record OpinionItem(Long opinionId, String name, List<String> jobs, String body, OffsetDateTime answeredAt,
-                              boolean editable) {
+    public record OpinionRequest(Long opinionRequestId, String requestedBy, String content, LocalDate deadline,
+                                 OffsetDateTime requestedAt, List<Recipient> recipients) {
+    }
+
+    public record Recipient(Long userId, String name, List<String> jobs, boolean answered) {
+    }
+
+    /**
+     * @param opinionRequestId 어느 요청에 대한 답인지 (requests[].opinionRequestId)
+     * @param editable         내 의견이고 아직 결정 전
+     */
+    public record OpinionItem(Long opinionId, Long opinionRequestId, String name, List<String> jobs, String body,
+                              OffsetDateTime answeredAt, boolean editable) {
     }
 
     public record Quote(Long versionId, int start, int end, String text, String proposedText) {

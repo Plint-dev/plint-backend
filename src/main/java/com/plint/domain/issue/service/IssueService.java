@@ -10,9 +10,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -201,7 +203,8 @@ public class IssueService {
         List<Opinion> opinions = issueQueryRepository.opinions(issueId, issue.teamId());
         List<IssueDetailResponse.OpinionItem> answered = opinions.stream()
                 .filter(opinion -> opinion.answeredAt() != null)
-                .map(opinion -> new IssueDetailResponse.OpinionItem(opinion.opinionId(), opinion.name(), opinion.jobs(),
+                .map(opinion -> new IssueDetailResponse.OpinionItem(opinion.opinionId(),
+                        opinion.opinionRequestId(), opinion.name(), opinion.jobs(),
                         opinion.body(), KstTime.toOffset(opinion.answeredAt()), open && opinion.userId().equals(userId)))
                 .toList();
         // 같은 사람에게 여러 번 요청했으면 가장 최근 요청
@@ -211,6 +214,21 @@ public class IssueService {
                 .map(opinion -> new IssueDetailResponse.MyRequest(opinion.opinionRequestId(), opinion.requestedByName(),
                         opinion.requestContent(), opinion.requestDeadline(), opinion.answeredAt() != null))
                 .orElse(null);
+        // 요청 한 건에 받은 사람 여럿. 쿼리는 받은 사람마다 한 줄이라 요청 번호로 묶음 (보낸 순)
+        List<IssueDetailResponse.OpinionRequest> requests = opinions.stream()
+                .collect(Collectors.groupingBy(Opinion::opinionRequestId, TreeMap::new, Collectors.toList()))
+                .values().stream()
+                .map(rows -> {
+                    Opinion first = rows.getFirst();
+                    return new IssueDetailResponse.OpinionRequest(first.opinionRequestId(), first.requestedByName(),
+                            first.requestContent(), first.requestDeadline(), KstTime.toOffset(first.requestedAt()),
+                            rows.stream()
+                                    .sorted(Comparator.comparing(Opinion::opinionId))
+                                    .map(row -> new IssueDetailResponse.Recipient(row.userId(), row.name(), row.jobs(),
+                                            row.answeredAt() != null))
+                                    .toList());
+                })
+                .toList();
         IssueDetailResponse.Decision decision = issueQueryRepository.decision(issueId)
                 .map(d -> new IssueDetailResponse.Decision(d.result(), d.reason(), KstTime.toOffset(d.decidedAt()),
                         d.decidedByName()))
@@ -223,7 +241,7 @@ public class IssueService {
         boolean canWriteOpinion = open && myRequest != null && !myRequest.answered();
         return new IssueDetailResponse(issue.issueId(), label(issue.issueNo()), issue.title(), issue.detectType(),
                 issue.severity(), issue.issueType(), issue.status(), issue.summary(), issue.description(), requirements,
-                new IssueDetailResponse.Opinions(answered.size(), opinions.size(), answered),
+                new IssueDetailResponse.Opinions(answered.size(), opinions.size(), answered, requests),
                 IssuePerson.of(issue.assigneeId(), issue.assigneeName()),
                 IssuePerson.of(issue.requesterId(), issue.requesterName()), issue.source(), issue.deadline(), quote,
                 open ? issueQueryRepository.blockedTasks(issueId) : List.of(), myRequest, decision,
