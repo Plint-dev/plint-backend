@@ -62,6 +62,20 @@ public final class ExtractionChecks {
     }
 
     /**
+     * 확인 전인 표(TABLE) 항목 수. 표는 합친 글이 맞는지 사람이 봐야 해서 force로도 넘길 수 없음
+     */
+    public static int pendingTables(String content, ObjectMapper objectMapper) {
+        int count = 0;
+        for (JsonNode check : objectMapper.readTree(content).path("attrs").path(DOC_ATTR)) {
+            if ("TABLE".equals(check.path("kind").asString(""))
+                    && Status.PENDING.name().equals(check.path("status").asString(""))) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
      * 고친 원문(없으면 저장된 원문)에 저장된 목록을 옮기고 항목 처리를 반영한 새 원문
      *
      * @param edited 고친 편집기 JSON (없으면 null)

@@ -79,6 +79,7 @@ public enum ErrorCode {
     DOC_400_INVALID_RANGE(HttpStatus.BAD_REQUEST, "뒤 버전은 앞 버전보다 나중이어야 합니다."),
     DOC_409_NOT_LATEST_VERSION(HttpStatus.CONFLICT, "최신 버전만 분석할 수 있습니다."),
     DOC_409_EXTRACTION_REMAINING(HttpStatus.CONFLICT, "확인할 추출 항목이 남아 있습니다."),
+    DOC_409_TABLE_CHECK_PENDING(HttpStatus.CONFLICT, "표로 보이는 구간을 확인해 주세요."),
     DOC_409_ALREADY_ANALYZED(HttpStatus.CONFLICT, "이미 분석을 마친 버전입니다."),
     DOC_409_NOT_ANALYZED(HttpStatus.CONFLICT, "아직 분석이 끝나지 않았습니다."),
     DOC_409_VERSION_CHECK_REMAINING(HttpStatus.CONFLICT, "이전 버전의 새 버전 확인을 먼저 끝내 주세요."),

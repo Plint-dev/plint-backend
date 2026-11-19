@@ -117,8 +117,12 @@ public class DocumentController {
             ErrorCode.AI_409_ALREADY_RUNNING,
             ErrorCode.DOC_409_ALREADY_ANALYZED,
             ErrorCode.DOC_409_EXTRACTION_REMAINING,
+            ErrorCode.DOC_409_TABLE_CHECK_PENDING,
             ErrorCode.DOC_409_NOT_LATEST_VERSION})
-    @Operation(summary = "AI 분석 시작 (DOC-07)", description = "관리자 기획자만. 202와 jobId를 바로 주고 분석은 비동기로 진행")
+    @Operation(summary = "AI 분석 시작 (DOC-07)", description = "관리자 기획자만. 202와 jobId를 바로 주고 분석은 비동기로 진행. "
+            + "확인 전 추출 항목이 있으면 409 DOC_409_EXTRACTION_REMAINING (force: true면 넘김). "
+            + "단 표(TABLE) 항목이 확인 전(PENDING)이면 force여도 409 DOC_409_TABLE_CHECK_PENDING "
+            + "(CONFIRM · EDIT · EXCLUDE 중 하나로 처리해야 함)")
     @PostMapping("/analyze")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public ApiResponse<AnalyzeResponse> analyze(@AuthenticationPrincipal LoginUser loginUser,
