@@ -38,8 +38,8 @@ public class ScheduleController {
             ErrorCode.TEAM_403_NOT_MEMBER,
             ErrorCode.PROJECT_404_NOT_FOUND})
     @Operation(summary = "캘린더 조회 (CAL-01)",
-            description = "프로젝트 팀 멤버 누구나. 기간(최대 6개월)에 걸친 일정 · 기획서 버전 · 결정 · 태스크. "
-                    + "개인 일정은 만든 사람에게만, 태스크는 개발 직무에게만")
+            description = "프로젝트 팀 멤버 누구나. 기간(최대 6개월)에 걸친 일정 · 기획서 버전 · 내 결정 기한 · 태스크. "
+                    + "개인 일정은 만든 사람에게만, 결정 기한은 내가 담당인 결정 전 이슈만, 태스크는 개발 직무에게만")
     @GetMapping("/projects/{projectId}/calendar")
     public ApiResponse<CalendarResponse> calendar(@AuthenticationPrincipal LoginUser loginUser,
                                                   @PathVariable Long projectId,

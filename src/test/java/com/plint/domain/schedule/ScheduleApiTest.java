@@ -122,19 +122,20 @@ class ScheduleApiTest {
     }
 
     @Test
-    void 버전_결정_결정기한을_같이_보이고_태스크는_개발_직무에게만() throws Exception {
+    void 버전과_내_결정기한을_같이_보이고_태스크는_개발_직무에게만() throws Exception {
         long version = jdbcTemplate.queryForObject("""
                 INSERT INTO document_versions (project_id, major, minor, source, content, status, created_by, created_at)
                 VALUES (?, 2, 0, 'PASTE', '{"type": "doc", "content": []}', 'READY', ?, '2026-11-05 10:00+09')
                 RETURNING document_version_id
                 """, Long.class, projectId, owner.getId());
-        long decided = issue(4, null, "APPROVED");
+        long decided = issue(4, null, "APPROVED", developer);
         jdbcTemplate.update("""
                 INSERT INTO decisions (issue_id, result, reason, decided_by, decided_at)
                 VALUES (?, 'APPROVED', '이유', ?, '2026-11-12 09:00+09')
-                """, decided, owner.getId());
-        long deadline = issue(5, LocalDate.of(2026, 11, 20), "DISCUSSION");
-        issue(6, LocalDate.of(2026, 11, 21), "REJECTED");   // 결정된 이슈의 기한은 안 보임
+                """, decided, owner.getId());   // 결정된 날은 캘린더에 안 보임
+        long deadline = issue(5, LocalDate.of(2026, 11, 20), "DISCUSSION", developer);
+        issue(6, LocalDate.of(2026, 11, 21), "REJECTED", developer);   // 결정된 이슈의 기한은 안 보임
+        long othersDeadline = issue(7, LocalDate.of(2026, 11, 22), "DISCUSSION", planner);   // 남이 담당인 기한
         jdbcTemplate.update("""
                 INSERT INTO tasks (project_id, task_no, title, status, assignee_id, start_date, end_date, created_via, created_at, updated_at)
                 VALUES (?, 8, '가입 폼 UI', 'TODO', ?, '2026-11-09', '2026-11-13', 'MANUAL', now(), now()),
@@ -146,17 +147,18 @@ class ScheduleApiTest {
                 .andExpect(jsonPath("$.data.versions[0].version").value("v2"))
                 .andExpect(jsonPath("$.data.versions[0].versionId").value(version))
                 .andExpect(jsonPath("$.data.versions[0].date").value("2026-11-05"))
-                .andExpect(jsonPath("$.data.decisions.length()").value(2))
-                .andExpect(jsonPath("$.data.decisions[0].label").value("I-04"))
-                .andExpect(jsonPath("$.data.decisions[0].kind").value("DECIDED"))
-                .andExpect(jsonPath("$.data.decisions[0].date").value("2026-11-12"))
-                .andExpect(jsonPath("$.data.decisions[1].issueId").value(deadline))
-                .andExpect(jsonPath("$.data.decisions[1].kind").value("DEADLINE"))
+                .andExpect(jsonPath("$.data.decisions.length()").value(1))
+                .andExpect(jsonPath("$.data.decisions[0].issueId").value(deadline))
+                .andExpect(jsonPath("$.data.decisions[0].label").value("I-05"))
+                .andExpect(jsonPath("$.data.decisions[0].kind").value("DEADLINE"))
                 .andExpect(jsonPath("$.data.tasks.length()").value(2))
                 .andExpect(jsonPath("$.data.tasks[0].label").value("T-08"))
                 .andExpect(jsonPath("$.data.tasks[0].mine").value(true));
         calendar(developer, "&myTasksOnly=true").andExpect(jsonPath("$.data.tasks.length()").value(1));
-        calendar(planner, "").andExpect(jsonPath("$.data.tasks").isEmpty());
+        calendar(planner, "")
+                .andExpect(jsonPath("$.data.tasks").isEmpty())
+                .andExpect(jsonPath("$.data.decisions.length()").value(1))
+                .andExpect(jsonPath("$.data.decisions[0].issueId").value(othersDeadline));
     }
 
     @Test
@@ -237,6 +239,23 @@ class ScheduleApiTest {
     }
 
     @Test
+    void 장소와_추가한_사람이_보이고_장소는_고치거나_지울_수_있다() throws Exception {
+        long eventId = eventId(create(planner, """
+                {"title": "팀 회의", "visibility": "TEAM", "startDate": "%s", "endDate": "%s", "location": " 3층 회의실 "}
+                """.formatted(DAY, DAY)));
+        // 다른 팀원에게도 장소 · 추가한 사람이 보임
+        calendar(developer, "")
+                .andExpect(jsonPath("$.data.events[0].location").value("3층 회의실"))
+                .andExpect(jsonPath("$.data.events[0].ownerName").value("김기획"))
+                .andExpect(jsonPath("$.data.events[0].mine").value(false));
+
+        update(planner, eventId, "{\"location\": \"\"}").andExpect(status().isOk());
+        calendar(planner, "").andExpect(jsonPath("$.data.events[0].location").doesNotExist());
+        update(planner, eventId, "{\"location\": \"%s\"}".formatted("가".repeat(101)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void 입력_검사() throws Exception {
         create(planner, event("회의", "TEAM", "10:00", null)).andExpect(status().isBadRequest());
         create(planner, event("회의", "TEAM", "10:03", "11:00")).andExpect(status().isBadRequest())
@@ -265,11 +284,12 @@ class ScheduleApiTest {
                 endTime == null ? "null" : "\"" + endTime + "\"");
     }
 
-    private long issue(int issueNo, LocalDate deadline, String status) {
+    private long issue(int issueNo, LocalDate deadline, String status, User assignee) {
         return jdbcTemplate.queryForObject("""
-                INSERT INTO issues (project_id, issue_no, title, source, issue_type, status, deadline, created_at, updated_at)
-                VALUES (?, ?, '이슈', 'MANUAL', 'POLICY', ?, ?, now(), now()) RETURNING issue_id
-                """, Long.class, projectId, issueNo, status, deadline);
+                INSERT INTO issues (project_id, issue_no, title, source, issue_type, status, deadline, assignee_id,
+                                    created_at, updated_at)
+                VALUES (?, ?, '이슈', 'MANUAL', 'POLICY', ?, ?, ?, now(), now()) RETURNING issue_id
+                """, Long.class, projectId, issueNo, status, deadline, assignee.getId());
     }
 
     // 공고 → 역할 → 지원서 → 면접 시간

@@ -32,6 +32,7 @@ public class ScheduleService {
     private static final Set<String> VISIBILITIES = Set.of("TEAM", "PERSONAL");
     private static final int TITLE_LIMIT = 100;
     private static final int MEMO_LIMIT = 2000;
+    private static final int LOCATION_LIMIT = 100;
 
     private final ScheduleRepository scheduleRepository;
     private final TeamPermission teamPermission;
@@ -49,7 +50,7 @@ public class ScheduleService {
         return new CalendarResponse(
                 scheduleRepository.events(projectId, userId, from, to),
                 scheduleRepository.versions(projectId, from, to),
-                scheduleRepository.decisions(projectId, from, to),
+                scheduleRepository.decisions(projectId, userId, from, to),
                 developer ? scheduleRepository.tasks(projectId, userId, from, to, myTasksOnly) : List.of());
     }
 
@@ -61,7 +62,7 @@ public class ScheduleService {
         }
         Event event = validate(new Event(null, projectId, userId, trim(request.title()), request.visibility(),
                 request.startDate(), request.endDate(), request.startTime(), request.endTime(), memo(request.memo()),
-                null));
+                memo(request.location()), null));
         return new EventIdResponse(scheduleRepository.insert(projectId, userId, event));
     }
 
@@ -80,6 +81,7 @@ public class ScheduleService {
                 clearTime ? null : request.startTime() != null ? request.startTime() : current.startTime(),
                 clearTime ? null : request.endTime() != null ? request.endTime() : current.endTime(),
                 request.memo() != null ? memo(request.memo()) : current.memo(),
+                request.location() != null ? memo(request.location()) : current.location(),
                 null));
         scheduleRepository.update(event);
         return new EventIdResponse(eventId);
@@ -136,6 +138,9 @@ public class ScheduleService {
         }
         if (event.memo() != null && event.memo().length() > MEMO_LIMIT) {
             throw invalid("메모는 %d자까지 쓸 수 있습니다.".formatted(MEMO_LIMIT));
+        }
+        if (event.location() != null && event.location().length() > LOCATION_LIMIT) {
+            throw invalid("장소는 %d자까지 쓸 수 있습니다.".formatted(LOCATION_LIMIT));
         }
         return event;
     }

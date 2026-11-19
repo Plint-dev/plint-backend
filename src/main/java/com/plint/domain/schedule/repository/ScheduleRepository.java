@@ -22,7 +22,7 @@ public class ScheduleRepository {
     private final JdbcClient jdbcClient;
 
     public record Event(Long eventId, Long projectId, Long ownerId, String title, String visibility, LocalDate startDate,
-                        LocalDate endDate, LocalTime startTime, LocalTime endTime, String memo,
+                        LocalDate endDate, LocalTime startTime, LocalTime endTime, String memo, String location,
                         Long interviewSlotId) {
     }
 
@@ -31,12 +31,13 @@ public class ScheduleRepository {
      */
     public List<CalendarResponse.Event> events(Long projectId, Long userId, LocalDate from, LocalDate to) {
         return jdbcClient.sql("""
-                        SELECT event_id, owner_id, title, visibility, start_date, end_date, start_time, end_time, memo,
-                               interview_slot_id
-                        FROM events
-                        WHERE project_id = :projectId AND start_date <= :to AND end_date >= :from
-                          AND (visibility = 'TEAM' OR owner_id = :userId)
-                        ORDER BY start_date, start_time NULLS FIRST, event_id
+                        SELECT e.event_id, e.owner_id, e.title, e.visibility, e.start_date, e.end_date, e.start_time,
+                               e.end_time, e.memo, e.location, e.interview_slot_id, u.name AS owner_name
+                        FROM events e
+                        JOIN users u ON u.user_id = e.owner_id
+                        WHERE e.project_id = :projectId AND e.start_date <= :to AND e.end_date >= :from
+                          AND (e.visibility = 'TEAM' OR e.owner_id = :userId)
+                        ORDER BY e.start_date, e.start_time NULLS FIRST, e.event_id
                         """)
                 .param("projectId", projectId)
                 .param("userId", userId)
@@ -45,8 +46,8 @@ public class ScheduleRepository {
                 .query((rs, rowNum) -> new CalendarResponse.Event(rs.getLong("event_id"), rs.getString("title"),
                         rs.getString("visibility"), rs.getDate("start_date").toLocalDate(),
                         rs.getDate("end_date").toLocalDate(), time(rs.getTime("start_time")), time(rs.getTime("end_time")),
-                        rs.getString("memo"), rs.getObject("interview_slot_id") != null,
-                        rs.getLong("owner_id") == userId))
+                        rs.getString("memo"), rs.getString("location"), rs.getObject("interview_slot_id") != null,
+                        rs.getLong("owner_id") == userId, rs.getString("owner_name")))
                 .list();
     }
 
@@ -89,22 +90,19 @@ public class ScheduleRepository {
     }
 
     /**
-     * 기간 안에 결정된 이슈(DECIDED)와 아직 결정 전인 이슈의 결정 기한(DEADLINE)
+     * 내가 담당인, 아직 결정 전인 이슈의 결정 기한(DEADLINE). 결정된 날은 캘린더에 보이지 않음 (이슈 화면에서 봄)
      */
-    public List<CalendarResponse.Decision> decisions(Long projectId, LocalDate from, LocalDate to) {
+    public List<CalendarResponse.Decision> decisions(Long projectId, Long userId, LocalDate from, LocalDate to) {
         return jdbcClient.sql("""
-                        SELECT (d.decided_at AT TIME ZONE 'Asia/Seoul')::date AS day, i.issue_no, 'DECIDED' AS kind, i.issue_id
-                        FROM decisions d JOIN issues i ON i.issue_id = d.issue_id
-                        WHERE i.project_id = :projectId AND d.result <> 'HELD'
-                          AND (d.decided_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN :from AND :to
-                        UNION ALL
-                        SELECT i.deadline, i.issue_no, 'DEADLINE', i.issue_id
+                        SELECT i.deadline AS day, i.issue_no, 'DEADLINE' AS kind, i.issue_id
                         FROM issues i
-                        WHERE i.project_id = :projectId AND i.status IN ('DISCUSSION', 'REQUESTING', 'HELD')
+                        WHERE i.project_id = :projectId AND i.assignee_id = :userId
+                          AND i.status IN ('DISCUSSION', 'REQUESTING', 'HELD')
                           AND i.deadline BETWEEN :from AND :to
                         ORDER BY day, issue_no
                         """)
                 .param("projectId", projectId)
+                .param("userId", userId)
                 .param("from", from)
                 .param("to", to)
                 .query((rs, rowNum) -> new CalendarResponse.Decision(rs.getDate("day").toLocalDate(),
@@ -147,16 +145,16 @@ public class ScheduleRepository {
                 .query((rs, rowNum) -> new Event(rs.getLong("event_id"), rs.getLong("project_id"), rs.getLong("owner_id"),
                         rs.getString("title"), rs.getString("visibility"), rs.getDate("start_date").toLocalDate(),
                         rs.getDate("end_date").toLocalDate(), time(rs.getTime("start_time")), time(rs.getTime("end_time")),
-                        rs.getString("memo"), (Long) rs.getObject("interview_slot_id")))
+                        rs.getString("memo"), rs.getString("location"), (Long) rs.getObject("interview_slot_id")))
                 .optional();
     }
 
     public Long insert(Long projectId, Long ownerId, Event event) {
         return jdbcClient.sql("""
                         INSERT INTO events (project_id, owner_id, title, visibility, start_date, end_date, start_time,
-                                            end_time, memo, created_at)
+                                            end_time, memo, location, created_at)
                         VALUES (:projectId, :ownerId, :title, :visibility, :startDate, :endDate, :startTime, :endTime,
-                                :memo, now())
+                                :memo, :location, now())
                         RETURNING event_id
                         """)
                 .param("projectId", projectId)
@@ -168,6 +166,7 @@ public class ScheduleRepository {
                 .param("startTime", event.startTime())
                 .param("endTime", event.endTime())
                 .param("memo", event.memo())
+                .param("location", event.location())
                 .query(Long.class)
                 .single();
     }
@@ -175,7 +174,8 @@ public class ScheduleRepository {
     public void update(Event event) {
         jdbcClient.sql("""
                         UPDATE events SET title = :title, visibility = :visibility, start_date = :startDate,
-                                          end_date = :endDate, start_time = :startTime, end_time = :endTime, memo = :memo
+                                          end_date = :endDate, start_time = :startTime, end_time = :endTime, memo = :memo,
+                                          location = :location
                         WHERE event_id = :id
                         """)
                 .param("title", event.title())
@@ -185,6 +185,7 @@ public class ScheduleRepository {
                 .param("startTime", event.startTime())
                 .param("endTime", event.endTime())
                 .param("memo", event.memo())
+                .param("location", event.location())
                 .param("id", event.eventId())
                 .update();
     }
