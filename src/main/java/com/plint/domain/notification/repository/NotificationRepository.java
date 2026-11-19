@@ -26,10 +26,18 @@ public class NotificationRepository {
     /**
      * @param type DB notifications.type 값 (예: INVITE_EXPIRED)
      */
+    /**
+     * 해체한 팀 · 숨기거나 삭제한 프로젝트(payload의 projectId)의 알림은 저장하지 않음
+     */
     public void save(Long userId, Long teamId, String type, Map<String, Object> payload) {
         jdbcClient.sql("""
                         INSERT INTO notifications (user_id, team_id, type, payload, created_at)
-                        VALUES (:userId, :teamId, :type, CAST(:payload AS jsonb), now())
+                        SELECT :userId, :teamId, :type, CAST(:payload AS jsonb), now()
+                        WHERE NOT EXISTS (SELECT 1 FROM teams t WHERE t.team_id = :teamId AND t.deleted_at IS NOT NULL)
+                          AND NOT EXISTS (
+                              SELECT 1 FROM projects p
+                              WHERE p.project_id = (CAST(:payload AS jsonb) ->> 'projectId')::bigint
+                                AND (p.hidden_at IS NOT NULL OR p.deleted_at IS NOT NULL))
                         """)
                 .param("userId", userId)
                 .param("teamId", teamId)

@@ -39,9 +39,9 @@ public class ProjectService {
     private final TeamPermission teamPermission;
 
     @Transactional(readOnly = true)
-    public List<ProjectSummaryResponse> getProjects(Long userId, Long teamId) {
+    public List<ProjectSummaryResponse> getProjects(Long userId, Long teamId, boolean includeHidden) {
         teamPermission.requireMember(userId, teamId);
-        return projectQueryRepository.findProjects(teamId);
+        return projectQueryRepository.findProjects(teamId, includeHidden);
     }
 
     /**

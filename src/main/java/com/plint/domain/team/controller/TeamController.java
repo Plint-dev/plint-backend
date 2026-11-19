@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -20,8 +21,10 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.plint.domain.team.dto.TeamCreateRequest;
 import com.plint.domain.team.dto.TeamCreateResponse;
+import com.plint.domain.team.dto.TeamNameConfirmRequest;
 import com.plint.domain.team.dto.TeamResponse;
 import com.plint.domain.team.dto.TeamUpdateResponse;
+import com.plint.domain.team.service.TeamDisbandService;
 import com.plint.domain.team.service.TeamService;
 import com.plint.global.error.ApiErrors;
 import com.plint.global.error.ErrorCode;
@@ -34,6 +37,7 @@ import com.plint.global.security.LoginUser;
 public class TeamController {
 
     private final TeamService teamService;
+    private final TeamDisbandService teamDisbandService;
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
             ErrorCode.TEAM_400_PUBLIC_EMAIL_DOMAIN})
@@ -68,5 +72,20 @@ public class TeamController {
                                                   @RequestParam(required = false) Boolean removeLogo,
                                                   @RequestParam(required = false) String emailDomain) {
         return ApiResponse.success(teamService.update(loginUser.id(), teamId, name, logo, removeLogo, emailDomain));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.TEAM_400_NAME_MISMATCH})
+    @Operation(summary = "팀 해체",
+            description = "대표 관리자만. 팀 이름을 그대로 보내야 해체 (앞뒤 공백 무시). 멤버 전원에게 알림, "
+                    + "진행 중인 초대는 취소 · 모집 공고는 마감. 화면에서는 되돌릴 수 없음 (soft delete)")
+    @DeleteMapping("/{teamId}")
+    public ApiResponse<Void> disband(@AuthenticationPrincipal LoginUser loginUser,
+                                     @PathVariable Long teamId,
+                                     @Valid @RequestBody TeamNameConfirmRequest request) {
+        teamDisbandService.disband(loginUser.id(), teamId, request.name());
+        return ApiResponse.success();
     }
 }

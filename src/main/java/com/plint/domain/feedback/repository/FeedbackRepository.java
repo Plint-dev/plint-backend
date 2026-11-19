@@ -94,7 +94,12 @@ public class FeedbackRepository {
      * 자동 수집 대상 (켜져 있고 앱스토어 앱을 고른 프로젝트)
      */
     public List<Settings> autoCollectTargets() {
-        return jdbcClient.sql("SELECT * FROM feedback_settings WHERE auto_collect AND app_store_id IS NOT NULL")
+        // 숨기거나 삭제한 프로젝트는 수집하지 않음
+        return jdbcClient.sql("""
+                        SELECT s.* FROM feedback_settings s
+                        JOIN projects p ON p.project_id = s.project_id AND p.hidden_at IS NULL AND p.deleted_at IS NULL
+                        WHERE s.auto_collect AND s.app_store_id IS NOT NULL
+                        """)
                 .query((rs, rowNum) -> settings(rs))
                 .list();
     }
