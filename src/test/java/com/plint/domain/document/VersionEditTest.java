@@ -215,6 +215,37 @@ class VersionEditTest {
     }
 
     @Test
+    void 표_항목이_확인_전이면_force여도_분석을_시작할_수_없다() throws Exception {
+        long pasted = data(createText(BLOOM)).get("versionId").asLong();
+        analyze(pasted, "{\"force\": true}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DOC_409_TABLE_CHECK_PENDING"))
+                .andExpect(jsonPath("$.message").value("표로 보이는 구간을 확인해 주세요."));
+        analyze(pasted, "{}").andExpect(jsonPath("$.code").value("DOC_409_TABLE_CHECK_PENDING"));
+
+        long pdf = data(create(tablePdf())).get("versionId").asLong();
+        analyze(pdf, "{\"force\": true}").andExpect(jsonPath("$.code").value("DOC_409_TABLE_CHECK_PENDING"));
+    }
+
+    @Test
+    void 표_항목을_처리하면_분석을_시작한다() throws Exception {
+        long versionId = data(createText(BLOOM)).get("versionId").asLong();
+        edit(versionId, "{\"checks\": [{\"index\": 1, \"action\": \"EXCLUDE\"}]}");
+
+        analyze(versionId, "{}").andExpect(status().isAccepted());
+        waitForAnalysis(versionId);
+    }
+
+    @Test
+    void 표가_아닌_항목은_force로_넘길_수_있다() throws Exception {
+        long versionId = data(create(twoColumnPdf())).get("versionId").asLong();
+
+        analyze(versionId, "{}").andExpect(jsonPath("$.code").value("DOC_409_EXTRACTION_REMAINING"));
+        analyze(versionId, "{\"force\": true}").andExpect(status().isAccepted());
+        waitForAnalysis(versionId);
+    }
+
+    @Test
     void 두_단으로_된_PDF는_왼쪽_단부터_다시_읽고_확인_항목을_만든다() throws Exception {
         JsonNode created = data(create(twoColumnPdf())
                 .andExpect(jsonPath("$.data.status").value("CHECKING"))
@@ -475,6 +506,13 @@ class VersionEditTest {
                 .param("text", text)
                 .param("name", "BLOOM")
                 .header(HttpHeaders.AUTHORIZATION, bearer(owner)));
+    }
+
+    private ResultActions analyze(long versionId, String body) throws Exception {
+        return mockMvc.perform(post("/api/v1/versions/" + versionId + "/analyze")
+                .header(HttpHeaders.AUTHORIZATION, bearer(owner))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
     }
 
     private ResultActions getVersion(long versionId) throws Exception {
