@@ -34,7 +34,7 @@ public record CalendarResponse(List<Event> events, List<Version> versions, List<
     }
 
     /**
-     * @param kind DECIDED(결정됨) / DEADLINE(결정 기한)
+     * @param kind DEADLINE(결정 기한, 내가 담당인 결정 전 이슈만)
      */
     public record Decision(LocalDate date, String label, String kind, Long issueId) {
     }

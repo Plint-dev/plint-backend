@@ -90,22 +90,19 @@ public class ScheduleRepository {
     }
 
     /**
-     * 기간 안에 결정된 이슈(DECIDED)와 아직 결정 전인 이슈의 결정 기한(DEADLINE)
+     * 내가 담당인, 아직 결정 전인 이슈의 결정 기한(DEADLINE). 결정된 날은 캘린더에 보이지 않음 (이슈 화면에서 봄)
      */
-    public List<CalendarResponse.Decision> decisions(Long projectId, LocalDate from, LocalDate to) {
+    public List<CalendarResponse.Decision> decisions(Long projectId, Long userId, LocalDate from, LocalDate to) {
         return jdbcClient.sql("""
-                        SELECT (d.decided_at AT TIME ZONE 'Asia/Seoul')::date AS day, i.issue_no, 'DECIDED' AS kind, i.issue_id
-                        FROM decisions d JOIN issues i ON i.issue_id = d.issue_id
-                        WHERE i.project_id = :projectId AND d.result <> 'HELD'
-                          AND (d.decided_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN :from AND :to
-                        UNION ALL
-                        SELECT i.deadline, i.issue_no, 'DEADLINE', i.issue_id
+                        SELECT i.deadline AS day, i.issue_no, 'DEADLINE' AS kind, i.issue_id
                         FROM issues i
-                        WHERE i.project_id = :projectId AND i.status IN ('DISCUSSION', 'REQUESTING', 'HELD')
+                        WHERE i.project_id = :projectId AND i.assignee_id = :userId
+                          AND i.status IN ('DISCUSSION', 'REQUESTING', 'HELD')
                           AND i.deadline BETWEEN :from AND :to
                         ORDER BY day, issue_no
                         """)
                 .param("projectId", projectId)
+                .param("userId", userId)
                 .param("from", from)
                 .param("to", to)
                 .query((rs, rowNum) -> new CalendarResponse.Decision(rs.getDate("day").toLocalDate(),

@@ -50,7 +50,7 @@ public class ScheduleService {
         return new CalendarResponse(
                 scheduleRepository.events(projectId, userId, from, to),
                 scheduleRepository.versions(projectId, from, to),
-                scheduleRepository.decisions(projectId, from, to),
+                scheduleRepository.decisions(projectId, userId, from, to),
                 developer ? scheduleRepository.tasks(projectId, userId, from, to, myTasksOnly) : List.of());
     }
 
