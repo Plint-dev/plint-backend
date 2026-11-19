@@ -25,13 +25,14 @@ public class HomeStatsRepository {
     private final JdbcClient jdbcClient;
 
     /**
-     * 팀 전체 프로젝트에서 [from, to) 사이에 생긴 이슈 수 (날짜별)
+     * 팀 전체 프로젝트(숨기거나 삭제한 프로젝트 제외)에서 [from, to) 사이에 생긴 이슈 수 (날짜별)
      */
     public Map<LocalDate, Integer> createdByTeam(Long teamId, OffsetDateTime from, OffsetDateTime to) {
         return countByDay("""
                 SELECT (i.created_at AT TIME ZONE 'Asia/Seoul')::date AS day, COUNT(*) AS n
                 FROM issues i JOIN projects p ON p.project_id = i.project_id
-                WHERE p.team_id = :id AND i.created_at >= :from AND i.created_at < :to
+                WHERE p.team_id = :id AND p.hidden_at IS NULL AND p.deleted_at IS NULL
+                  AND i.created_at >= :from AND i.created_at < :to
                 GROUP BY 1
                 """, teamId, from, to);
     }

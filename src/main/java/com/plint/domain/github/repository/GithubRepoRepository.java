@@ -67,6 +67,16 @@ public class GithubRepoRepository {
                 .list().stream().findFirst();
     }
 
+    public boolean isProjectActive(Long projectId) {
+        return jdbcClient.sql("""
+                        SELECT EXISTS (SELECT 1 FROM projects
+                                       WHERE project_id = :projectId AND hidden_at IS NULL AND deleted_at IS NULL)
+                        """)
+                .param("projectId", projectId)
+                .query(Boolean.class)
+                .single();
+    }
+
     public Long insert(Long projectId, String owner, String name, String tokenEnc, String secretEnc) {
         return jdbcClient.sql("""
                         INSERT INTO github_repos (project_id, owner, name, access_token_enc, webhook_secret_enc, created_at)

@@ -21,7 +21,7 @@ public class UserTeamQueryRepository {
     private final JdbcClient jdbcClient;
 
     /**
-     * 내보내진(REMOVED) 팀은 빼고, 오래 소속된 순
+     * 내보내진(REMOVED) 팀 · 해체한 팀은 빼고, 오래 소속된 순
      */
     public List<TeamMembershipRow> findMemberships(Long userId) {
         return jdbcClient.sql("""
@@ -30,7 +30,7 @@ public class UserTeamQueryRepository {
                                ARRAY(SELECT j.job FROM team_member_jobs j
                                      WHERE j.team_member_id = tm.team_member_id ORDER BY j.job) AS jobs
                         FROM team_members tm
-                        JOIN teams t ON t.team_id = tm.team_id
+                        JOIN teams t ON t.team_id = tm.team_id AND t.deleted_at IS NULL
                         WHERE tm.user_id = :userId AND tm.status <> 'REMOVED'
                         ORDER BY tm.created_at, tm.team_member_id
                         """)
@@ -48,12 +48,12 @@ public class UserTeamQueryRepository {
     }
 
     /**
-     * 팀에서 가장 최근에 만든 프로젝트
+     * 팀에서 가장 최근에 만든 프로젝트 (숨기거나 삭제한 프로젝트 제외)
      */
     public Optional<Long> findLatestProjectId(Long teamId) {
         return jdbcClient.sql("""
                         SELECT project_id FROM projects
-                        WHERE team_id = :teamId
+                        WHERE team_id = :teamId AND hidden_at IS NULL AND deleted_at IS NULL
                         ORDER BY created_at DESC, project_id DESC
                         LIMIT 1
                         """)

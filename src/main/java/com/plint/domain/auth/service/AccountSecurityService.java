@@ -82,7 +82,7 @@ public class AccountSecurityService {
     public void deleteAccount(Long userId) {
         List<String> ownedTeams = jdbcClient.sql("""
                         SELECT t.name FROM team_members m JOIN teams t ON t.team_id = m.team_id
-                        WHERE m.user_id = :userId AND m.status = 'ACTIVE' AND m.is_owner
+                        WHERE m.user_id = :userId AND m.status = 'ACTIVE' AND m.is_owner AND t.deleted_at IS NULL
                         """)
                 .param("userId", userId)
                 .query(String.class)

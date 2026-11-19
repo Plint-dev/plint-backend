@@ -64,6 +64,11 @@ public class GithubWebhookService {
         if (!valid(signature, body, tokenCipher.decrypt(repo.secretEnc()))) {
             throw new BusinessException(ErrorCode.GITHUB_401_INVALID_SIGNATURE);
         }
+        // 숨기거나 삭제한 프로젝트는 반영하지 않음 (GitHub이 다시 보내지 않게 성공으로 응답)
+        if (!githubRepoRepository.isProjectActive(repo.projectId())) {
+            log.debug("숨기거나 삭제한 프로젝트의 GitHub 이벤트 무시: projectId={}", repo.projectId());
+            return;
+        }
         switch (event == null ? "" : event) {
             case "pull_request" -> pullRequest(repo, payload.path("pull_request"));
             case "pull_request_review" -> review(repo, payload);
