@@ -50,7 +50,7 @@ public class IssueQueryRepository {
      */
     public record Opinion(Long opinionId, Long opinionRequestId, Long userId, String name, List<String> jobs,
                           String body, LocalDateTime answeredAt, String requestContent, LocalDate requestDeadline,
-                          String requestedByName) {
+                          String requestedByName, LocalDateTime requestedAt) {
     }
 
     public record Decision(String result, String reason, LocalDateTime decidedAt, String decidedByName) {
@@ -133,7 +133,7 @@ public class IssueQueryRepository {
     public List<Opinion> opinions(Long issueId, Long teamId) {
         return jdbcClient.sql("""
                         SELECT o.opinion_id, o.opinion_request_id, o.user_id, u.name, o.body, o.answered_at,
-                               req.content, req.deadline, rb.name AS requested_by_name,
+                               req.content, req.deadline, req.created_at AS requested_at, rb.name AS requested_by_name,
                                ARRAY(SELECT j.job FROM team_members tm JOIN team_member_jobs j
                                      ON j.team_member_id = tm.team_member_id
                                      WHERE tm.team_id = :teamId AND tm.user_id = o.user_id ORDER BY j.job) AS jobs
@@ -151,7 +151,8 @@ public class IssueQueryRepository {
                     return new Opinion(rs.getLong("opinion_id"), rs.getLong("opinion_request_id"), rs.getLong("user_id"),
                             rs.getString("name"), strings(rs.getArray("jobs")), rs.getString("body"),
                             answeredAt == null ? null : answeredAt.toLocalDateTime(), rs.getString("content"),
-                            date(rs, "deadline"), rs.getString("requested_by_name"));
+                            date(rs, "deadline"), rs.getString("requested_by_name"),
+                            rs.getTimestamp("requested_at").toLocalDateTime());
                 })
                 .list();
     }

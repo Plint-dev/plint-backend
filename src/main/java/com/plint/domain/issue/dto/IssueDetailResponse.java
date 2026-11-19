@@ -43,8 +43,21 @@ public record IssueDetailResponse(
      * @param answered  답한 수
      * @param requested 요청한 수
      * @param items     답한 의견
+     * @param requests  보낸 의견 요청 (보낸 순)
      */
-    public record Opinions(int answered, int requested, List<OpinionItem> items) {
+    public record Opinions(int answered, int requested, List<OpinionItem> items, List<OpinionRequest> requests) {
+    }
+
+    /**
+     * @param deadline    답할 기한 (없으면 null)
+     * @param requestedAt 보낸 때
+     * @param recipients  받은 사람
+     */
+    public record OpinionRequest(Long opinionRequestId, String requestedBy, String content, LocalDate deadline,
+                                 OffsetDateTime requestedAt, List<Recipient> recipients) {
+    }
+
+    public record Recipient(Long userId, String name, List<String> jobs, boolean answered) {
     }
 
     /**
