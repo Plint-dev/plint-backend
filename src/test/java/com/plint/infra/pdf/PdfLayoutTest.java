@@ -49,6 +49,35 @@ class PdfLayoutTest {
     }
 
     @Test
+    void 왼쪽_칸이_짧은_이름인_두_칸_줄이_두_줄_이상이면_표로_본다() {
+        Result result = PdfLayout.analyze(List.of(new Page(1, WIDTH, List.of(
+                line("문서 정보"),
+                line(cell("버전", 50, 100), cell("1.3", 150, 200)),
+                line(cell("기준 플랫폼", 50, 120), cell("모바일(iOS·Android) 앱 우선", 150, 400)),
+                line("본문")))));
+
+        assertThat(result.checks()).singleElement().extracting(PdfLayout.Check::kind).isEqualTo(Kind.TABLE);
+        assertThat(result.blocks()).containsExactly(
+                new Block("문서 정보", null),
+                new Block("버전 | 1.3", 1),
+                new Block("기준 플랫폼 | 모바일(iOS·Android) 앱 우선", 1),
+                new Block("본문", null));
+    }
+
+    @Test
+    void 두_칸_줄이_한_줄뿐이거나_왼쪽_칸이_문장이면_표가_아니다() {
+        Result single = PdfLayout.analyze(List.of(new Page(1, WIDTH, List.of(
+                line(cell("버전", 50, 100), cell("1.3", 150, 200)),
+                line("본문")))));
+        assertThat(single.checks()).isEmpty();
+
+        Result sentences = PdfLayout.analyze(List.of(new Page(1, WIDTH, List.of(
+                line(cell("주문은 픽업 2시간 전까지 취소할 수 있다.", 50, 250), cell("3", 500, 510)),
+                line(cell("취소하면 전액을 환불한다.", 50, 250), cell("4", 500, 510))))));
+        assertThat(sentences.checks()).isEmpty();
+    }
+
+    @Test
     void 가운데에_빈_띠가_있는_줄이_많으면_2단으로_보고_왼쪽_단부터_읽는다() {
         List<Line> lines = new ArrayList<>();
         for (int i = 1; i <= 5; i++) {

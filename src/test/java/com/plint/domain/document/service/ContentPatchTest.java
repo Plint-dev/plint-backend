@@ -120,7 +120,7 @@ class ContentPatchTest {
     }
 
     private String doc(String... lines) {
-        return EditorContent.fromText(String.join("\n", lines), objectMapper);
+        return EditorContent.fromText(String.join("\n", lines), objectMapper).json();
     }
 
     private String plain(String content) {

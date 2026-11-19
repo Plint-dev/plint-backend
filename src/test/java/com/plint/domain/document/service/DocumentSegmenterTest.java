@@ -124,8 +124,45 @@ class DocumentSegmenterTest {
                 .containsExactly("반찬앱", "반찬앱 > 1. 개요");
     }
 
+    @Test
+    void 표_확인_항목의_행은_마침표가_없어도_줄마다_한_문장() {
+        Segmented result = segment("""
+                1. 요금
+                요금은 아래와 같다
+                요금제\t기본\t프로
+                월 가격\t9,900원\t19,900원
+                부가세는 별도
+                """);
+
+        assertThat(sentences(result)).containsExactly(
+                "요금은 아래와 같다", "요금제 | 기본 | 프로", "월 가격 | 9,900원 | 19,900원", "부가세는 별도");
+    }
+
+    @Test
+    void 분석에서_뺀_항목은_위치는_남고_조각과_문장에서_빠진다() {
+        String json = EditorContent.fromText("""
+                1. 요금
+                요금은 아래와 같다.
+                요금제\t기본\t프로
+                월 가격\t9,900원\t19,900원
+                부가세는 별도다.
+                """, objectMapper).json();
+        String excluded = json.replace("\"status\":\"PENDING\"", "\"status\":\"EXCLUDED\"");
+
+        Segmented result = DocumentSegmenter.segment(excluded, "반찬앱", objectMapper);
+
+        assertThat(result.plainText()).contains("요금제 | 기본 | 프로");
+        assertThat(sentences(result)).containsExactly("요금은 아래와 같다.", "부가세는 별도다.");
+        // 뺀 글을 감싸지 않게 앞뒤가 다른 조각
+        assertThat(result.chunks()).hasSize(2);
+        assertThat(result.chunks()).noneMatch(chunk -> chunk.text().contains("요금제"));
+        Sentence last = result.chunks().getLast().sentences().getFirst();
+        assertThat(result.plainText().substring(last.start(), last.end())).isEqualTo("부가세는 별도다.");
+        assertThat(DocumentSegmenter.layout(excluded, "반찬앱", objectMapper).checkRanges()).containsKey(1);
+    }
+
     private Segmented segment(String text) {
-        return DocumentSegmenter.segment(EditorContent.fromText(text, objectMapper), "반찬앱", objectMapper);
+        return DocumentSegmenter.segment(EditorContent.fromText(text, objectMapper).json(), "반찬앱", objectMapper);
     }
 
     private static List<String> sentences(Segmented result) {
