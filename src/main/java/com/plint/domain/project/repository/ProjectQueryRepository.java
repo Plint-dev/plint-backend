@@ -29,11 +29,11 @@ public class ProjectQueryRepository {
     private final JdbcClient jdbcClient;
 
     /**
-     * 최근에 만든 순. 최신 버전은 v{major}, 작은 버전이 있으면 v{major}.{minor}
+     * 최근에 만든 순. 최신 버전은 v{major}, 작은 버전이 있으면 v{major}.{minor}. 삭제한 프로젝트는 빼고, 숨긴 프로젝트는 includeHidden일 때만
      */
-    public List<ProjectSummaryResponse> findProjects(Long teamId) {
+    public List<ProjectSummaryResponse> findProjects(Long teamId, boolean includeHidden) {
         return jdbcClient.sql("""
-                        SELECT p.project_id, p.name, v.major, v.minor
+                        SELECT p.project_id, p.name, p.hidden_at IS NOT NULL AS hidden, v.major, v.minor
                         FROM projects p
                         LEFT JOIN LATERAL (
                             SELECT dv.major, dv.minor FROM document_versions dv
@@ -41,15 +41,17 @@ public class ProjectQueryRepository {
                             ORDER BY dv.major DESC, dv.minor DESC
                             LIMIT 1
                         ) v ON true
-                        WHERE p.team_id = :teamId
+                        WHERE p.team_id = :teamId AND p.deleted_at IS NULL AND (:includeHidden OR p.hidden_at IS NULL)
                         ORDER BY p.created_at DESC, p.project_id DESC
                         """)
                 .param("teamId", teamId)
+                .param("includeHidden", includeHidden)
                 .query((rs, rowNum) -> {
                     Integer major = rs.getObject("major", Integer.class);
                     int minor = rs.getInt("minor");
                     String version = major == null ? null : (minor == 0 ? "v" + major : "v" + major + "." + minor);
-                    return new ProjectSummaryResponse(rs.getLong("project_id"), rs.getString("name"), version);
+                    return new ProjectSummaryResponse(rs.getLong("project_id"), rs.getString("name"), version,
+                            rs.getBoolean("hidden"));
                 })
                 .list();
     }

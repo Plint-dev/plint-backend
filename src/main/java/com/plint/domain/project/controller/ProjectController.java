@@ -4,14 +4,18 @@ import java.time.LocalDate;
 import java.util.List;
 
 import io.swagger.v3.oas.annotations.Operation;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -25,8 +29,11 @@ import com.plint.domain.document.service.DocumentQueryService;
 import com.plint.domain.document.service.ProjectCreateService;
 import com.plint.domain.project.dto.HomeResponse;
 import com.plint.domain.project.dto.HomeStatsResponse;
+import com.plint.domain.project.dto.ProjectHiddenResponse;
+import com.plint.domain.project.dto.ProjectNameConfirmRequest;
 import com.plint.domain.project.dto.ProjectSummaryResponse;
 import com.plint.domain.project.service.HomeStatsService;
+import com.plint.domain.project.service.ProjectManageService;
 import com.plint.domain.project.service.ProjectService;
 import com.plint.global.error.ApiErrors;
 import com.plint.global.error.ErrorCode;
@@ -40,6 +47,7 @@ public class ProjectController {
 
     private final ProjectService projectService;
     private final HomeStatsService homeStatsService;
+    private final ProjectManageService projectManageService;
     private final ProjectCreateService projectCreateService;
     private final DocumentQueryService documentQueryService;
 
@@ -64,11 +72,53 @@ public class ProjectController {
     }
 
     @ApiErrors({ErrorCode.TEAM_403_NOT_MEMBER})
-    @Operation(summary = "프로젝트 목록 조회 (TEAM-19)", description = "최근에 만든 순, 각 프로젝트의 최신 기획서 버전")
+    @Operation(summary = "프로젝트 목록 조회 (TEAM-19)",
+            description = "최근에 만든 순, 각 프로젝트의 최신 기획서 버전. 숨긴 프로젝트는 includeHidden=true일 때만 (hidden=true)")
     @GetMapping("/teams/{teamId}/projects")
     public ApiResponse<List<ProjectSummaryResponse>> getProjects(@AuthenticationPrincipal LoginUser loginUser,
-                                                                 @PathVariable Long teamId) {
-        return ApiResponse.success(projectService.getProjects(loginUser.id(), teamId));
+                                                                 @PathVariable Long teamId,
+                                                                 @RequestParam(defaultValue = "false")
+                                                                 boolean includeHidden) {
+        return ApiResponse.success(projectService.getProjects(loginUser.id(), teamId, includeHidden));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND,
+            ErrorCode.PROJECT_409_ALREADY_HIDDEN})
+    @Operation(summary = "프로젝트 숨김",
+            description = "관리자 기획자만. 숨긴 프로젝트는 목록 · 집계에서 빠지고 읽기만 됨 (바꾸는 요청은 PROJECT_409_HIDDEN), "
+                    + "알림 · GitHub 웹훅 · 피드백 자동 수집 멈춤")
+    @PutMapping("/projects/{projectId}/hidden")
+    public ApiResponse<ProjectHiddenResponse> hide(@AuthenticationPrincipal LoginUser loginUser,
+                                                   @PathVariable Long projectId) {
+        return ApiResponse.success(projectManageService.hide(loginUser.id(), projectId));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND,
+            ErrorCode.PROJECT_409_NOT_HIDDEN})
+    @Operation(summary = "프로젝트 숨김 해제", description = "관리자 기획자만")
+    @DeleteMapping("/projects/{projectId}/hidden")
+    public ApiResponse<ProjectHiddenResponse> unhide(@AuthenticationPrincipal LoginUser loginUser,
+                                                     @PathVariable Long projectId) {
+        return ApiResponse.success(projectManageService.unhide(loginUser.id(), projectId));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND,
+            ErrorCode.PROJECT_400_NAME_MISMATCH})
+    @Operation(summary = "프로젝트 삭제",
+            description = "관리자 기획자만. 프로젝트 이름을 그대로 보내야 삭제 (앞뒤 공백 무시). 화면에서는 되돌릴 수 없음 (soft delete)")
+    @DeleteMapping("/projects/{projectId}")
+    public ApiResponse<Void> delete(@AuthenticationPrincipal LoginUser loginUser,
+                                    @PathVariable Long projectId,
+                                    @Valid @RequestBody ProjectNameConfirmRequest request) {
+        projectManageService.delete(loginUser.id(), projectId, request.name());
+        return ApiResponse.success();
     }
 
     @ApiErrors({ErrorCode.TEAM_403_NOT_MEMBER,
