@@ -207,9 +207,16 @@ class VersionMatchApiTest {
                 .andExpect(jsonPath("$.data.version").value("v2"))
                 .andExpect(jsonPath("$.data.next").value("ANALYZE")));
         long v2 = uploaded.get("versionId").asLong();
-        // 분석 전에는 다음 버전을 못 올림
-        upload(V2).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("DOC_409_NOT_ANALYZED"));
+        // 분석 전(추출 확인 중)에 두고 나간 v2는 버전 목록에 안 보이고, 다시 올리면 같은 v2를 새 파일로 바꿔 이어 씀
+        perform(get("/api/v1/projects/" + projectId + "/versions"), owner)
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].version").value("v1"))
+                .andExpect(jsonPath("$.data[0].latest").value(true));
+        upload(V2).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.versionId").value(v2))
+                .andExpect(jsonPath("$.data.version").value("v2"));
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM document_versions WHERE project_id = ?",
+                Integer.class, projectId)).isEqualTo(2);
 
         JsonNode job = analyze(v2);
         assertThat(job.get("kind").asString()).isEqualTo("VERSION_MATCH");

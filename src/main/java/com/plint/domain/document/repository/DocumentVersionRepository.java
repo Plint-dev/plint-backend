@@ -21,4 +21,6 @@ public interface DocumentVersionRepository extends JpaRepository<DocumentVersion
     Optional<DocumentVersion> findFirstByProjectIdOrderByMajorDescMinorDesc(Long projectId);
 
     List<DocumentVersion> findAllByProjectIdOrderByMajorDescMinorDesc(Long projectId);
+
+    long countByProjectId(Long projectId);
 }

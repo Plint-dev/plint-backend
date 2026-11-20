@@ -136,6 +136,13 @@ public class DocumentVersion extends BaseCreatedTimeEntity {
         this.status = DocumentVersionStatus.FAILED;
     }
 
+    /**
+     * 분석을 시작하기 전 (글자 추출 · 추출 확인 단계)
+     */
+    public boolean isDraft() {
+        return status == DocumentVersionStatus.EXTRACTED || status == DocumentVersionStatus.CHECKING;
+    }
+
     public void attachFile(String fileKey) {
         this.fileKey = fileKey;
     }

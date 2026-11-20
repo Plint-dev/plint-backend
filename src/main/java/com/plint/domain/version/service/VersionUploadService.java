@@ -46,6 +46,10 @@ public class VersionUploadService {
         if (latest.getStatus() == DocumentVersionStatus.MATCHING) {
             throw new BusinessException(ErrorCode.DOC_409_VERSION_CHECK_REMAINING);
         }
+        // 새 버전을 올리고 분석 전(추출 확인 중)에 두고 나간 버전이 있으면, 막지 않고 그 버전을 이 파일로 바꿔 이어 씀 (같은 번호)
+        if (latest.isDraft() && documentVersionRepository.countByProjectId(projectId) > 1) {
+            return replaceDraft(latest, file, text);
+        }
         if (latest.getStatus() != DocumentVersionStatus.READY) {
             throw new BusinessException(ErrorCode.DOC_409_NOT_ANALYZED,
                     "최신 버전의 추출 확인 · 분석을 먼저 끝내 주세요.");
@@ -60,6 +64,18 @@ public class VersionUploadService {
             version.attachFile(key);
         }
         return new VersionUploadResponse(version.getId(), version.label(), version.getStatus(),
+                extraction.checks(), ProjectCreateNext.of(extraction.checks()));
+    }
+
+    private VersionUploadResponse replaceDraft(DocumentVersion draft, MultipartFile file, String text) {
+        Extraction extraction = documentExtractor.extract(file, text);
+        draft.replaceExtraction(extraction.source(), extraction.fileName(), extraction.content(), extraction.checks());
+        if (extraction.pdf() != null) {
+            String key = DocumentFiles.key(draft.getProjectId(), draft.getId());
+            fileStorage.save(key, extraction.pdf());
+            draft.attachFile(key);
+        }
+        return new VersionUploadResponse(draft.getId(), draft.label(), draft.getStatus(),
                 extraction.checks(), ProjectCreateNext.of(extraction.checks()));
     }
 }
