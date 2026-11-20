@@ -180,6 +180,10 @@ class VersionMatchApiTest {
                 Thread.sleep(100);
             }
             jdbcTemplate.update("DELETE FROM ai_jobs WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM task_update_items WHERE task_update_batch_id IN "
+                    + "(SELECT task_update_batch_id FROM task_update_batches WHERE project_id IN (" + projects + "))");
+            jdbcTemplate.update("DELETE FROM task_update_batches WHERE project_id IN (" + projects + ")");
+            jdbcTemplate.update("DELETE FROM tasks WHERE project_id IN (" + projects + ")");
             jdbcTemplate.update("DELETE FROM notifications WHERE team_id = ?", id);
             jdbcTemplate.update("DELETE FROM version_matches WHERE to_version_id IN (" + versions + ")");
             jdbcTemplate.update("DELETE FROM conflict_candidates WHERE document_version_id IN (" + versions + ")");
@@ -339,6 +343,23 @@ class VersionMatchApiTest {
                 .andExpect(jsonPath("$.data.remaining").value(0));
         perform(get("/api/v1/versions/" + v2 + "/matches"), owner)
                 .andExpect(jsonPath("$.data.items[0].finalChoice").value("NEW"));
+    }
+
+    @Test
+    void 확인할_항목_없이_바로_완료해도_바뀐_요구사항으로_태스크_갱신안을_만든다() throws Exception {
+        judgeMatch("SAME_EDITED", 0.95);
+        // AI가 만든 태스크가 있어야 갱신안을 만듦 (R-02 버튼 숨김)
+        jdbcTemplate.update("""
+                INSERT INTO tasks (project_id, task_no, requirement_id, title, status, created_via, created_at, updated_at)
+                VALUES (?, 1, ?, '취소 버튼 숨김', 'TODO', 'AI', now(), now())
+                """, projectId, requirementId(2));
+        long v2 = data(upload(V2)).get("versionId").asLong();
+
+        assertThat(waitForJob(analyze(v2).get("jobId").asLong())).isEqualTo("DONE");
+        assertThat(versionStatus(v2)).isEqualTo("READY");
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT trigger_type FROM task_update_batches WHERE project_id = ? AND trigger_version_id = ?",
+                String.class, projectId, v2)).containsExactly("NEW_VERSION");
     }
 
     @Test

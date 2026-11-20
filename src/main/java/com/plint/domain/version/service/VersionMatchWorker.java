@@ -25,6 +25,7 @@ import com.plint.domain.notification.repository.NotificationRepository;
 import com.plint.domain.project.repository.ProjectRepository;
 import com.plint.domain.requirement.service.RequirementExtractor;
 import com.plint.domain.requirement.service.RequirementExtractor.Extracted;
+import com.plint.domain.task.service.TaskUpdateLauncher;
 import com.plint.domain.version.repository.VersionMatchRepository;
 import com.plint.domain.version.repository.VersionMatchRepository.Revision;
 import com.plint.domain.version.service.VersionMatchJudge.Verdict;
@@ -59,6 +60,7 @@ public class VersionMatchWorker {
     private final OpenAiEmbeddingClient embeddingClient;
     private final VersionMatchJudge versionMatchJudge;
     private final VersionMatchCompleter versionMatchCompleter;
+    private final TaskUpdateLauncher taskUpdateLauncher;
     private final NotificationRepository notificationRepository;
     private final AiJobLauncher aiJobLauncher;
     private final TransactionTemplate transactionTemplate;
@@ -193,7 +195,9 @@ public class VersionMatchWorker {
         }
 
         if (reviews == 0) {
+            // 사람이 확인할 항목이 없으면 바로 확인 완료. 확인 완료(DOC-13)와 같이 바뀐 요구사항으로 태스크 갱신안도 만듦
             versionMatchCompleter.complete(version);
+            taskUpdateLauncher.queue(target.projectId(), versionId, "NEW_VERSION");
         } else {
             version.waitForMatchCheck();
             notificationRepository.save(version.getCreatedBy(), teamOf(target.projectId()), "VERSION_CHECK_NEEDED",
