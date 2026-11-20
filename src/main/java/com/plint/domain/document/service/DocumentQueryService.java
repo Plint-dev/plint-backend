@@ -65,7 +65,12 @@ public class DocumentQueryService {
         if (!membership.hasJob(Job.PLANNER)) {
             throw new BusinessException(ErrorCode.COMMON_403_FORBIDDEN, "기획 직무만 볼 수 있습니다.");
         }
-        List<DocumentVersion> versions = documentVersionRepository.findAllByProjectIdOrderByMajorDescMinorDesc(projectId);
+        List<DocumentVersion> versions = new ArrayList<>(
+                documentVersionRepository.findAllByProjectIdOrderByMajorDescMinorDesc(projectId));
+        // 새 버전을 올리고 분석 전(추출 확인 중)에 두고 나간 버전은 목록에서 뺌 (다음 새 버전 올리기가 이 버전을 이어 씀)
+        if (versions.size() > 1 && versions.getFirst().isDraft()) {
+            versions.removeFirst();
+        }
         List<VersionSummaryResponse> result = new ArrayList<>();
         for (int i = 0; i < versions.size(); i++) {
             DocumentVersion version = versions.get(i);
