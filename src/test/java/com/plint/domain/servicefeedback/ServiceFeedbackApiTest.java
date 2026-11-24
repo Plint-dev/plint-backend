@@ -1,0 +1,142 @@
+package com.plint.domain.servicefeedback;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.LocalDateTime;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import com.plint.domain.user.entity.User;
+import com.plint.domain.user.repository.UserRepository;
+import com.plint.global.security.PlintOperator;
+import com.plint.global.security.jwt.JwtTokenProvider;
+
+/**
+ * Plint 서비스 피드백 (마이페이지에서 보내기 · 내가 보낸 목록 · 운영자 목록)
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class ServiceFeedbackApiTest {
+
+    private static final String DOMAIN = "@service-feedback.test.plint";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
+
+    private User member;
+    private User other;
+    private User operator;
+    // 운영자 계정은 이메일이 고정이라 DB에 이미 있으면 그대로 쓰고, 테스트가 만든 경우만 지움
+    private boolean operatorCreated;
+
+    @BeforeEach
+    void setUp() {
+        cleanUp();
+        member = user("member", "한서윤");
+        other = user("other", "김지우");
+        operator = userRepository.findAll().stream()
+                .filter(user -> PlintOperator.is(user.getEmail()))
+                .findFirst()
+                .orElse(null);
+        operatorCreated = operator == null;
+        if (operatorCreated) {
+            User created = User.createWithEmail(PlintOperator.EMAIL, "hash", "Plint 운영팀");
+            created.verifyEmail(LocalDateTime.now());
+            operator = userRepository.save(created);
+        }
+    }
+
+    @AfterEach
+    void cleanUp() {
+        jdbcTemplate.update("DELETE FROM service_feedbacks WHERE user_id IN "
+                + "(SELECT user_id FROM users WHERE email LIKE '%" + DOMAIN + "')");
+        jdbcTemplate.update("DELETE FROM users WHERE email LIKE '%" + DOMAIN + "'");
+        if (operatorCreated && operator != null) {
+            jdbcTemplate.update("DELETE FROM users WHERE user_id = ?", operator.getId());
+            operatorCreated = false;
+        }
+    }
+
+    @Test
+    void 보낸_피드백은_내_목록에만_보이고_운영자는_모두_본다() throws Exception {
+        send(member, "INCONVENIENT", "  이슈 화면에서 결정 사유를 찾기 어려워요  ")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.serviceFeedbackId").isNumber());
+        send(member, "SUGGESTION", "프로젝트를 보관할 수 있으면 좋겠어요").andExpect(status().isCreated());
+        send(member, "ETC", "잘 쓰고 있어요").andExpect(status().isCreated());
+        send(other, "BUG", "초대 메일이 다시 안 와요").andExpect(status().isCreated());
+
+        mine(member)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(3))
+                .andExpect(jsonPath("$.data[0].kind").value("ETC"))
+                .andExpect(jsonPath("$.data[2].content").value("이슈 화면에서 결정 사유를 찾기 어려워요"));
+        mine(other).andExpect(jsonPath("$.data.length()").value(1));
+
+        long before = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM service_feedbacks", Long.class);
+        adminList(operator, "")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(before))
+                .andExpect(jsonPath("$.data.items[0].kind").value("BUG"))
+                .andExpect(jsonPath("$.data.items[0].userName").value("김지우"))
+                .andExpect(jsonPath("$.data.items[0].userEmail").value("other" + DOMAIN));
+        adminList(member, "").andExpect(status().isForbidden());
+        adminList(operator, "?size=21").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void 피드백_입력_검사() throws Exception {
+        send(member, "PRAISE", "좋아요").andExpect(status().isBadRequest());
+        send(member, "BUG", "   ").andExpect(status().isBadRequest());
+        send(member, "BUG", "가".repeat(2001)).andExpect(status().isBadRequest());
+        mine(member).andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    private ResultActions send(User user, String kind, String content) throws Exception {
+        return mockMvc.perform(post("/api/v1/service-feedbacks")
+                .header(HttpHeaders.AUTHORIZATION, bearer(user))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"kind\": \"" + kind + "\", \"content\": \"" + content + "\"}"));
+    }
+
+    private ResultActions mine(User user) throws Exception {
+        return mockMvc.perform(get("/api/v1/service-feedbacks/me").header(HttpHeaders.AUTHORIZATION, bearer(user)));
+    }
+
+    private ResultActions adminList(User user, String query) throws Exception {
+        return mockMvc.perform(get("/api/v1/admin/service-feedbacks" + query)
+                .header(HttpHeaders.AUTHORIZATION, bearer(user)));
+    }
+
+    private User user(String localPart, String name) {
+        User user = User.createWithEmail(localPart + DOMAIN, "hash", name);
+        user.verifyEmail(LocalDateTime.now());
+        return userRepository.save(user);
+    }
+
+    private String bearer(User user) {
+        return "Bearer " + jwtTokenProvider.createAccessToken(user.getId());
+    }
+}
