@@ -94,7 +94,7 @@ public class TeamInviteService {
         TeamInvite invite = teamInviteRepository.save(TeamInvite.create(teamId, email,
                 orEmpty(request.jobs()), orEmpty(request.fields()), newToken(), now));
         if (email != null && Boolean.TRUE.equals(request.sendMail())) {
-            sendMail(invite, userId);
+            sendMail(invite, userId, false);
         }
         return new TeamInviteCreateResponse(invite.getId(), inviteUrl(invite), KstTime.toOffset(invite.getExpiresAt()));
     }
@@ -131,7 +131,7 @@ public class TeamInviteService {
         }
         invite.resend(LocalDateTime.now());
         if (invite.getEmail() != null) {
-            sendMail(invite, userId);
+            sendMail(invite, userId, true);
         }
         return new TeamInviteResendResponse(invite.getId(), invite.getStatus(), KstTime.toOffset(invite.getExpiresAt()));
     }
@@ -154,10 +154,10 @@ public class TeamInviteService {
         return frontendUrl + "/invite/" + invite.getToken();
     }
 
-    private void sendMail(TeamInvite invite, Long ownerId) {
+    private void sendMail(TeamInvite invite, Long ownerId, boolean resent) {
         Team team = findTeam(invite.getTeamId());
         String ownerName = userRepository.findById(ownerId).map(User::getName).orElse("대표 관리자");
-        inviteMailService.send(invite, team.getName(), ownerName, inviteUrl(invite));
+        inviteMailService.send(invite, team.getName(), ownerName, inviteUrl(invite), resent);
     }
 
     private Team findTeam(Long teamId) {

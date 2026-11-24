@@ -23,7 +23,7 @@
                         <p style="margin:0 0 8px; color:#1a1a19; font-size:18px; font-weight:700;"
                            th:text="${teamName} + ' 팀에 초대받았어요'">그로서리랩 팀에 초대받았어요</p>
                         <p style="margin:0; color:#73726c; font-size:14px; line-height:1.6;">
-                            <span th:text="${inviterName}">한서윤</span>님이 Plint에서 함께 일하자고 초대했어요.
+                            <span th:text="${inviterName}">한서윤</span>님이 Plint에서 함께 일하자고 <span th:text="${resent} ? '초대를 다시 보냈어요.' : '초대했어요.'">초대했어요.</span>
                         </p>
                     </td>
                 </tr>
