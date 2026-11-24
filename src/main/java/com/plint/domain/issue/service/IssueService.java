@@ -65,6 +65,7 @@ public class IssueService {
     private static final int MAX_REQUIREMENTS = 5;
     private static final int MAX_SIZE = 100;
     private static final Pattern REQ_LABEL = Pattern.compile("^r-?0*(\\d{1,9})$");
+    private static final Pattern ISSUE_LABEL = Pattern.compile("^i-?0*(\\d{1,9})$");
 
     private final IssueQueryRepository issueQueryRepository;
     private final IssueWriteRepository issueWriteRepository;
@@ -347,8 +348,12 @@ public class IssueService {
         };
     }
 
-    // 낱말마다 제목에 들어 있거나 걸린 요구사항 R-번호가 같아야 함
+    // 낱말마다 제목에 들어 있거나, 이슈 I-번호 또는 걸린 요구사항 R-번호가 같아야 함
     private static boolean matches(Row row, String token) {
+        Matcher issueLabel = ISSUE_LABEL.matcher(token);
+        if (issueLabel.matches() && row.issueNo() == Integer.parseInt(issueLabel.group(1))) {
+            return true;
+        }
         Matcher label = REQ_LABEL.matcher(token);
         if (label.matches() && row.reqNos().contains(Integer.parseInt(label.group(1)))) {
             return true;
