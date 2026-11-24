@@ -401,6 +401,28 @@ class VersionMatchApiTest {
                 """, Integer.class, v2, NOTICE)).isEqualTo(4);
     }
 
+    @Test
+    void 새_버전에서_빠진_요구사항의_열린_이슈는_요구사항_삭제로_닫는다() throws Exception {
+        judgeMatch("SAME_EDITED", 0.95);
+        long memberIssue = issueOn(requirementId(3));
+        long cancelIssue = issueOn(requirementId(1));
+        // 3. 회원 문단을 뺀 v2 → R-03은 DELETED
+        long v2 = data(upload(V2.replace("3. 회원\n" + MEMBER + "\n", ""))).get("versionId").asLong();
+
+        assertThat(waitForJob(analyze(v2).get("jobId").asLong())).isEqualTo("DONE");
+        assertThat(versionStatus(v2)).isEqualTo("READY");
+        assertThat(jdbcTemplate.queryForObject("SELECT deleted_in_version_id FROM requirements WHERE requirement_id = ?",
+                Long.class, requirementId(3))).isEqualTo(v2);
+        assertThat(jdbcTemplate.queryForMap("SELECT status, close_reason FROM issues WHERE issue_id = ?", memberIssue))
+                .containsEntry("status", "CLOSED").containsEntry("close_reason", "REQ_DELETED");
+        // 남아 있는 요구사항의 이슈는 그대로
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM issues WHERE issue_id = ?", String.class, cancelIssue))
+                .isEqualTo("DISCUSSION");
+        perform(get("/api/v1/issues/" + memberIssue), owner)
+                .andExpect(jsonPath("$.data.status").value("CLOSED"))
+                .andExpect(jsonPath("$.data.closeReason").value("REQ_DELETED"));
+    }
+
     private void judgeMatch(String choice, double confidence) {
         when(claudeClient.askJson(anyString(), contains("[짝 1]"), anyMap(), anyLong())).thenReturn("""
                 {"matches": [{"pair": 1, "choice": "%s", "confidence": %s}]}
@@ -442,8 +464,9 @@ class VersionMatchApiTest {
     private long issueOn(long requirementId) {
         long issueId = jdbcTemplate.queryForObject("""
                 INSERT INTO issues (project_id, issue_no, title, source, issue_type, status, created_at, updated_at)
-                VALUES (?, 1, '버튼 숨김 기준', 'MANUAL', 'PLANNING', 'DISCUSSION', now(), now()) RETURNING issue_id
-                """, Long.class, projectId);
+                VALUES (?, (SELECT COALESCE(MAX(issue_no), 0) + 1 FROM issues WHERE project_id = ?), '버튼 숨김 기준',
+                        'MANUAL', 'PLANNING', 'DISCUSSION', now(), now()) RETURNING issue_id
+                """, Long.class, projectId, projectId);
         jdbcTemplate.update("INSERT INTO issue_requirements (issue_id, requirement_id) VALUES (?, ?)", issueId, requirementId);
         return issueId;
     }
