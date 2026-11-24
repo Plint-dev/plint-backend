@@ -265,6 +265,7 @@ class IssueApiTest {
         list(qa, "")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.tabs.PENDING").value(3))
+                .andExpect(jsonPath("$.data.tabs.DECIDED").value(1))
                 .andExpect(jsonPath("$.data.tabs.MINE").value(1))
                 .andExpect(jsonPath("$.data.tabs.REQUESTED_TO_ME").value(1))
                 .andExpect(jsonPath("$.data.tabs.ALL").value(4))
@@ -279,6 +280,7 @@ class IssueApiTest {
                 .andExpect(jsonPath("$.data.items[2].dDay").doesNotExist())
                 .andExpect(jsonPath("$.data.totalElements").value(3));
 
+        list(qa, "?tab=DECIDED").andExpect(jsonPath("$.data.items[*].issueId", contains((int) decided)));
         list(qa, "?tab=MINE").andExpect(jsonPath("$.data.items[*].issueId", contains((int) late)));
         list(qa, "?tab=REQUESTED_TO_ME").andExpect(jsonPath("$.data.items[*].issueId", contains((int) late)));
         list(qa, "?tab=ALL&source=AI")
