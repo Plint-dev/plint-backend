@@ -52,11 +52,14 @@ public class ServiceFeedbackController {
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
             ErrorCode.COMMON_403_FORBIDDEN})
     @Operation(summary = "운영자용 Plint 피드백 목록",
-            description = "Plint 운영자(plint.service@gmail.com)만. 최신순, page는 1부터 · size 기본 20 · 최대 20")
+            description = "Plint 운영자(plint.service@gmail.com)만. sort LATEST(기본, 최신순) / OLDEST, "
+                    + "kind INCONVENIENT / BUG / SUGGESTION / ETC (없으면 모두), page는 1부터 · size 기본 20 · 최대 20")
     @GetMapping("/api/v1/admin/service-feedbacks")
     public ApiResponse<ServiceFeedbackAdminListResponse> adminList(@AuthenticationPrincipal LoginUser loginUser,
                                                                    @RequestParam(defaultValue = "1") int page,
-                                                                   @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.success(serviceFeedbackService.adminList(loginUser.id(), page, size));
+                                                                   @RequestParam(defaultValue = "20") int size,
+                                                                   @RequestParam(required = false) String kind,
+                                                                   @RequestParam(defaultValue = "LATEST") String sort) {
+        return ApiResponse.success(serviceFeedbackService.adminList(loginUser.id(), page, size, kind, sort));
     }
 }

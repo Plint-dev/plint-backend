@@ -100,8 +100,17 @@ class ServiceFeedbackApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalElements").value(before))
                 .andExpect(jsonPath("$.data.items[0].kind").value("BUG"))
-                .andExpect(jsonPath("$.data.items[0].userName").value("김지우"))
-                .andExpect(jsonPath("$.data.items[0].userEmail").value("other" + DOMAIN));
+                .andExpect(jsonPath("$.data.items[0].userEmail").value("other" + DOMAIN))
+                .andExpect(jsonPath("$.data.items[0].userName").doesNotExist());
+        // 종류로 거르기 · 오래된순
+        adminList(operator, "?kind=SUGGESTION")
+                .andExpect(jsonPath("$.data.totalElements").value(
+                        jdbcTemplate.queryForObject("SELECT COUNT(*) FROM service_feedbacks WHERE kind = 'SUGGESTION'", Long.class)))
+                .andExpect(jsonPath("$.data.items[0].content").value("프로젝트를 보관할 수 있으면 좋겠어요"));
+        adminList(operator, "?sort=OLDEST&size=20&page=" + Math.max(1, (before + 19) / 20))
+                .andExpect(status().isOk());
+        adminList(operator, "?kind=PRAISE").andExpect(status().isBadRequest());
+        adminList(operator, "?sort=NAME").andExpect(status().isBadRequest());
         adminList(member, "").andExpect(status().isForbidden());
         adminList(operator, "?size=21").andExpect(status().isBadRequest());
     }

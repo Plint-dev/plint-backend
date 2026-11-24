@@ -44,21 +44,32 @@ public class ServiceFeedbackRepository {
                 .list();
     }
 
-    public List<Row> allPage(int offset, int limit) {
+    /**
+     * @param kind   null이면 모든 종류
+     * @param latest true 최신순 · false 오래된순
+     */
+    public List<Row> allPage(String kind, boolean latest, int offset, int limit) {
+        String order = latest ? "f.created_at DESC, f.service_feedback_id DESC"
+                : "f.created_at ASC, f.service_feedback_id ASC";
         return jdbcClient.sql("""
                         SELECT f.service_feedback_id, f.kind, f.content, u.name, u.email, f.created_at
                         FROM service_feedbacks f JOIN users u ON u.user_id = f.user_id
-                        ORDER BY f.created_at DESC, f.service_feedback_id DESC
-                        OFFSET :offset LIMIT :limit
-                        """)
+                        WHERE CAST(:kind AS VARCHAR) IS NULL OR f.kind = :kind
+                        """ + " ORDER BY " + order + " OFFSET :offset LIMIT :limit")
+                .param("kind", kind)
                 .param("offset", offset)
                 .param("limit", limit)
                 .query(ServiceFeedbackRepository::row)
                 .list();
     }
 
-    public long countAll() {
-        return jdbcClient.sql("SELECT COUNT(*) FROM service_feedbacks").query(Long.class).single();
+    public long count(String kind) {
+        return jdbcClient.sql("""
+                        SELECT COUNT(*) FROM service_feedbacks WHERE CAST(:kind AS VARCHAR) IS NULL OR kind = :kind
+                        """)
+                .param("kind", kind)
+                .query(Long.class)
+                .single();
     }
 
     public Optional<String> email(Long userId) {
