@@ -50,7 +50,8 @@ public class IssueController {
                     + "detectType CONTRADICTION / NUMERIC / PRIORITY / AMBIGUOUS / MISSING / INFEASIBLE / TEAM_RULE / LEGAL, "
                     + "severity HIGH / MEDIUM / LOW (직접 올린 이슈는 detectType · severity가 없어 이 필터에 안 걸림), "
                     + "status DISCUSSION / REQUESTING / HELD / APPROVED / REJECTED / APPLIED / CLOSED, "
-                    + "assignee 담당자 userId · me(나) · none(담당자 없음). 담당자 후보는 멤버 목록 조회(TEAM-03)")
+                    + "assignee 담당자 userId · me(나) · none(담당자 없음). 담당자 후보는 멤버 목록 조회(TEAM-03). "
+                    + "q 띄어쓰기로 나눈 낱말마다 제목 · 이슈 I-번호(I-02 · i2) · 걸린 요구사항 R-번호(R-01) 중 하나에 맞아야 함")
     @GetMapping("/projects/{projectId}/issues")
     public ApiResponse<IssueListResponse> list(@AuthenticationPrincipal LoginUser loginUser,
                                                @PathVariable Long projectId,

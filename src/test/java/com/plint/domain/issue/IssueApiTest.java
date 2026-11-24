@@ -287,6 +287,8 @@ class IssueApiTest {
                 .andExpect(jsonPath("$.data.tabs.ALL").value(1));
         list(qa, "?q=취소").andExpect(jsonPath("$.data.items[*].issueId", contains((int) soon)));
         list(qa, "?q=R-01").andExpect(jsonPath("$.data.items[*].issueId", contains((int) soon)));
+        list(qa, "?q=I-02").andExpect(jsonPath("$.data.items[*].issueId", contains((int) soon)));
+        list(qa, "?q=i2").andExpect(jsonPath("$.data.items[*].issueId", contains((int) soon)));
         list(qa, "?requirementId=" + r1).andExpect(jsonPath("$.data.items[*].issueId", contains((int) soon)));
         list(qa, "?size=1&page=2")
                 .andExpect(jsonPath("$.data.items[*].issueId", contains((int) late)))
