@@ -16,14 +16,13 @@ import org.springframework.transaction.annotation.Transactional;
 import com.plint.domain.notification.dto.NotificationSettingsRequest;
 import com.plint.domain.notification.dto.NotificationSettingsResponse;
 import com.plint.domain.notification.repository.NotificationSettingRepository;
-import com.plint.domain.notification.repository.NotificationSettingRepository.TeamTimes;
+import com.plint.domain.notification.repository.NotificationSettingRepository.Times;
 import com.plint.domain.notification.service.NotificationCatalog.Type;
-import com.plint.global.auth.TeamPermission;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
 
 /**
- * 팀 알림 설정 (TEAM-17 · 18). 관리자 누구나 (정책서 0-1 · 15c). 저장한 적 없는 종류는 기본값
+ * 내 알림 설정 (마이페이지 > 알림). 로그인한 사람 누구나 자기 것만, 모든 팀에 적용. 저장한 적 없는 종류는 기본값
  */
 @Service
 @RequiredArgsConstructor
@@ -35,18 +34,16 @@ public class NotificationSettingService {
             NotificationCatalog.OFF);
 
     private final NotificationSettingRepository notificationSettingRepository;
-    private final TeamPermission teamPermission;
 
     @Transactional(readOnly = true)
-    public NotificationSettingsResponse get(Long userId, Long teamId) {
-        teamPermission.requireAdmin(userId, teamId);
-        Map<String, String> saved = notificationSettingRepository.modes(teamId);
+    public NotificationSettingsResponse get(Long userId) {
+        Map<String, String> saved = notificationSettingRepository.modes(userId);
         List<NotificationSettingsResponse.Item> items = NotificationCatalog.TYPES.stream()
                 .map(type -> new NotificationSettingsResponse.Item(type.type(), type.group(),
                         type.locked() ? type.defaultMode() : saved.getOrDefault(type.type(), type.defaultMode()),
                         type.locked()))
                 .toList();
-        TeamTimes times = notificationSettingRepository.times(teamId);
+        Times times = notificationSettingRepository.times(userId);
         List<String> digestTimes = times.digestTimes().isEmpty() ? NotificationCatalog.DEFAULT_DIGEST_TIMES
                 : times.digestTimes().stream().map(HH_MM::format).toList();
         boolean dnd = times.dndStart() != null && times.dndEnd() != null;
@@ -55,8 +52,7 @@ public class NotificationSettingService {
     }
 
     @Transactional
-    public void save(Long userId, Long teamId, NotificationSettingsRequest request) {
-        teamPermission.requireAdmin(userId, teamId);
+    public void save(Long userId, NotificationSettingsRequest request) {
         if (request == null) {
             throw invalid("알림 설정을 보내 주세요.");
         }
@@ -75,7 +71,7 @@ public class NotificationSettingService {
                 throw new BusinessException(ErrorCode.NOTIFICATION_400_LOCKED_TYPE);
             }
         }
-        TeamTimes current = notificationSettingRepository.times(teamId);
+        Times current = notificationSettingRepository.times(userId);
         // 요약 시간을 안 보내면 지금 값 그대로 (저장한 적 없으면 기본값)
         List<String> digestTimes = request.digestTimes() != null ? digestTimes(request.digestTimes())
                 : current.digestTimes().isEmpty() ? NotificationCatalog.DEFAULT_DIGEST_TIMES
@@ -99,10 +95,10 @@ public class NotificationSettingService {
         }
         for (NotificationSettingsRequest.Item item : items) {
             if (!NotificationCatalog.find(item.type()).orElseThrow().locked()) {
-                notificationSettingRepository.saveMode(teamId, item.type(), item.mode());
+                notificationSettingRepository.saveMode(userId, item.type(), item.mode());
             }
         }
-        notificationSettingRepository.saveTimes(teamId, digestTimes, dndStart, dndEnd);
+        notificationSettingRepository.saveTimes(userId, digestTimes, dndStart, dndEnd);
     }
 
     // 1~3개, 중복 없이, 시간 순으로 저장

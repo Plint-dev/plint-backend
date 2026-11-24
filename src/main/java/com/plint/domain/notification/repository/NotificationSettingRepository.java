@@ -14,7 +14,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * 팀 알림 설정: 종류별 방식(notification_settings) · 요약 시간 · 방해 금지 시간(teams)
+ * 내 알림 설정: 종류별 방식(user_notification_settings) · 요약 시간 · 방해 금지 시간(users). 모든 팀에 적용
  */
 @Repository
 @RequiredArgsConstructor
@@ -26,35 +26,35 @@ public class NotificationSettingRepository {
      * @param digestTimes 저장한 적 없으면 빈 목록
      * @param dndStart    꺼져 있으면 null
      */
-    public record TeamTimes(List<LocalTime> digestTimes, LocalTime dndStart, LocalTime dndEnd) {
+    public record Times(List<LocalTime> digestTimes, LocalTime dndStart, LocalTime dndEnd) {
     }
 
     /**
      * 저장한 종류만 (나머지는 기본값)
      */
-    public Map<String, String> modes(Long teamId) {
+    public Map<String, String> modes(Long userId) {
         Map<String, String> modes = new HashMap<>();
-        jdbcClient.sql("SELECT type, mode FROM notification_settings WHERE team_id = :teamId")
-                .param("teamId", teamId)
+        jdbcClient.sql("SELECT type, mode FROM user_notification_settings WHERE user_id = :userId")
+                .param("userId", userId)
                 .query((rs, rowNum) -> modes.put(rs.getString("type"), rs.getString("mode")))
                 .list();
         return modes;
     }
 
-    public TeamTimes times(Long teamId) {
-        return jdbcClient.sql("SELECT digest_times, dnd_start, dnd_end FROM teams WHERE team_id = :teamId")
-                .param("teamId", teamId)
-                .query((rs, rowNum) -> new TeamTimes(times(rs.getArray("digest_times")), time(rs.getTime("dnd_start")),
+    public Times times(Long userId) {
+        return jdbcClient.sql("SELECT digest_times, dnd_start, dnd_end FROM users WHERE user_id = :userId")
+                .param("userId", userId)
+                .query((rs, rowNum) -> new Times(times(rs.getArray("digest_times")), time(rs.getTime("dnd_start")),
                         time(rs.getTime("dnd_end"))))
                 .single();
     }
 
-    public void saveMode(Long teamId, String type, String mode) {
+    public void saveMode(Long userId, String type, String mode) {
         jdbcClient.sql("""
-                        INSERT INTO notification_settings (team_id, type, mode) VALUES (:teamId, :type, :mode)
-                        ON CONFLICT (team_id, type) DO UPDATE SET mode = EXCLUDED.mode
+                        INSERT INTO user_notification_settings (user_id, type, mode) VALUES (:userId, :type, :mode)
+                        ON CONFLICT (user_id, type) DO UPDATE SET mode = EXCLUDED.mode
                         """)
-                .param("teamId", teamId)
+                .param("userId", userId)
                 .param("type", type)
                 .param("mode", mode)
                 .update();
@@ -63,15 +63,15 @@ public class NotificationSettingRepository {
     /**
      * @param digestTimes HH:mm
      */
-    public void saveTimes(Long teamId, List<String> digestTimes, LocalTime dndStart, LocalTime dndEnd) {
+    public void saveTimes(Long userId, List<String> digestTimes, LocalTime dndStart, LocalTime dndEnd) {
         jdbcClient.sql("""
-                        UPDATE teams SET digest_times = CAST(:digestTimes AS time[]), dnd_start = :dndStart, dnd_end = :dndEnd
-                        WHERE team_id = :teamId
+                        UPDATE users SET digest_times = CAST(:digestTimes AS time[]), dnd_start = :dndStart, dnd_end = :dndEnd
+                        WHERE user_id = :userId
                         """)
                 .param("digestTimes", digestTimes.toArray(String[]::new))
                 .param("dndStart", dndStart)
                 .param("dndEnd", dndEnd)
-                .param("teamId", teamId)
+                .param("userId", userId)
                 .update();
     }
 
