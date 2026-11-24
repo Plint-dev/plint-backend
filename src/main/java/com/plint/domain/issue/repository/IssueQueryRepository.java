@@ -39,7 +39,7 @@ public class IssueQueryRepository {
                          String summary, String issueType, String detectType, String severity, String status,
                          String source, LocalDate deadline, Long assigneeId, String assigneeName, Long requesterId,
                          String requesterName, Integer quoteStart, Integer quoteEnd, String quoteText,
-                         String quoteProposedText, Long detectedVersionId) {
+                         String quoteProposedText, Long detectedVersionId, String closeReason) {
     }
 
     public record LinkedRequirement(Long requirementId, int reqNo, String text) {
@@ -100,7 +100,8 @@ public class IssueQueryRepository {
                         SELECT i.issue_id, i.project_id, p.team_id, i.issue_no, i.title, i.description, i.summary,
                                i.issue_type, i.detect_type, i.severity, i.status, i.source, i.deadline,
                                i.assignee_id, au.name AS assignee_name, i.requester_id, ru.name AS requester_name,
-                               i.quote_start, i.quote_end, i.quote_text, i.quote_proposed_text, i.detected_version_id
+                               i.quote_start, i.quote_end, i.quote_text, i.quote_proposed_text, i.detected_version_id,
+                               i.close_reason
                         FROM issues i JOIN projects p ON p.project_id = i.project_id
                         LEFT JOIN users au ON au.user_id = i.assignee_id
                         LEFT JOIN users ru ON ru.user_id = i.requester_id
@@ -115,7 +116,7 @@ public class IssueQueryRepository {
                         (Long) rs.getObject("requester_id"), rs.getString("requester_name"),
                         (Integer) rs.getObject("quote_start"), (Integer) rs.getObject("quote_end"),
                         rs.getString("quote_text"), rs.getString("quote_proposed_text"),
-                        (Long) rs.getObject("detected_version_id")))
+                        (Long) rs.getObject("detected_version_id"), rs.getString("close_reason")))
                 .optional();
     }
 

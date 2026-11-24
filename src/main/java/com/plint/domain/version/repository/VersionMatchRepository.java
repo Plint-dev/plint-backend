@@ -267,14 +267,28 @@ public class VersionMatchRepository {
      * @return 닫은 이슈 수
      */
     public int closeReplacedIssues(List<Long> requirementIds) {
+        return closeIssues(requirementIds, "REQ_REPLACED");
+    }
+
+    /**
+     * 새 버전에서 빠진(DELETED) 요구사항이 걸린 열린 이슈를 닫음 (REQ_DELETED). 지운 문장은 결정할 수 없음
+     *
+     * @return 닫은 이슈 수
+     */
+    public int closeDeletedIssues(List<Long> requirementIds) {
+        return closeIssues(requirementIds, "REQ_DELETED");
+    }
+
+    private int closeIssues(List<Long> requirementIds, String reason) {
         if (requirementIds.isEmpty()) {
             return 0;
         }
         return jdbcClient.sql("""
-                        UPDATE issues SET status = 'CLOSED', close_reason = 'REQ_REPLACED', updated_at = now()
+                        UPDATE issues SET status = 'CLOSED', close_reason = :reason, updated_at = now()
                         WHERE status IN (:open)
                           AND issue_id IN (SELECT issue_id FROM issue_requirements WHERE requirement_id IN (:ids))
                         """)
+                .param("reason", reason)
                 .param("open", OPEN)
                 .param("ids", requirementIds)
                 .update();

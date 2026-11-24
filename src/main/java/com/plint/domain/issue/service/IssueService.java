@@ -247,7 +247,7 @@ public class IssueService {
         boolean canDecide = open && membership.isAdmin() && (requirements.isEmpty() || membership.hasJob(Job.PLANNER));
         boolean canWriteOpinion = open && myRequest != null && !myRequest.answered();
         return new IssueDetailResponse(issue.issueId(), label(issue.issueNo()), issue.title(), issue.detectType(),
-                issue.severity(), issue.issueType(), issue.status(), issue.summary(), issue.description(), requirements,
+                issue.severity(), issue.issueType(), issue.status(), issue.closeReason(), issue.summary(), issue.description(), requirements,
                 new IssueDetailResponse.Opinions(answered.size(), opinions.size(), answered, requests),
                 IssuePerson.of(issue.assigneeId(), issue.assigneeName()),
                 IssuePerson.of(issue.requesterId(), issue.requesterName()), issue.source(), issue.deadline(), quote,

@@ -7,6 +7,7 @@ import java.util.List;
 /**
  * 이슈 상세 (ISS-03). AI 참고 선택지는 따로 (ISS-05)
  *
+ * @param closeReason  종료된 이유 RULE_CHANGED / REQ_REPLACED / REQ_DELETED / RESOLVED (종료 전 null)
  * @param requester    올린 사람 (AI 이슈는 null)
  * @param quote        원문에서 고른 문장 (없으면 null)
  * @param blockedTasks 이 이슈 결정을 기다리는 태스크 (결정 후엔 빈 목록)
@@ -21,6 +22,7 @@ public record IssueDetailResponse(
         String severity,
         String issueType,
         String status,
+        String closeReason,
         String summary,
         String description,
         List<Requirement> requirements,
