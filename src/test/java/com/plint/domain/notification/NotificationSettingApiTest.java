@@ -73,8 +73,8 @@ class NotificationSettingApiTest {
         String users = "SELECT user_id FROM users WHERE email LIKE '%" + DOMAIN + "'";
         List<Long> teamIds = jdbcTemplate.queryForList(
                 "SELECT DISTINCT team_id FROM team_members WHERE user_id IN (" + users + ")", Long.class);
+        jdbcTemplate.update("DELETE FROM user_notification_settings WHERE user_id IN (" + users + ")");
         for (Long id : teamIds) {
-            jdbcTemplate.update("DELETE FROM notification_settings WHERE team_id = ?", id);
             jdbcTemplate.update("DELETE FROM team_member_jobs WHERE team_member_id IN "
                     + "(SELECT team_member_id FROM team_members WHERE team_id = ?)", id);
             jdbcTemplate.update("DELETE FROM team_members WHERE team_id = ?", id);
@@ -84,7 +84,7 @@ class NotificationSettingApiTest {
     }
 
     @Test
-    void 저장한_적_없으면_기본값이고_관리자는_보고_바꿀_수_있다() throws Exception {
+    void 저장한_적_없으면_기본값이고_각자_자기_설정만_바꾼다() throws Exception {
         perform(get(url()), admin)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(23))
@@ -100,7 +100,11 @@ class NotificationSettingApiTest {
                  "digestTimes": ["18:00", "09:00"], "dnd": {"enabled": true, "start": "22:00", "end": "08:00"}}
                 """).andExpect(status().isOk());
 
+        // 다른 사람(같은 팀 대표 포함)의 설정은 그대로 기본값
         perform(get(url()), owner)
+                .andExpect(jsonPath("$.data.items[?(@.type == 'NEW_DOC_VERSION')].mode").value(Matchers.contains("DIGEST")))
+                .andExpect(jsonPath("$.data.dnd.enabled").value(false));
+        perform(get(url()), admin)
                 .andExpect(jsonPath("$.data.items[?(@.type == 'NEW_DOC_VERSION')].mode").value(Matchers.contains("INSTANT")))
                 .andExpect(jsonPath("$.data.items[?(@.type == 'NEW_APPLICANT')].mode").value(Matchers.contains("OFF")))
                 .andExpect(jsonPath("$.data.items[?(@.type == 'NEW_ISSUE')].mode").value(Matchers.contains("DIGEST")))
@@ -123,9 +127,9 @@ class NotificationSettingApiTest {
     }
 
     @Test
-    void 제안자는_못_보고_입력을_검사한다() throws Exception {
-        perform(get(url()), proposer).andExpect(status().isForbidden());
-        save(proposer, "{\"digestTimes\": [\"09:00\"]}").andExpect(status().isForbidden());
+    void 관리자가_아니어도_자기_설정을_보고_바꾸며_입력을_검사한다() throws Exception {
+        perform(get(url()), proposer).andExpect(status().isOk());
+        save(proposer, "{\"digestTimes\": [\"09:00\"]}").andExpect(status().isOk());
 
         save(admin, "{\"items\": [{\"type\": \"ISSUE_ASSIGNED\", \"mode\": \"OFF\"}], \"digestTimes\": [\"09:00\"]}")
                 .andExpect(status().isBadRequest())
@@ -152,7 +156,7 @@ class NotificationSettingApiTest {
     }
 
     private String url() {
-        return "/api/v1/teams/" + teamId + "/notification-settings";
+        return "/api/v1/me/notification-settings";
     }
 
     private ResultActions save(User user, String body) throws Exception {
