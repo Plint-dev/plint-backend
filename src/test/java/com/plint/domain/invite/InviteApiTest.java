@@ -322,6 +322,9 @@ class InviteApiTest {
         teamAction(owner, inviteId, "resend")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("SENT"));
+        // 다시 보낸 메일은 제목을 달리해 처음 메일과 묶이지 않게
+        verify(mailService).send(eq("jiwoo" + DOMAIN), eq("[Plint] 한서윤님이 그로서리랩 팀 초대를 다시 보냈어요"),
+                org.mockito.ArgumentMatchers.contains("초대를 다시 보냈어요"), anyString());
         list(owner)
                 .andExpect(jsonPath("$.data[0].status").value("SENT"))
                 .andExpect(jsonPath("$.data[0].daysLeft").value(3));
