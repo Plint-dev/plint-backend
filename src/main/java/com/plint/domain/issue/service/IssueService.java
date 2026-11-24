@@ -51,7 +51,7 @@ import com.plint.global.util.KstTime;
 public class IssueService {
 
     private static final Set<String> OPEN = Set.of("DISCUSSION", "REQUESTING", "HELD");
-    private static final List<String> TABS = List.of("PENDING", "REQUESTING", "MINE", "REQUESTED_TO_ME", "ALL");
+    private static final List<String> TABS = List.of("PENDING", "DECIDED", "REQUESTING", "MINE", "REQUESTED_TO_ME", "ALL");
     private static final Set<String> SOURCES = Set.of("AI", "FEEDBACK", "MANUAL");
     private static final List<String> ISSUE_TYPES = List.of("PLANNING", "POLICY", "DESIGN", "DEV", "QA");
     private static final List<String> DETECT_TYPES = List.of("CONTRADICTION", "NUMERIC", "PRIORITY", "AMBIGUOUS",
@@ -341,6 +341,8 @@ public class IssueService {
     private static Predicate<Row> tab(String tab, Long userId) {
         return switch (tab) {
             case "PENDING" -> row -> OPEN.contains(row.status());
+            // 결정 완료: 승인 · 반려 · 반영 · 종료 (보류는 다시 결정해야 해서 결정 대기)
+            case "DECIDED" -> row -> !OPEN.contains(row.status());
             case "REQUESTING" -> row -> "REQUESTING".equals(row.status());
             case "MINE" -> row -> userId.equals(row.requesterId());
             case "REQUESTED_TO_ME" -> Row::requestedToMe;

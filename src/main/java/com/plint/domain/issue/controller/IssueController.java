@@ -42,7 +42,7 @@ public class IssueController {
             ErrorCode.TEAM_403_NOT_MEMBER,
             ErrorCode.PROJECT_404_NOT_FOUND})
     @Operation(summary = "이슈 목록 조회 (ISS-01)",
-            description = "팀 멤버 누구나. tab PENDING(기본) / REQUESTING / MINE / REQUESTED_TO_ME / ALL, 결정 기한이 가까운 순. "
+            description = "팀 멤버 누구나. tab PENDING(기본, 논의 · 의견 요청 중 · 보류) / DECIDED(승인 · 반려 · 반영 · 종료) / REQUESTING / MINE / REQUESTED_TO_ME / ALL, 결정 기한이 가까운 순. "
                     + "필터(issueType · detectType · severity · status · assignee)는 여러 값 가능 "
                     + "(?status=HELD&status=REQUESTING 또는 ?status=HELD,REQUESTING): 같은 필터 안은 OR, 필터끼리 AND. "
                     + "필터는 탭 안에서 더 좁히고 tabs 개수에도 같이 적용. "
