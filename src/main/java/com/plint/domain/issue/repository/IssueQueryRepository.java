@@ -53,7 +53,15 @@ public class IssueQueryRepository {
                           String requestedByName, LocalDateTime requestedAt) {
     }
 
-    public record Decision(String result, String reason, LocalDateTime decidedAt, String decidedByName) {
+    /**
+     * @param appliedVersion 수정안을 반영한 작은 버전 (v2.1). 반영 안 했으면 null
+     * @param optionLabel    고른 참고 선택지 (A · B). 안 골랐으면 null
+     */
+    public record Decision(Long decisionId, String result, String reason, LocalDateTime decidedAt,
+                           String decidedByName, String appliedVersion, String optionLabel, String optionTitle) {
+    }
+
+    public record DecisionChange(int reqNo, String beforeText, String afterText) {
     }
 
     public List<Row> rows(Long projectId, Long userId) {
@@ -159,13 +167,38 @@ public class IssueQueryRepository {
 
     public Optional<Decision> decision(Long issueId) {
         return jdbcClient.sql("""
-                        SELECT d.result, d.reason, d.decided_at, u.name
-                        FROM decisions d JOIN users u ON u.user_id = d.decided_by WHERE d.issue_id = :issueId
+                        SELECT d.decision_id, d.result, d.reason, d.decided_at, u.name, v.major, v.minor,
+                               o.order_no, o.title AS option_title
+                        FROM decisions d JOIN users u ON u.user_id = d.decided_by
+                        LEFT JOIN document_versions v ON v.document_version_id = d.applied_version_id
+                        LEFT JOIN issue_options o ON o.issue_option_id = d.issue_option_id
+                        WHERE d.issue_id = :issueId
                         """)
                 .param("issueId", issueId)
-                .query((rs, rowNum) -> new Decision(rs.getString("result"), rs.getString("reason"),
-                        rs.getTimestamp("decided_at").toLocalDateTime(), rs.getString("name")))
+                .query((rs, rowNum) -> {
+                    int major = rs.getInt("major");
+                    String version = rs.wasNull() ? null
+                            : rs.getInt("minor") == 0 ? "v" + major : "v" + major + "." + rs.getInt("minor");
+                    int orderNo = rs.getInt("order_no");
+                    String optionLabel = rs.wasNull() ? null : String.valueOf((char) ('A' + orderNo - 1));
+                    return new Decision(rs.getLong("decision_id"), rs.getString("result"), rs.getString("reason"),
+                            rs.getTimestamp("decided_at").toLocalDateTime(), rs.getString("name"), version,
+                            optionLabel, rs.getString("option_title"));
+                })
                 .optional();
+    }
+
+    // 결정 때 바꾼 문장 (요구사항 번호순)
+    public List<DecisionChange> decisionChanges(Long decisionId) {
+        return jdbcClient.sql("""
+                        SELECT r.req_no, dc.before_text, dc.after_text
+                        FROM decision_changes dc JOIN requirements r ON r.requirement_id = dc.requirement_id
+                        WHERE dc.decision_id = :decisionId ORDER BY r.req_no
+                        """)
+                .param("decisionId", decisionId)
+                .query((rs, rowNum) -> new DecisionChange(rs.getInt("req_no"), rs.getString("before_text"),
+                        rs.getString("after_text")))
+                .list();
     }
 
     /**

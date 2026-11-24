@@ -5,7 +5,7 @@ package com.plint.domain.decision.dto;
  * 이슈는 APPLIED, 바뀐 문장으로 재검사(REVERIFY) 작업 reverifyJobId.
  * AI 첫 태스크를 만든 프로젝트면 바뀐 요구사항에 걸린 태스크 갱신안 taskUpdateBatchId (TASK_UPDATE 작업이 항목을 채움)
  *
- * @param issueStatus APPLIED (수정안 반영) / APPROVED (요구사항이 안 걸린 이슈 승인) / REJECTED / HELD
+ * @param issueStatus APPLIED (수정안 반영, 문장 그대로 승인이면 appliedVersion 없음) / APPROVED (요구사항이 안 걸린 이슈 승인) / REJECTED / HELD
  */
 public record DecisionResponse(
         Long decisionId,

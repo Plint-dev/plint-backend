@@ -232,7 +232,13 @@ public class IssueService {
                 .toList();
         IssueDetailResponse.Decision decision = issueQueryRepository.decision(issueId)
                 .map(d -> new IssueDetailResponse.Decision(d.result(), d.reason(), KstTime.toOffset(d.decidedAt()),
-                        d.decidedByName()))
+                        d.decidedByName(), d.appliedVersion(),
+                        d.optionLabel() == null ? null
+                                : new IssueDetailResponse.DecisionOption(d.optionLabel(), d.optionTitle()),
+                        issueQueryRepository.decisionChanges(d.decisionId()).stream()
+                                .map(c -> new IssueDetailResponse.DecisionChange("R-%02d".formatted(c.reqNo()),
+                                        c.beforeText(), c.afterText()))
+                                .toList()))
                 .orElse(null);
         IssueDetailResponse.Quote quote = issue.quoteStart() == null ? null
                 : new IssueDetailResponse.Quote(issue.detectedVersionId(), issue.quoteStart(), issue.quoteEnd(),

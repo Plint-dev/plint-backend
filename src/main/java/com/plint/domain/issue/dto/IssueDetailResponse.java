@@ -75,7 +75,25 @@ public record IssueDetailResponse(
                             boolean answered) {
     }
 
-    public record Decision(String result, String reason, OffsetDateTime decidedAt, String decidedBy) {
+    /**
+     * @param appliedVersion 수정안을 반영한 작은 버전 (v2.1). 문장 그대로 승인 · 반려 · 보류면 null
+     * @param option         고른 참고 선택지. 안 골랐으면 null
+     * @param changes        바꾼 문장. 문장 그대로 승인 · 반려 · 보류면 빈 목록
+     */
+    public record Decision(String result, String reason, OffsetDateTime decidedAt, String decidedBy,
+                           String appliedVersion, DecisionOption option, List<DecisionChange> changes) {
+    }
+
+    /**
+     * @param label A · B
+     */
+    public record DecisionOption(String label, String title) {
+    }
+
+    /**
+     * @param label R-12
+     */
+    public record DecisionChange(String label, String beforeText, String afterText) {
     }
 
     /**
