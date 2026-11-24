@@ -192,6 +192,11 @@ class DecisionApiTest {
         mockMvc.perform(get("/api/v1/issues/" + issueId).header(HttpHeaders.AUTHORIZATION, bearer(qa)))
                 .andExpect(jsonPath("$.data.decision.result").value("APPROVED"))
                 .andExpect(jsonPath("$.data.decision.decidedBy").value("한서윤"))
+                .andExpect(jsonPath("$.data.decision.appliedVersion").value("v1.1"))
+                .andExpect(jsonPath("$.data.decision.option.label").value("A"))
+                .andExpect(jsonPath("$.data.decision.changes[0].label").value("R-01"))
+                .andExpect(jsonPath("$.data.decision.changes[0].beforeText").value(R1_TEXT))
+                .andExpect(jsonPath("$.data.decision.changes[0].afterText").value("2단계 인증은 결제할 때만 요구한다."))
                 .andExpect(jsonPath("$.data.permissions.canDecide").value(false));
         decide(owner, "{\"result\": \"REJECTED\", \"reason\": \"다시\"}")
                 .andExpect(status().isConflict())
@@ -248,6 +253,33 @@ class DecisionApiTest {
     }
 
     @Test
+    void 문장을_그대로_두고_승인하면_버전_없이_결정만_저장하고_반영으로_끝낸다() throws Exception {
+        long requestId = opinionRequest(issueId);
+        opinion(requestId, designer, "지금 문장이 맞아요");
+
+        decide(owner, change("APPROVED", r1, " " + R1_TEXT + " "))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.issueStatus").value("APPLIED"))
+                .andExpect(jsonPath("$.data.appliedVersion").doesNotExist())
+                .andExpect(jsonPath("$.data.reverifyJobId").doesNotExist())
+                .andExpect(jsonPath("$.data.taskUpdateBatchId").doesNotExist());
+
+        assertThat(issueStatus(issueId)).isEqualTo("APPLIED");
+        Map<String, Object> decision = jdbcTemplate.queryForMap(
+                "SELECT decision_id, result, applied_version_id FROM decisions WHERE issue_id = ?", issueId);
+        assertThat(decision).containsEntry("result", "APPROVED");
+        assertThat(decision.get("applied_version_id")).isNull();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM decision_changes WHERE decision_id = ?",
+                Integer.class, decision.get("decision_id"))).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM document_versions WHERE project_id = ?",
+                Integer.class, projectId)).isEqualTo(1);
+        mockMvc.perform(get("/api/v1/issues/" + issueId).header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(jsonPath("$.data.decision.appliedVersion").doesNotExist())
+                .andExpect(jsonPath("$.data.decision.changes").isEmpty());
+        assertThat(notified(designer)).singleElement().satisfies(text -> assertThat(text).endsWith("승인했어요"));
+    }
+
+    @Test
     void 결정_입력_검사() throws Exception {
         decide(owner, "{\"result\": \"APPROVED\", \"reason\": \"  \"}").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("결정 사유를 입력해 주세요."));
@@ -256,8 +288,6 @@ class DecisionApiTest {
         decide(owner, "{\"result\": \"APPROVED\", \"reason\": \"이유\"}").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(containsString("수정안")));
         decide(owner, change("APPROVED", r1, "   ")).andExpect(status().isBadRequest());
-        decide(owner, change("APPROVED", r1, R1_TEXT)).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(containsString("R-01")));
         decide(owner, change("REJECTED", r1, "바꾼 문장")).andExpect(status().isBadRequest());
         long other = requirement(2, "다른 문장");
         decide(owner, change("APPROVED", other, "바꾼 문장")).andExpect(status().isBadRequest());

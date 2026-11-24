@@ -1,6 +1,7 @@
 package com.plint.domain.decision.service;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,6 +36,7 @@ import com.plint.infra.ai.OpenAiEmbeddingClient;
  * 이슈 결정 (ISS-10). 요구사항이 걸린 이슈는 관리자 기획자만, 안 걸린 이슈는 관리자 누구나.
  * 보류한 이슈는 다시 결정할 수 있고 결정 내용을 덮어씀.
  * 수정안과 함께 승인하면 바로 원문에 반영해 작은 버전(v2 → v2.1)을 만들고 이슈는 APPLIED.
+ * 문장을 그대로 두고 승인하면 버전 없이 결정만 저장하고 이슈는 APPLIED (반영할 것이 없음).
  * 재검증 · 태스크 갱신안은 그 기능(#37 · #42)에서 이어서 함
  */
 @Slf4j
@@ -91,7 +93,8 @@ public class DecisionService {
                     .update();
         }
 
-        String status = result;
+        // 요구사항이 걸린 승인은 반영할 문장이 없어도(문장 그대로) 반영으로 끝냄
+        String status = "APPROVED".equals(result) && validated.hasRequirements() ? "APPLIED" : result;
         DocumentVersion applied = null;
         if (!changes.isEmpty()) {
             applied = decisionApplier.apply(issue.projectId(), userId, changes.stream()
@@ -102,7 +105,6 @@ public class DecisionService {
                     .param("versionId", applied.getId())
                     .param("id", decisionId)
                     .update();
-            status = "APPLIED";
         }
         jdbcClient.sql("UPDATE issues SET status = :status, updated_at = now() WHERE issue_id = :issueId")
                 .param("status", status)
@@ -118,7 +120,7 @@ public class DecisionService {
                 taskUpdateBatchId);
     }
 
-    private record Validated(String result, String reason, List<Change> changes) {
+    private record Validated(String result, String reason, List<Change> changes, boolean hasRequirements) {
     }
 
     private Validated validate(Long userId, Detail issue, DecisionRequest request) {
@@ -143,7 +145,8 @@ public class DecisionService {
                 .query(Integer.class).list().isEmpty()) {
             throw invalid("이 이슈의 참고 선택지가 아닙니다.");
         }
-        return new Validated(result, reason, changes(result, request.changes(), requirements));
+        return new Validated(result, reason, changes(result, request.changes(), requirements),
+                !requirements.isEmpty());
     }
 
     private Map<String, float[]> embed(List<Change> changes) {
@@ -180,7 +183,8 @@ public class DecisionService {
     }
 
     /**
-     * 승인 + 요구사항이 걸린 이슈는 수정안 필수. 걸린 요구사항만, 한 번씩, 바꾼 문장이 있어야 함
+     * 승인 + 요구사항이 걸린 이슈는 수정안 필수. 걸린 요구사항만, 한 번씩, 바꾼 문장이 있어야 함.
+     * 지금 문장과 같은 수정안은 문장을 그대로 두는 승인이라 반영 목록에서 뺌
      */
     private List<Change> changes(String result, List<DecisionRequest.Change> requested,
                                  List<LinkedRequirement> requirements) {
@@ -204,6 +208,7 @@ public class DecisionService {
         Map<Long, LinkedRequirement> linked = new HashMap<>();
         requirements.forEach(requirement -> linked.put(requirement.requirementId(), requirement));
         Map<Long, Change> changes = new LinkedHashMap<>();
+        Set<Long> seen = new HashSet<>();
         for (DecisionRequest.Change change : given) {
             if (change == null || change.requirementId() == null) {
                 throw invalid("수정안의 요구사항 id를 보내 주세요.");
@@ -212,7 +217,7 @@ public class DecisionService {
             if (requirement == null) {
                 throw invalid("이 이슈에 걸린 요구사항만 고칠 수 있습니다.");
             }
-            if (changes.containsKey(change.requirementId())) {
+            if (!seen.add(change.requirementId())) {
                 throw invalid("같은 요구사항의 수정안이 두 번 들어 있습니다.");
             }
             String after = change.afterText() == null ? "" : change.afterText().trim();
@@ -220,7 +225,7 @@ public class DecisionService {
                 throw invalid("바꾼 문장을 입력해 주세요.");
             }
             if (after.equals(requirement.text() == null ? null : requirement.text().trim())) {
-                throw invalid("R-%02d 문장이 바뀌지 않았습니다. 바꾼 문장을 고쳐 주세요.".formatted(requirement.reqNo()));
+                continue;
             }
             changes.put(change.requirementId(),
                     new Change(change.requirementId(), requirement.reqNo(), requirement.text(), after));
