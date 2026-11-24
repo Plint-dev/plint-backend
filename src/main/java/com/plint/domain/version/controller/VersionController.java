@@ -113,7 +113,7 @@ public class VersionController {
             ErrorCode.DOC_409_VERSION_CHECK_REMAINING})
     @Operation(summary = "새 버전 확인 완료 (DOC-13)",
             description = "관리자 기획자만. 모든 확인 항목을 고른 뒤. 요구사항 번호를 확정하고 버전을 READY로, 재검사(REVERIFY)를 시작. "
-                    + "NEW로 정한 옛 번호의 열린 이슈는 CLOSED + REQ_REPLACED. 확인할 항목이 없던 버전은 분석 직후 자동으로 완료됨")
+                    + "NEW로 정한 옛 번호의 열린 이슈는 CLOSED + REQ_REPLACED, 새 버전에서 빠진 요구사항의 열린 이슈는 CLOSED + REQ_DELETED. 확인할 항목이 없던 버전은 분석 직후 자동으로 완료됨")
     @PostMapping("/versions/{versionId}/matches/complete")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public ApiResponse<MatchCompleteResponse> complete(@AuthenticationPrincipal LoginUser loginUser,
