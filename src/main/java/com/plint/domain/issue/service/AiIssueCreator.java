@@ -12,11 +12,12 @@ import com.plint.domain.issue.entity.IssueType;
 import com.plint.domain.issue.repository.IssueWriteRepository;
 import com.plint.domain.issue.repository.IssueWriteRepository.NewIssue;
 import com.plint.domain.issue.service.AssigneeRule.Member;
+import com.plint.domain.issue.service.ConflictGrouping.Group;
 import com.plint.domain.requirement.repository.ConflictCandidateRepository;
 import com.plint.domain.requirement.repository.ConflictCandidateRepository.Conflict;
 
 /**
- * 충돌 판정 결과를 AI 이슈로 만듦 (#24). 두 요구사항을 이슈에 연결하고 담당자는 기본값 규칙으로.
+ * 충돌 판정 결과를 AI 이슈로 만듦 (#24). 같은 원인의 판정은 하나로 묶어(TC-12) 요구사항을 모두 연결하고 담당자는 기본값 규칙으로.
  * 타입은 요구사항 분야로, 상태는 논의(DISCUSSION), 요청자 · 기한은 비움
  */
 @Component
@@ -41,16 +42,20 @@ public class AiIssueCreator {
         }
         issueWriteRepository.lockProject(projectId);
         List<Member> members = new ArrayList<>(issueWriteRepository.members(projectId));
-        for (Conflict conflict : conflicts) {
-            IssueType type = IssueType.fromFields(conflict.fields());
+        // 같은 원인(같은 종류 · 서로 모두 충돌)인 판정은 이슈 하나로
+        List<Group> groups = ConflictGrouping.group(conflicts);
+        for (Group group : groups) {
+            Conflict lead = group.lead();
+            IssueType type = IssueType.fromFields(group.fields());
             Long assigneeId = AssigneeRule.choose(type, true, members);
-            Long issueId = issueWriteRepository.insert(NewIssue.ai(projectId, conflict.title(), conflict.reason(),
-                    summary(conflict.reason()), type, conflict.verdict(), conflict.severity(), assigneeId,
-                    versionId, conflict.requirementIds()));
-            conflictCandidateRepository.linkIssue(conflict.candidateId(), issueId);
+            Long issueId = issueWriteRepository.insert(NewIssue.ai(projectId, lead.title(), lead.reason(),
+                    summary(lead.reason()), type, lead.verdict(), lead.severity(), assigneeId,
+                    versionId, group.requirementIds()));
+            group.conflicts().forEach(conflict -> conflictCandidateRepository.linkIssue(conflict.candidateId(),
+                    issueId));
             AssigneeRule.countAssigned(members, assigneeId);
         }
-        return conflicts.size();
+        return groups.size();
     }
 
     private static String summary(String reason) {
