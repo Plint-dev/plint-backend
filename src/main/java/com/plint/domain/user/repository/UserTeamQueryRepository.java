@@ -26,7 +26,10 @@ public class UserTeamQueryRepository {
     public List<TeamMembershipRow> findMemberships(Long userId) {
         return jdbcClient.sql("""
                         SELECT t.team_id, t.name AS team_name, tm.team_member_id, tm.status,
-                               tm.is_admin, tm.is_owner, tm.fields,
+                               tm.is_admin, tm.is_owner, tm.fields, t.named_at IS NOT NULL AS team_named,
+                               (EXISTS (SELECT 1 FROM team_invites i WHERE i.team_id = t.team_id)
+                                OR (SELECT COUNT(*) FROM team_members o
+                                    WHERE o.team_id = t.team_id AND o.status <> 'REMOVED') > 1) AS invited,
                                ARRAY(SELECT j.job FROM team_member_jobs j
                                      WHERE j.team_member_id = tm.team_member_id ORDER BY j.job) AS jobs
                         FROM team_members tm
@@ -43,7 +46,9 @@ public class UserTeamQueryRepository {
                         rs.getBoolean("is_admin"),
                         rs.getBoolean("is_owner"),
                         textArray(rs, "jobs"),
-                        textArray(rs, "fields")))
+                        textArray(rs, "fields"),
+                        rs.getBoolean("team_named"),
+                        rs.getBoolean("invited")))
                 .list();
     }
 
@@ -82,7 +87,9 @@ public class UserTeamQueryRepository {
             boolean isAdmin,
             boolean isOwner,
             List<String> jobs,
-            List<String> fields
+            List<String> fields,
+            boolean teamNamed,
+            boolean invited
     ) {
     }
 }

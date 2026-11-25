@@ -21,7 +21,6 @@ import com.plint.domain.project.repository.ProjectQueryRepository;
 import com.plint.domain.project.repository.ProjectQueryRepository.OpenIssues;
 import com.plint.domain.team.entity.Team;
 import com.plint.domain.team.repository.TeamRepository;
-import com.plint.domain.team.service.TeamService;
 import com.plint.global.auth.TeamMembership;
 import com.plint.global.auth.TeamPermission;
 import com.plint.global.error.BusinessException;
@@ -124,9 +123,8 @@ public class ProjectService {
         if (projectQueryRepository.hasInvitedSomeone(team.getId())) {
             done.add("INVITE");
         }
-        // 만들 때 붙는 기본 이름("이름의 팀")에서 바꿨으면 정한 것으로 봄
-        String ownerName = projectQueryRepository.findOwnerName(team.getId());
-        if (ownerName == null || !team.getName().equals(TeamService.defaultName(ownerName))) {
+        // 기본 이름("이름의 팀")에서 한 번이라도 바꿨으면 정한 것 (되돌려도 그대로, TC-5)
+        if (team.isNamed()) {
             done.add("TEAM_NAME");
         }
         Optional<ProjectQueryRepository.FirstDocument> document = projectQueryRepository.findFirstDocument(projectId);

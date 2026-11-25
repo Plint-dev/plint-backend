@@ -267,6 +267,34 @@ class TeamApiTest {
     }
 
     @Test
+    void 팀_이름을_한_번_정하면_기본_이름으로_되돌려도_팀_이름_단계는_끝난_것이다() throws Exception {
+        long teamId = teamId(createTeam(owner, "{}"));
+        long projectId = project(teamId, "쇼핑몰", LocalDateTime.now());
+        version(projectId, 1, 0);
+
+        update(owner, teamId, "name", "그로서리랩").andExpect(status().isOk());
+        update(owner, teamId, "name", "한서윤의 팀").andExpect(status().isOk());
+
+        home(owner, projectId)
+                .andExpect(jsonPath("$.data.onboarding.done", contains("DOCUMENT", "TEAM_NAME")));
+        mockMvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(jsonPath("$.data.teams[0].isTeamNamed").value(true))
+                .andExpect(jsonPath("$.data.teams[0].hasInvited").value(false));
+    }
+
+    @Test
+    void 기본_이름_그대로면_팀_이름_단계는_남아_있다() throws Exception {
+        long teamId = teamId(createTeam(owner, "{}"));
+        long projectId = project(teamId, "쇼핑몰", LocalDateTime.now());
+        version(projectId, 1, 0);
+
+        home(owner, projectId)
+                .andExpect(jsonPath("$.data.onboarding.done", contains("DOCUMENT")));
+        mockMvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(jsonPath("$.data.teams[0].isTeamNamed").value(false));
+    }
+
+    @Test
     void 제안자_홈에는_기획_변경_안내가_나온다() throws Exception {
         long teamId = teamId(createTeam(owner, "{}"));
         long projectId = project(teamId, "쇼핑몰", LocalDateTime.now());
