@@ -17,9 +17,7 @@ public record JobPostDetailResponse(
         String teamName,
         String intro,
         List<PostRole> roles,
-        String stage,
         String workType,
-        Integer hoursPerWeek,
         Period period,
         List<String> skills,
         List<String> questions,
@@ -31,6 +29,6 @@ public record JobPostDetailResponse(
         boolean isMyTeamPost
 ) {
 
-    public record MatchDetail(boolean role, boolean skills, boolean hours, boolean workType) {
+    public record MatchDetail(boolean role, boolean skills, boolean workType) {
     }
 }

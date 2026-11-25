@@ -11,13 +11,12 @@ public record ApplicantProfileRequest(
         String title,
         List<String> roles,
         List<String> skills,
-        String availableHours,
         String workType,
         String portfolioUrl,
         String githubUrl
 ) {
 
     public ProfileRequest fields() {
-        return new ProfileRequest(roles, skills, availableHours, workType, portfolioUrl, githubUrl);
+        return new ProfileRequest(roles, skills, workType, portfolioUrl, githubUrl);
     }
 }

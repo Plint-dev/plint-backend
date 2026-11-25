@@ -39,7 +39,7 @@ public class ApplicationRepository {
     private final ObjectMapper objectMapper;
 
     /**
-     * @param snapshot  지원 시점 프로필 (name · email · roles · skills · availableHours · workType · portfolioUrl · githubUrl)
+     * @param snapshot  지원 시점 프로필 (name · email · roles · skills · workType · portfolioUrl · githubUrl)
      * @param answers   index(1부터) → 답변
      * @param consentAt 제출 시각 겸 동의 시각 (임시 저장이면 null)
      */

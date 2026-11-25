@@ -9,6 +9,6 @@ import java.util.List;
  * @param githubUrl GitHub을 연결했으면 연결한 계정 주소
  */
 public record ApplicantProfileResponse(Long profileId, String title, boolean isDefault, List<String> roles,
-                                       List<String> skills, String availableHours, String workType,
+                                       List<String> skills, String workType,
                                        String portfolioUrl, String githubUrl, OffsetDateTime updatedAt) {
 }

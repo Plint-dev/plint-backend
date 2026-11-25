@@ -91,7 +91,7 @@ class ProfileApiTest {
                 .andExpect(jsonPath("$.data.roles").isEmpty());
 
         save(user, """
-                {"roles": ["QA", "QA"], "skills": [" 테스트 설계 ", "Postman", ""], "availableHours": "주 12시간 · 평일 저녁",
+                {"roles": ["QA", "QA"], "skills": [" 테스트 설계 ", "Postman", ""],
                  "workType": "ONLINE", "portfolioUrl": "https://notion.so/doyun-qa", "githubUrl": "https://github.com/doyun"}
                 """).andExpect(status().isOk());
 
@@ -99,7 +99,6 @@ class ProfileApiTest {
                 .andExpect(jsonPath("$.data.email").value("doyun" + DOMAIN))
                 .andExpect(jsonPath("$.data.roles", contains("QA")))
                 .andExpect(jsonPath("$.data.skills", contains("테스트 설계", "Postman")))
-                .andExpect(jsonPath("$.data.availableHours").value("주 12시간 · 평일 저녁"))
                 .andExpect(jsonPath("$.data.githubUrl").value("https://github.com/doyun"))
                 .andExpect(jsonPath("$.data.githubConnected").value(false));
     }
