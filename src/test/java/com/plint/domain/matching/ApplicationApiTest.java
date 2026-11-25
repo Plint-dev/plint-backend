@@ -92,19 +92,19 @@ class ApplicationApiTest {
                 """, teamId, member.getId());
         applicant = user("chaewon", "윤채원");
         jdbcTemplate.update("""
-                INSERT INTO applicant_profiles (user_id, title, roles, skills, available_hours, work_type, portfolio_url,
+                INSERT INTO applicant_profiles (user_id, title, roles, skills, work_type, portfolio_url,
                                                 is_default, created_at, updated_at)
-                VALUES (?, '기본 프로필', '{QA}', '{테스트 설계,Postman}', '주 10시간', 'ONLINE', 'https://notion.so/chaewon',
+                VALUES (?, '기본 프로필', '{QA}', '{테스트 설계,Postman}', 'ONLINE', 'https://notion.so/chaewon',
                         true, now(), now())
                 """, applicant.getId());
         postId = data(perform(post("/api/v1/teams/" + teamId + "/job-posts").contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"roles": [{"role": "QA", "headcount": 1}, {"role": "BACKEND", "headcount": 1}], "title": "QA · 백엔드 모집",
-                         "intro": "기획을 함께 검수할 QA를 찾아요.", "stage": "PLANNING",
-                         "periodStart": "%s", "periodEnd": "%s", "hoursPerWeek": 10, "workType": "ONLINE",
+                         "intro": "기획을 함께 검수할 QA를 찾아요.",
+                         "periodStart": "2027-01", "periodEnd": "2027-04", "workType": "ONLINE",
                          "skills": ["테스트 설계"], "questions": ["가장 기억에 남는 버그를 알려주세요."], "hasInterview": true,
                          "deadline": "%s", "publish": true}
-                        """.formatted(today().plusDays(10), today().plusDays(40), today().plusDays(5))), owner))
+                        """.formatted(today().plusDays(5))), owner))
                 .get("postId").asLong();
         qaRoleId = jdbcTemplate.queryForObject(
                 "SELECT job_post_role_id FROM job_post_roles WHERE job_post_id = ? AND role = 'QA'", Long.class, postId);

@@ -76,9 +76,8 @@ class JobPostApiTest {
                 """, teamId, admin.getId());
         seeker = user("seeker", "임도윤");
         jdbcTemplate.update("""
-                INSERT INTO applicant_profiles (user_id, title, roles, skills, available_hours, work_type, is_default,
-                                                created_at, updated_at)
-                VALUES (?, '기본 프로필', '{QA}', '{테스트 설계,Postman,SQL}', '주 12시간 · 평일 저녁', 'ONLINE', true, now(), now())
+                INSERT INTO applicant_profiles (user_id, title, roles, skills, work_type, is_default, created_at, updated_at)
+                VALUES (?, '기본 프로필', '{QA}', '{테스트 설계,Postman,SQL}', 'ONLINE', true, now(), now())
                 """, seeker.getId());
     }
 
@@ -101,7 +100,7 @@ class JobPostApiTest {
 
     @Test
     void 대표가_공고를_올리면_우리_팀_공고와_상세에_보인다() throws Exception {
-        long postId = data(create(owner, body("QA", 10, "ONLINE", true))
+        long postId = data(create(owner, body("QA", "ONLINE", true))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("OPEN"))).get("postId").asLong();
 
@@ -120,12 +119,12 @@ class JobPostApiTest {
                 .andExpect(jsonPath("$.data.title").value("QA 함께할 팀원 모집"))
                 .andExpect(jsonPath("$.data.intro").value("기획을 함께 검수할 사람을 찾아요."))
                 .andExpect(jsonPath("$.data.roles[0].postRoleId").isNumber())
-                .andExpect(jsonPath("$.data.period.start").value(today().plusDays(10).toString()))
+                .andExpect(jsonPath("$.data.period.start").value("2027-01"))
+                .andExpect(jsonPath("$.data.period.end").value("2027-04"))
                 .andExpect(jsonPath("$.data.questions", contains("가장 기억에 남는 버그를 알려주세요.")))
                 .andExpect(jsonPath("$.data.hasInterview").value(true))
                 .andExpect(jsonPath("$.data.matchDetail.role").value(true))
                 .andExpect(jsonPath("$.data.matchDetail.skills").value(true))
-                .andExpect(jsonPath("$.data.matchDetail.hours").value(true))
                 .andExpect(jsonPath("$.data.matchDetail.workType").value(true))
                 .andExpect(jsonPath("$.data.applied").value(false))
                 .andExpect(jsonPath("$.data.isMyTeamPost").value(false))
@@ -151,9 +150,9 @@ class JobPostApiTest {
 
     @Test
     void 대표만_공고를_쓰고_임시_저장은_빈_칸을_허용하고_팀_밖에는_안_보인다() throws Exception {
-        create(admin, body("QA", 10, "ONLINE", true)).andExpect(status().isForbidden())
+        create(admin, body("QA", "ONLINE", true)).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("COMMON_403_FORBIDDEN"));
-        create(seeker, body("QA", 10, "ONLINE", true)).andExpect(status().isForbidden())
+        create(seeker, body("QA", "ONLINE", true)).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("TEAM_403_NOT_MEMBER"));
 
         long draft = data(create(owner, "{\"intro\": \"아직 쓰는 중\", \"publish\": false}")
@@ -174,14 +173,17 @@ class JobPostApiTest {
                 .andExpect(jsonPath("$.message").value("공고 제목을 입력해 주세요."));
         create(owner, "{\"title\": \"제목\", \"intro\": \"소개\", \"publish\": true}").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("모집 역할을 하나 이상 골라 주세요."));
-        create(owner, body("QA", 10, "ONLINE", true).replace("\"questions\": [\"가장 기억에 남는 버그를 알려주세요.\"]",
+        create(owner, body("QA", "ONLINE", true).replace("\"questions\": [\"가장 기억에 남는 버그를 알려주세요.\"]",
                 "\"questions\": [\"1\", \"2\", \"3\", \"4\"]"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("팀 질문은 3개까지 넣을 수 있습니다."));
-        create(owner, body("CEO", 10, "ONLINE", true)).andExpect(status().isBadRequest());
-        create(owner, body("QA", 0, "ONLINE", true)).andExpect(status().isBadRequest());
-        create(owner, body("QA", 10, "SPACE", false)).andExpect(status().isBadRequest());
-        create(owner, body("QA", 10, "ONLINE", true).replace(today().plusDays(5).toString(), today().minusDays(1).toString()))
+        create(owner, body("CEO", "ONLINE", true)).andExpect(status().isBadRequest());
+        create(owner, body("QA", "SPACE", false)).andExpect(status().isBadRequest());
+        create(owner, body("QA", "ONLINE", true).replace("\"2027-01\"", "\"2027-05\""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("진행 기간의 시작 달이 끝 달보다 늦습니다."));
+        create(owner, body("QA", "ONLINE", true).replace("\"2027-01\"", "\"2027-01-15\"")).andExpect(status().isBadRequest());
+        create(owner, body("QA", "ONLINE", true).replace(today().plusDays(5).toString(), today().minusDays(1).toString()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(containsString("마감일")));
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM job_posts WHERE team_id = ?", Integer.class, teamId))
@@ -190,13 +192,13 @@ class JobPostApiTest {
 
     @Test
     void 팀은_공고를_여러_개_동시에_올릴_수_있고_우리_팀_공고는_게시_중_임시_저장_마감_순이다() throws Exception {
-        long closed = postId(body("DESIGN", 10, "ONLINE", true));
+        long closed = postId(body("DESIGN", "ONLINE", true));
         update(owner, closed, "{\"status\": \"CLOSED\"}").andExpect(status().isOk());
-        long qa = postId(body("QA", 10, "ONLINE", true));
-        long draft = postId(body("PLANNER", 10, "ONLINE", false));
-        long backend = postId(body("BACKEND", 10, "ONLINE", true));
+        long qa = postId(body("QA", "ONLINE", true));
+        long draft = postId(body("PLANNER", "ONLINE", false));
+        long backend = postId(body("BACKEND", "ONLINE", true));
         // 임시 저장도 다른 공고가 게시 중이어도 올릴 수 있음
-        long frontend = postId(body("FRONTEND", 10, "ONLINE", false));
+        long frontend = postId(body("FRONTEND", "ONLINE", false));
         update(owner, frontend, "{\"status\": \"OPEN\"}").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("OPEN"));
 
@@ -212,10 +214,10 @@ class JobPostApiTest {
 
     @Test
     void 올리는_공고는_제목이_있어야_하고_60자까지() throws Exception {
-        String noTitle = body("QA", 10, "ONLINE", true).replace("\"title\": \"QA 함께할 팀원 모집\",", "\"title\": \"  \",");
+        String noTitle = body("QA", "ONLINE", true).replace("\"title\": \"QA 함께할 팀원 모집\",", "\"title\": \"  \",");
         create(owner, noTitle).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("공고 제목을 입력해 주세요."));
-        create(owner, body("QA", 10, "ONLINE", true).replace("QA 함께할 팀원 모집", "가".repeat(61)))
+        create(owner, body("QA", "ONLINE", true).replace("QA 함께할 팀원 모집", "가".repeat(61)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("공고 제목은 60자까지 쓸 수 있습니다."));
 
@@ -234,7 +236,7 @@ class JobPostApiTest {
 
     @Test
     void 올리는_공고는_기술_스택이_하나_이상_있어야_한다() throws Exception {
-        String noSkills = body("QA", 10, "ONLINE", true).replace("\"skills\": [\"테스트 설계\", \"Postman\"]", "\"skills\": [\" \"]");
+        String noSkills = body("QA", "ONLINE", true).replace("\"skills\": [\"테스트 설계\", \"Postman\"]", "\"skills\": [\" \"]");
         create(owner, noSkills).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("필요한 기술 스택을 최소 1개 이상 추가해 주세요."));
         create(owner, noSkills.replace("\"skills\": [\" \"], ", "")).andExpect(status().isBadRequest())
@@ -253,13 +255,13 @@ class JobPostApiTest {
 
     @Test
     void 목록은_모집_중인_공고를_내_프로필로_걸러_조건이_많이_맞는_순으로_보여준다() throws Exception {
-        long best = postId(body("QA", 10, "ONLINE", true));                                  // 4개 맞음
-        long fewer = postIdIn(team(owner, "반찬연구소"), body("QA", 20, "OFFLINE", true));      // 역할 · 기술만
-        postIdIn(team(owner, "디자인랩"), body("DESIGN", 10, "ONLINE", true));                // 내 역할 아님 → 빠짐
-        long draft = postId(body("QA", 10, "ONLINE", false));                                // 임시 저장 → 빠짐
-        long expired = postIdIn(team(owner, "지난랩"), body("QA", 10, "ONLINE", true));
+        long best = postId(body("QA", "ONLINE", true));                                  // 3개 맞음
+        long fewer = postIdIn(team(owner, "반찬연구소"), body("QA", "OFFLINE", true));      // 역할 · 기술만
+        postIdIn(team(owner, "디자인랩"), body("DESIGN", "ONLINE", true));                // 내 역할 아님 → 빠짐
+        long draft = postId(body("QA", "ONLINE", false));                                // 임시 저장 → 빠짐
+        long expired = postIdIn(team(owner, "지난랩"), body("QA", "ONLINE", true));
         jdbcTemplate.update("UPDATE job_posts SET deadline = ? WHERE job_post_id = ?", today().minusDays(1), expired);
-        long closed = postIdIn(team(owner, "마감랩"), body("QA", 10, "ONLINE", true));
+        long closed = postIdIn(team(owner, "마감랩"), body("QA", "ONLINE", true));
         update(owner, closed, "{\"status\": \"CLOSED\"}").andExpect(status().isOk());
         jdbcTemplate.update("UPDATE job_posts SET created_at = CAST(? AS timestamp) AT TIME ZONE 'Asia/Seoul' WHERE job_post_id = ?",
                 "2026-11-02 09:00:00", best);
@@ -268,8 +270,8 @@ class JobPostApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[*].postId", contains((int) best, (int) fewer)))
                 .andExpect(jsonPath("$.data.items[0].teamName").value("그로서리랩"))
-                .andExpect(jsonPath("$.data.items[0].match.matched").value(4))
-                .andExpect(jsonPath("$.data.items[0].match.total").value(4))
+                .andExpect(jsonPath("$.data.items[0].match.matched").value(3))
+                .andExpect(jsonPath("$.data.items[0].match.total").value(3))
                 .andExpect(jsonPath("$.data.items[0].createdAt").value("2026-11-02T09:00:00+09:00"))
                 .andExpect(jsonPath("$.data.items[1].match.matched").value(2))
                 .andExpect(jsonPath("$.data.totalElements").value(2));
@@ -293,15 +295,17 @@ class JobPostApiTest {
         update(owner, postId, "{\"status\": \"OPEN\"}").andExpect(status().isBadRequest());
         update(admin, postId, "{\"intro\": \"바꿈\"}").andExpect(status().isForbidden());
 
-        update(owner, postId, body("QA", 10, "ONLINE", true).replace("\"publish\": true", "\"status\": \"OPEN\""))
+        update(owner, postId, body("QA", "ONLINE", true).replace("\"publish\": true", "\"status\": \"OPEN\""))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("OPEN"));
         update(owner, postId, "{\"status\": \"DRAFT\"}").andExpect(status().isBadRequest());
-        update(owner, postId, "{\"hoursPerWeek\": 6, \"roles\": [{\"role\": \"QA\", \"headcount\": 2}, "
+        // 기간은 보낸 칸만 바뀜 (null = 미정), 안 보낸 끝 달은 그대로
+        update(owner, postId, "{\"periodStart\": null, \"roles\": [{\"role\": \"QA\", \"headcount\": 2}, "
                 + "{\"role\": \"BACKEND\", \"headcount\": 1}]}")
                 .andExpect(status().isOk());
         perform(get("/api/v1/job-posts/" + postId), owner)
-                .andExpect(jsonPath("$.data.hoursPerWeek").value(6))
+                .andExpect(jsonPath("$.data.period.start").doesNotExist())
+                .andExpect(jsonPath("$.data.period.end").value("2027-04"))
                 .andExpect(jsonPath("$.data.intro").value("기획을 함께 검수할 사람을 찾아요."))
                 .andExpect(jsonPath("$.data.roles[*].role", contains("QA", "BACKEND")))
                 .andExpect(jsonPath("$.data.roles[0].headcount").value(2));
@@ -319,13 +323,25 @@ class JobPostApiTest {
 
         update(owner, postId, "{\"status\": \"CLOSED\"}").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("CLOSED"));
+        perform(get("/api/v1/job-posts/" + postId), owner)
+                .andExpect(jsonPath("$.data.period.end").value("2027-04"));
         update(owner, postId, "{\"intro\": \"다시\"}").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MATCH_409_POST_CLOSED"));
     }
 
     @Test
+    void 기간은_미정이어도_올릴_수_있다() throws Exception {
+        long postId = postId(body("QA", "ONLINE", true).replace("\"periodStart\": \"2027-01\", \"periodEnd\": \"2027-04\",", ""));
+
+        perform(get("/api/v1/job-posts/" + postId), owner)
+                .andExpect(jsonPath("$.data.status").value("OPEN"))
+                .andExpect(jsonPath("$.data.period.start").doesNotExist())
+                .andExpect(jsonPath("$.data.period.end").doesNotExist());
+    }
+
+    @Test
     void 공고를_지우면_지원서도_지워진다() throws Exception {
-        long postId = postId(body("QA", 10, "ONLINE", true));
+        long postId = postId(body("QA", "ONLINE", true));
         long roleId = jdbcTemplate.queryForObject("SELECT job_post_role_id FROM job_post_roles WHERE job_post_id = ?",
                 Long.class, postId);
         jdbcTemplate.update("""
@@ -341,16 +357,16 @@ class JobPostApiTest {
         perform(delete("/api/v1/job-posts/" + postId), owner).andExpect(status().isNotFound());
     }
 
-    private static String body(String role, int hours, String workType, boolean publish) {
+    private static String body(String role, String workType, boolean publish) {
         LocalDate today = today();
         return """
                 {"roles": [{"role": "%s", "headcount": 1}], "title": "%s 함께할 팀원 모집",
                  "intro": "기획을 함께 검수할 사람을 찾아요.",
-                 "stage": "PLANNING", "periodStart": "%s", "periodEnd": "%s", "hoursPerWeek": %d,
+                 "periodStart": "2027-01", "periodEnd": "2027-04",
                  "workType": "%s", "skills": ["테스트 설계", "Postman"],
                  "questions": ["가장 기억에 남는 버그를 알려주세요."], "hasInterview": true,
                  "deadline": "%s", "publish": %s}
-                """.formatted(role, role, today.plusDays(10), today.plusDays(40), hours, workType, today.plusDays(5),
+                """.formatted(role, role, workType, today.plusDays(5),
                 publish);
     }
 

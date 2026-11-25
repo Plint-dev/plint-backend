@@ -247,7 +247,7 @@ public class ApplicationService {
         ApplicationDetailResponse.Profile profile = new ApplicationDetailResponse.Profile(
                 (String) snapshot.get("name"), showEmail ? (String) snapshot.get("email") : null,
                 strings(snapshot.get("roles")), strings(snapshot.get("skills")),
-                (String) snapshot.get("availableHours"), (String) snapshot.get("workType"),
+                (String) snapshot.get("workType"),
                 (String) snapshot.get("portfolioUrl"), (String) snapshot.get("githubUrl"));
         List<ApplicationDetailResponse.Answer> answers = new ArrayList<>();
         List<String> questions = application.questions();
@@ -370,7 +370,6 @@ public class ApplicationService {
         snapshot.put("email", profile.email());
         snapshot.put("roles", profile.roles());
         snapshot.put("skills", profile.skills());
-        snapshot.put("availableHours", profile.availableHours());
         snapshot.put("workType", profile.workType());
         snapshot.put("portfolioUrl", profile.portfolioUrl());
         snapshot.put("githubUrl", profile.githubUrl());
