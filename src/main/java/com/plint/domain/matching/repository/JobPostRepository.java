@@ -34,7 +34,7 @@ import com.plint.domain.matching.service.JobPostMatch.Profile;
 public class JobPostRepository {
 
     private static final String SELECT_POST = """
-            SELECT p.job_post_id, p.team_id, t.name AS team_name, p.intro, p.stage, p.period_start, p.period_end,
+            SELECT p.job_post_id, p.team_id, t.name AS team_name, p.title, p.intro, p.stage, p.period_start, p.period_end,
                    p.hours_per_week, p.work_type, p.skills, p.questions::text AS questions, p.has_interview,
                    p.deadline, p.status, p.created_at
             FROM job_posts p JOIN teams t ON t.team_id = p.team_id
@@ -46,7 +46,7 @@ public class JobPostRepository {
     /**
      * 공고 칸 (임시 저장이면 빈 칸이 있을 수 있음)
      */
-    public record Fields(String intro, String stage, LocalDate periodStart, LocalDate periodEnd, Integer hoursPerWeek,
+    public record Fields(String title, String intro, String stage, LocalDate periodStart, LocalDate periodEnd, Integer hoursPerWeek,
                          String workType, List<String> skills, List<String> questions, boolean hasInterview,
                          LocalDate deadline) {
     }
@@ -57,9 +57,9 @@ public class JobPostRepository {
 
     public Long insert(Long teamId, Fields fields, String status) {
         return jdbcClient.sql("""
-                        INSERT INTO job_posts (team_id, intro, stage, period_start, period_end, hours_per_week,
+                        INSERT INTO job_posts (team_id, title, intro, stage, period_start, period_end, hours_per_week,
                                                work_type, skills, questions, has_interview, deadline, status, created_at)
-                        VALUES (:teamId, :intro, :stage, :periodStart, :periodEnd, :hoursPerWeek, :workType, :skills,
+                        VALUES (:teamId, :title, :intro, :stage, :periodStart, :periodEnd, :hoursPerWeek, :workType, :skills,
                                 CAST(:questions AS jsonb), :hasInterview, :deadline, :status, now())
                         RETURNING job_post_id
                         """)
@@ -71,7 +71,7 @@ public class JobPostRepository {
 
     public void update(Long postId, Fields fields, String status) {
         jdbcClient.sql("""
-                        UPDATE job_posts SET intro = :intro, stage = :stage, period_start = :periodStart,
+                        UPDATE job_posts SET title = :title, intro = :intro, stage = :stage, period_start = :periodStart,
                                              period_end = :periodEnd, hours_per_week = :hoursPerWeek,
                                              work_type = :workType, skills = :skills,
                                              questions = CAST(:questions AS jsonb), has_interview = :hasInterview,
@@ -85,6 +85,7 @@ public class JobPostRepository {
 
     private Map<String, Object> params(Fields fields, String status) {
         Map<String, Object> params = new HashMap<>();
+        params.put("title", fields.title());
         params.put("intro", fields.intro());
         params.put("stage", fields.stage());
         params.put("periodStart", fields.periodStart());
@@ -158,39 +159,14 @@ public class JobPostRepository {
     }
 
     /**
-     * 같은 팀의 공고 올리기를 차례로 (게시 중 공고가 동시에 두 개 생기지 않게)
-     */
-    public void lockTeam(Long teamId) {
-        jdbcClient.sql("SELECT team_id FROM teams WHERE team_id = :teamId FOR UPDATE")
-                .param("teamId", teamId)
-                .query(Long.class)
-                .optional();
-    }
-
-    /**
-     * 팀에 게시 중(OPEN이고 마감일이 지나지 않은) 공고가 있는지
-     *
-     * @param exceptPostId 올리려는 공고 자신 (작성이면 null)
-     */
-    public boolean hasOpenPost(Long teamId, LocalDate today, Long exceptPostId) {
-        return jdbcClient.sql("""
-                        SELECT EXISTS (
-                            SELECT 1 FROM job_posts
-                            WHERE team_id = :teamId AND status = 'OPEN' AND (deadline IS NULL OR deadline >= :today)
-                              AND (CAST(:exceptId AS BIGINT) IS NULL OR job_post_id <> :exceptId))
-                        """)
-                .param("teamId", teamId)
-                .param("today", today)
-                .param("exceptId", exceptPostId)
-                .query(Boolean.class)
-                .single();
-    }
-
-    /**
-     * 우리 팀 공고 (최근 순)
+     * 우리 팀 공고 (게시 중 → 임시 저장 → 마감, 그 안에서 최근 순)
      */
     public List<Post> findByTeam(Long teamId) {
-        return withRoles(jdbcClient.sql(SELECT_POST + " WHERE p.team_id = :teamId ORDER BY p.created_at DESC, p.job_post_id DESC")
+        return withRoles(jdbcClient.sql(SELECT_POST + """
+                         WHERE p.team_id = :teamId
+                        ORDER BY CASE p.status WHEN 'OPEN' THEN 0 WHEN 'DRAFT' THEN 1 ELSE 2 END,
+                                 p.created_at DESC, p.job_post_id DESC
+                        """)
                 .param("teamId", teamId)
                 .query((rs, rowNum) -> post(rs))
                 .list());
@@ -300,7 +276,7 @@ public class JobPostRepository {
 
     private Post post(ResultSet rs) throws SQLException {
         String questions = rs.getString("questions");
-        Fields fields = new Fields(rs.getString("intro"), rs.getString("stage"), date(rs, "period_start"),
+        Fields fields = new Fields(rs.getString("title"), rs.getString("intro"), rs.getString("stage"), date(rs, "period_start"),
                 date(rs, "period_end"), (Integer) rs.getObject("hours_per_week", Integer.class),
                 rs.getString("work_type"), strings(rs.getArray("skills")),
                 questions == null ? List.of() : objectMapper.readValue(questions, new TypeReference<List<String>>() {

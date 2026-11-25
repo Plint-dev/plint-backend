@@ -28,7 +28,7 @@ public class ApplicationRepository {
     private static final String SELECT_APPLICATION = """
             SELECT a.application_id, a.job_post_role_id, a.applicant_id, a.status, a.profile_snapshot::text AS snapshot,
                    a.answers::text AS answers, a.consent_at, a.created_at, r.role, r.job_post_id, p.team_id,
-                   p.has_interview, p.status AS post_status, p.questions::text AS questions, t.name AS team_name
+                   p.has_interview, p.status AS post_status, p.questions::text AS questions, p.title AS post_title, t.name AS team_name
             FROM applications a
             JOIN job_post_roles r ON r.job_post_role_id = a.job_post_role_id
             JOIN job_posts p ON p.job_post_id = r.job_post_id
@@ -46,7 +46,8 @@ public class ApplicationRepository {
     public record Application(Long applicationId, Long postRoleId, Long applicantId, String status,
                               Map<String, Object> snapshot, Map<Integer, String> answers, LocalDateTime consentAt,
                               LocalDateTime createdAt, String role, Long postId, Long teamId, boolean hasInterview,
-                              String postStatus, List<String> questions, String teamName) {
+                              String postStatus, List<String> questions, String teamName,
+                              String postTitle) {
     }
 
     public Optional<Application> find(Long applicationId) {
@@ -274,6 +275,6 @@ public class ApplicationRepository {
                 rs.getLong("team_id"), rs.getBoolean("has_interview"), rs.getString("post_status"),
                 questions == null ? List.of() : objectMapper.readValue(questions, new TypeReference<List<String>>() {
                 }),
-                rs.getString("team_name"));
+                rs.getString("team_name"), rs.getString("post_title"));
     }
 }

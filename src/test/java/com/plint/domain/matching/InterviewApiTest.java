@@ -88,7 +88,7 @@ class InterviewApiTest {
                 """, applicant.getId());
         long postId = data(perform(post("/api/v1/teams/" + teamId + "/job-posts").contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"roles": [{"role": "QA", "headcount": 1}], "intro": "QA를 찾아요.", "stage": "PLANNING",
+                        {"roles": [{"role": "QA", "headcount": 1}], "title": "QA 팀원 모집", "intro": "QA를 찾아요.", "stage": "PLANNING",
                          "periodStart": "%s", "periodEnd": "%s", "hoursPerWeek": 10, "workType": "ONLINE",
                          "skills": ["테스트 설계"], "hasInterview": true, "deadline": "%s", "publish": true}
                         """.formatted(today().plusDays(10), today().plusDays(40), today().plusDays(5))), owner))
