@@ -16,6 +16,7 @@ import com.plint.domain.ai.entity.AiJobKind;
 import com.plint.domain.ai.repository.AiJobRepository;
 import com.plint.domain.document.dto.AnalyzeResponse;
 import com.plint.domain.notification.repository.NotificationRepository;
+import com.plint.domain.teamrule.dto.RecheckStatusResponse;
 import com.plint.domain.teamrule.dto.RuleRequest;
 import com.plint.domain.teamrule.dto.RuleResponse;
 import com.plint.domain.teamrule.dto.RuleSaveResponse;
@@ -32,7 +33,7 @@ import com.plint.global.error.ErrorCode;
 /**
  * 팀 규칙 (RULE-01 ~ 04). 보기는 멤버 누구나, 추가 · 수정 · 삭제는 대표 관리자만.
  * 추가하거나 문장 · 분류를 고치거나 다시 켜면 팀의 모든 프로젝트(분석이 끝난 최신 기획서)를 그 규칙으로 재검사.
- * 고치거나 끄거나 지우면 기존 위반 이슈는 그대로 두고 담당자에게 RULE_CHANGED 알림 (사람이 보고 닫음)
+ * 고치거나 끄거나 지우면 담당자에게 RULE_CHANGED 알림 뒤 기존 위반 이슈를 닫음 (다시 켜거나 고치면 재검사로 새로 찾음)
  */
 @Service
 @RequiredArgsConstructor
@@ -66,7 +67,7 @@ public class TeamRuleService {
         String category = request.category() == null || request.category().isBlank() ? "TEAM" : category(request.category());
         requireNotDuplicate(teamId, content, null);
         Long ruleId = teamRuleRepository.insert(teamId, content, category);
-        return new RuleSaveResponse(ruleId, recheck(teamId, ruleId));
+        return new RuleSaveResponse(ruleId, recheck(teamId, ruleId), 0);
     }
 
     @Transactional
@@ -88,15 +89,18 @@ public class TeamRuleService {
         boolean edited = !content.equals(rule.content()) || !category.equals(rule.category());
         boolean turnedOn = active && !rule.active();
         boolean turnedOff = !active && rule.active();
+        int closed = 0;
         if (edited || turnedOff) {
+            // 알림은 닫기 전 열린 이슈의 담당자에게
             notifyChanged(rule, content, turnedOff ? "DISABLED" : "EDITED");
+            closed = teamRuleRepository.closeOpenViolations(ruleId);
         }
         List<RecheckJob> jobs = active && (edited || turnedOn) ? recheck(rule.teamId(), ruleId) : List.of();
-        return new RuleSaveResponse(ruleId, jobs);
+        return new RuleSaveResponse(ruleId, jobs, closed);
     }
 
     /**
-     * 이력을 위해 삭제 시각만 기록. 지운 규칙으로는 재검사하지 않음
+     * 이력을 위해 삭제 시각만 기록하고 위반 이슈를 닫음. 지운 규칙으로는 재검사하지 않음
      */
     @Transactional
     public RuleSaveResponse delete(Long userId, Long ruleId) {
@@ -105,7 +109,16 @@ public class TeamRuleService {
         teamPermission.requireOwner(userId, rule.teamId());
         teamRuleRepository.softDelete(ruleId);
         notifyChanged(rule, rule.content(), "DELETED");
-        return new RuleSaveResponse(ruleId, List.of());
+        return new RuleSaveResponse(ruleId, List.of(), teamRuleRepository.closeOpenViolations(ruleId));
+    }
+
+    /**
+     * 재검사 진행 상태 (RULE-05). 멤버 누구나. jobIds가 없으면 팀에서 진행 중인 작업
+     */
+    @Transactional(readOnly = true)
+    public List<RecheckStatusResponse> rechecks(Long userId, Long teamId, List<Long> jobIds) {
+        teamPermission.requireMember(userId, teamId);
+        return teamRuleRepository.rechecks(teamId, jobIds == null ? List.of() : jobIds);
     }
 
     /**

@@ -173,34 +173,58 @@ class TeamRuleApiTest {
                 .andExpect(jsonPath("$.data[0].violationCount").value(1))
                 .andExpect(jsonPath("$.data[0].violationIssueIds", org.hamcrest.Matchers.contains(((Number) issue.get("issue_id")).intValue())));
 
-        // 같은 위반은 다시 만들지 않음
-        long again = data(update(owner, ruleId, "{\"category\": \"TEAM\"}")).get("recheckJobs").get(0).get("jobId").asLong();
-        assertThat(waitForJob(again)).isEqualTo("DONE");
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM issues WHERE project_id = ?", Integer.class,
-                projectId)).isEqualTo(1);
+        // 재검사 상태: 이 작업이 만든 위반 1건
+        perform(get("/api/v1/teams/" + teamId + "/rules/rechecks").param("jobIds", String.valueOf(jobId)), member)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].jobId").value(jobId))
+                .andExpect(jsonPath("$.data[0].ruleId").value(ruleId))
+                .andExpect(jsonPath("$.data[0].status").value("DONE"))
+                .andExpect(jsonPath("$.data[0].issueCount").value(1));
+        // 진행 중인 작업이 없으면 빈 목록
+        perform(get("/api/v1/teams/" + teamId + "/rules/rechecks"), member)
+                .andExpect(jsonPath("$.data").isEmpty());
+
+        // 분류를 고치면 옛 위반은 닫고 고친 규칙으로 새로 찾음
+        JsonNode edited = data(update(owner, ruleId, "{\"category\": \"TEAM\"}")
+                .andExpect(jsonPath("$.data.closedIssues").value(1)));
+        assertThat(waitForJob(edited.get("recheckJobs").get(0).get("jobId").asLong())).isEqualTo("DONE");
+        assertThat(jdbcTemplate.queryForMap("SELECT status, close_reason FROM issues WHERE issue_id = ?", issue.get("issue_id")))
+                .containsEntry("status", "CLOSED").containsEntry("close_reason", "RULE_CHANGED");
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM issues WHERE project_id = ? AND status = 'DISCUSSION' AND detect_type = 'TEAM_RULE'
+                """, Integer.class, projectId)).isEqualTo(1);
     }
 
     @Test
-    void 끄거나_지우면_재검사하지_않고_위반_이슈는_그대로_두고_담당자에게_알린다() throws Exception {
+    void 끄거나_지우면_재검사하지_않고_담당자에게_알린_뒤_위반_이슈를_닫는다() throws Exception {
         long ruleId = data(create(owner, "{\"content\": \"" + RULE + "\"}")).get("ruleId").asLong();
         waitForJob(jdbcTemplate.queryForObject("SELECT MAX(ai_job_id) FROM ai_jobs WHERE target_id = ?", Long.class, ruleId));
 
         update(owner, ruleId, "{\"active\": false}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.recheckJobs").isEmpty());
+                .andExpect(jsonPath("$.data.recheckJobs").isEmpty())
+                .andExpect(jsonPath("$.data.closedIssues").value(1));
         assertThat(notifications(owner, "RULE_CHANGED")).hasSize(1);
         assertThat(notifications(owner, "RULE_CHANGED").getFirst()).contains("DISABLED");
-        assertThat(jdbcTemplate.queryForObject("SELECT status FROM issues WHERE team_rule_id = ?", String.class, ruleId))
-                .isEqualTo("DISCUSSION");
+        assertThat(jdbcTemplate.queryForMap("SELECT status, close_reason FROM issues WHERE team_rule_id = ?", ruleId))
+                .containsEntry("status", "CLOSED").containsEntry("close_reason", "RULE_CHANGED");
 
-        // 다시 켜면 재검사
+        // 다시 켜면 재검사해서 위반을 새로 만듦 (닫힌 이슈는 그대로)
         long reenabled = data(update(owner, ruleId, "{\"active\": true}")
                 .andExpect(jsonPath("$.data.recheckJobs.length()").value(1))).get("recheckJobs").get(0).get("jobId").asLong();
         assertThat(waitForJob(reenabled)).isEqualTo("DONE");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM issues WHERE team_rule_id = ? AND status = 'DISCUSSION'", Integer.class, ruleId))
+                .isEqualTo(1);
 
         perform(delete("/api/v1/rules/" + ruleId), owner)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.recheckJobs").isEmpty());
+                .andExpect(jsonPath("$.data.recheckJobs").isEmpty())
+                .andExpect(jsonPath("$.data.closedIssues").value(1));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM issues WHERE team_rule_id = ? AND status <> 'CLOSED'", Integer.class, ruleId))
+                .isZero();
         assertThat(jdbcTemplate.queryForObject("SELECT deleted_at IS NOT NULL FROM team_rules WHERE team_rule_id = ?",
                 Boolean.class, ruleId)).isTrue();
         perform(get("/api/v1/teams/" + teamId + "/rules"), owner).andExpect(jsonPath("$.data").isEmpty());
