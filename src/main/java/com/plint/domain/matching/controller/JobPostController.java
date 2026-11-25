@@ -19,10 +19,13 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.plint.domain.matching.dto.JobPostDetailResponse;
 import com.plint.domain.matching.dto.JobPostListResponse;
+import com.plint.domain.matching.dto.JobPostReportRequest;
+import com.plint.domain.matching.dto.JobPostReportResponse;
 import com.plint.domain.matching.dto.JobPostRequest;
 import com.plint.domain.matching.dto.JobPostStatusResponse;
 import com.plint.domain.matching.dto.JobPostUpdateRequest;
 import com.plint.domain.matching.dto.TeamJobPostResponse;
+import com.plint.domain.matching.service.JobPostReportService;
 import com.plint.domain.matching.service.JobPostService;
 import com.plint.domain.matching.service.JobPostService.ListQuery;
 import com.plint.global.error.ApiErrors;
@@ -36,6 +39,7 @@ import com.plint.global.security.LoginUser;
 public class JobPostController {
 
     private final JobPostService jobPostService;
+    private final JobPostReportService jobPostReportService;
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
             ErrorCode.COMMON_403_FORBIDDEN,
@@ -110,5 +114,20 @@ public class JobPostController {
     public ApiResponse<Void> delete(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long postId) {
         jobPostService.delete(loginUser.id(), postId);
         return ApiResponse.success();
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.MATCH_403_OWN_POST_REPORT,
+            ErrorCode.MATCH_404_POST_NOT_FOUND,
+            ErrorCode.MATCH_409_ALREADY_REPORTED})
+    @Operation(summary = "모집 공고 신고 (MAT-26)",
+            description = "로그인한 사람 누구나. reason은 선택(500자 이하). 같은 공고는 한 번만 신고할 수 있음(409), "
+                    + "우리 팀 공고는 신고할 수 없음(403). 공고 팀에는 알리지 않음")
+    @PostMapping("/job-posts/{postId}/reports")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<JobPostReportResponse> report(@AuthenticationPrincipal LoginUser loginUser,
+                                                     @PathVariable Long postId,
+                                                     @RequestBody(required = false) JobPostReportRequest request) {
+        return ApiResponse.success(jobPostReportService.report(loginUser.id(), postId, request));
     }
 }

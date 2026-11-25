@@ -1,0 +1,51 @@
+package com.plint.domain.matching.service;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.plint.domain.matching.dto.JobPostReportRequest;
+import com.plint.domain.matching.dto.JobPostReportResponse;
+import com.plint.domain.matching.repository.JobPostReportRepository;
+import com.plint.domain.matching.repository.JobPostReportRepository.Target;
+import com.plint.domain.matching.repository.JobPostRepository;
+import com.plint.global.error.BusinessException;
+import com.plint.global.error.ErrorCode;
+
+/**
+ * 모집 공고 신고 (MAT-26). 로그인한 사람 누구나, 한 공고에 한 번만. 우리 팀 공고는 신고할 수 없음.
+ * 신고한 사실은 공고 팀에 알리지 않음
+ */
+@Service
+@RequiredArgsConstructor
+public class JobPostReportService {
+
+    static final int REASON_LIMIT = 500;
+    private static final String DRAFT = "DRAFT";
+
+    private final JobPostRepository jobPostRepository;
+    private final JobPostReportRepository jobPostReportRepository;
+
+    @Transactional
+    public JobPostReportResponse report(Long userId, Long postId, JobPostReportRequest request) {
+        String reason = request == null || request.reason() == null || request.reason().isBlank()
+                ? null : request.reason().strip();
+        if (reason != null && reason.length() > REASON_LIMIT) {
+            throw new BusinessException(ErrorCode.COMMON_400_VALIDATION,
+                    "신고 사유는 %d자까지 쓸 수 있습니다.".formatted(REASON_LIMIT));
+        }
+        Target target = jobPostReportRepository.findTarget(postId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.MATCH_404_POST_NOT_FOUND));
+        boolean member = jobPostRepository.isActiveMember(userId, target.teamId());
+        // 임시 저장한 공고는 팀 밖에는 없는 공고 (상세 조회와 같게)
+        if (DRAFT.equals(target.status()) && !member) {
+            throw new BusinessException(ErrorCode.MATCH_404_POST_NOT_FOUND);
+        }
+        if (member) {
+            throw new BusinessException(ErrorCode.MATCH_403_OWN_POST_REPORT);
+        }
+        Long reportId = jobPostReportRepository.insert(postId, userId, reason)
+                .orElseThrow(() -> new BusinessException(ErrorCode.MATCH_409_ALREADY_REPORTED));
+        return new JobPostReportResponse(reportId);
+    }
+}
