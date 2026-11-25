@@ -27,7 +27,7 @@ import com.plint.global.util.KstTime;
 public class HomeStatsService {
 
     // 하루 새 이슈가 이만큼 이상이면 "이슈 많은 날"
-    static final int BUSY_THRESHOLD = 3;
+    static final int BUSY_THRESHOLD = 10;
 
     private final HomeStatsRepository homeStatsRepository;
     private final TeamPermission teamPermission;
