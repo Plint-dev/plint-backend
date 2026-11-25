@@ -13,6 +13,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
+import com.plint.domain.ai.service.AiJobProgress;
 import com.plint.domain.ai.entity.AiJob;
 import com.plint.domain.ai.repository.AiJobRepository;
 import com.plint.domain.ai.service.AiJobLauncher;
@@ -64,6 +65,7 @@ public class VersionMatchWorker {
     private final NotificationRepository notificationRepository;
     private final AiJobLauncher aiJobLauncher;
     private final TransactionTemplate transactionTemplate;
+    private final AiJobProgress aiJobProgress;
     private final ObjectMapper objectMapper;
 
     /**
@@ -89,11 +91,14 @@ public class VersionMatchWorker {
                     .filter(chunk -> changedSeqs.contains(chunk.seq()))
                     .toList();
 
+            // 진행률: 준비 10 → 바뀐 문단 추출 ~60 → 임베딩 70 → 짝 판정 90 → 끝 100
+            aiJobProgress.update(jobId, 10);
             failedMessage = EXTRACT_FAILED;
             List<Extracted> extracted = changed.isEmpty() ? List.of()
-                    : requirementExtractor.extract(changed, target.title());
+                    : requirementExtractor.extract(changed, target.title(), aiJobProgress.range(jobId, 10, 60));
             List<float[]> embeddings = extracted.isEmpty() ? List.of()
                     : embeddingClient.embed(extracted.stream().map(Extracted::text).toList());
+            aiJobProgress.update(jobId, 70);
 
             failedMessage = MATCH_FAILED;
             List<Revision> pool = carry.oldPool();
@@ -109,6 +114,7 @@ public class VersionMatchWorker {
                             pool.get(pair.oldIndex()).text(), extracted.get(pair.newIndex()).text()))
                     .toList());
 
+            aiJobProgress.update(jobId, 90);
             Matched matched = new Matched(carry.carried(), pool, extracted, embeddings, pairing, middle, verdicts);
             transactionTemplate.executeWithoutResult(status -> save(jobId, target, matched));
         } catch (RuntimeException e) {

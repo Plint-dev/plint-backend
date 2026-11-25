@@ -18,6 +18,7 @@ import com.plint.domain.document.repository.DocumentChunkRepository;
 import com.plint.domain.document.repository.DocumentVersionRepository;
 import com.plint.domain.document.service.DocumentAnalyzeService.DocumentAnalyzeRequested;
 import com.plint.domain.document.service.DocumentSegmenter.Segmented;
+import com.plint.domain.ai.service.AiJobProgress;
 import com.plint.domain.issue.service.AiIssueCreator;
 import com.plint.domain.project.repository.ProjectRepository;
 import com.plint.domain.requirement.repository.ConflictCandidateRepository;
@@ -55,6 +56,7 @@ public class DocumentAnalyzeWorker {
     private final ConflictCandidateRepository conflictCandidateRepository;
     private final ConflictJudge conflictJudge;
     private final AiIssueCreator aiIssueCreator;
+    private final AiJobProgress aiJobProgress;
     private final TransactionTemplate transactionTemplate;
     private final AiJobLauncher aiJobLauncher;
     private final ObjectMapper objectMapper;
@@ -71,22 +73,28 @@ public class DocumentAnalyzeWorker {
             transactionTemplate.executeWithoutResult(status -> job(jobId).start());
             Segmenting segmenting = transactionTemplate.execute(status -> segment(job(jobId)));
             Long versionId = segmenting.versionId();
+            // 진행률: 문단 나누기 5 → 요구사항 추출 ~50 → 임베딩 60 → 후보 65 → 충돌 판정 ~95 → 끝 100
+            aiJobProgress.update(jobId, 5);
 
             failedMessage = EXTRACT_FAILED;
             List<Extracted> requirements = requirementExtractor.extract(
-                    documentChunkRepository.findWithSentences(versionId), segmenting.documentTitle());
+                    documentChunkRepository.findWithSentences(versionId), segmenting.documentTitle(),
+                    aiJobProgress.range(jobId, 5, 50));
 
             failedMessage = EMBED_FAILED;
             List<float[]> embeddings = embeddingClient.embed(requirements.stream().map(Extracted::text).toList());
 
             transactionTemplate.executeWithoutResult(status -> requirementWriteRepository.replaceAiExtracted(
                     job(jobId).getProjectId(), versionId, requirements, embeddings));
+            aiJobProgress.update(jobId, 60);
 
             failedMessage = CANDIDATE_FAILED;
             Integer candidates = transactionTemplate.execute(status -> conflictCandidateRepository.replace(versionId));
+            aiJobProgress.update(jobId, 65);
 
             failedMessage = JUDGE_FAILED;
-            List<Judgment> judgments = conflictJudge.judge(conflictCandidateRepository.findPairs(versionId));
+            List<Judgment> judgments = conflictJudge.judge(conflictCandidateRepository.findPairs(versionId),
+                    aiJobProgress.range(jobId, 65, 95));
             long conflicts = judgments.stream().filter(judgment -> !"NONE".equals(judgment.verdict())).count();
             log.info("충돌 판정: versionId={} requirements={} candidates={} judged={} conflicts={}",
                     versionId, requirements.size(), candidates, judgments.size(), conflicts);

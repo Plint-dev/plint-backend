@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.plint.domain.ai.service.AiJobProgress;
 import com.plint.domain.ai.entity.AiJob;
 import com.plint.domain.ai.repository.AiJobRepository;
 import com.plint.domain.ai.service.AiJobLauncher;
@@ -47,6 +48,7 @@ public class ReverifyWorker {
     private final ConflictCandidateRepository conflictCandidateRepository;
     private final ConflictJudge conflictJudge;
     private final AiIssueCreator aiIssueCreator;
+    private final AiJobProgress aiJobProgress;
     private final NotificationRepository notificationRepository;
     private final TeamRuleService teamRuleService;
     private final AiJobLauncher aiJobLauncher;
@@ -71,8 +73,11 @@ public class ReverifyWorker {
                 return new Target(version.getProjectId(), version.getId(), changed.size(), candidates);
             });
 
+            // 진행률: 바뀐 문장 후보 10 → 충돌 판정 ~90 → 이슈 · 규칙 재검사 끝 100
+            aiJobProgress.update(jobId, 10);
             List<Judgment> judgments = target.candidates() == 0 ? List.of()
-                    : conflictJudge.judge(conflictCandidateRepository.findPairs(target.versionId()));
+                    : conflictJudge.judge(conflictCandidateRepository.findPairs(target.versionId()),
+                            aiJobProgress.range(jobId, 10, 90));
 
             transactionTemplate.executeWithoutResult(status -> {
                 conflictCandidateRepository.saveJudgments(judgments);

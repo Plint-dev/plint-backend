@@ -63,6 +63,15 @@ public class RequirementExtractor {
      * @param documentTitle 섹션 경로 맨 앞에 붙은 기획서 제목 (프로젝트 이름)
      */
     public List<Extracted> extract(List<StoredChunk> chunks, String documentTitle) {
+        return extract(chunks, documentTitle, ratio -> {
+        });
+    }
+
+    /**
+     * @param onProgress 문단 묶음이 끝날 때마다 끝난 비율(0~1)
+     */
+    public List<Extracted> extract(List<StoredChunk> chunks, String documentTitle,
+                                   java.util.function.DoubleConsumer onProgress) {
         List<StoredChunk> targets = chunks.stream().filter(chunk -> !chunk.sentences().isEmpty()).toList();
         Semaphore permits = new Semaphore(concurrency);
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -77,9 +86,11 @@ public class RequirementExtractor {
                     }))
                     .toList();
             List<Extracted> result = new ArrayList<>();
+            int done = 0;
             for (Future<List<Extracted>> future : futures) {
                 try {
                     result.addAll(future.get());
+                    onProgress.accept((double) ++done / futures.size());
                 } catch (ExecutionException e) {
                     futures.forEach(other -> other.cancel(true));
                     throw e.getCause() instanceof RuntimeException runtime
