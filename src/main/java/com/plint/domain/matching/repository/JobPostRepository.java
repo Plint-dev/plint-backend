@@ -5,7 +5,7 @@ import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -52,7 +52,7 @@ public class JobPostRepository {
     }
 
     public record Post(Long postId, Long teamId, String teamName, Fields fields, String status,
-                       LocalDateTime createdAt, List<PostRole> roles) {
+                       OffsetDateTime createdAt, List<PostRole> roles) {
     }
 
     public Long insert(Long teamId, Fields fields, String status) {
@@ -283,7 +283,7 @@ public class JobPostRepository {
                 }),
                 rs.getBoolean("has_interview"), date(rs, "deadline"));
         return new Post(rs.getLong("job_post_id"), rs.getLong("team_id"), rs.getString("team_name"), fields,
-                rs.getString("status"), rs.getTimestamp("created_at").toLocalDateTime(), List.of());
+                rs.getString("status"), rs.getObject("created_at", OffsetDateTime.class), List.of());
     }
 
     private static LocalDate date(ResultSet rs, String column) throws SQLException {

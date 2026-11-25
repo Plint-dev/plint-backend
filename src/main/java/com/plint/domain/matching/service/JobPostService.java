@@ -172,7 +172,8 @@ public class JobPostService {
                     return new JobPostListResponse.Item(post.postId(), fields.title(), post.teamName(), post.roles(), fields.stage(),
                             fields.workType(), fields.hoursPerWeek(), period(fields), fields.skills(),
                             new JobPostListResponse.Match(item.matched(), JobPostMatch.TOTAL), fields.deadline(),
-                            applied.contains(post.postId()));
+                            applied.contains(post.postId()),
+                            post.createdAt().atZoneSameInstant(KstTime.ZONE).toOffsetDateTime());
                 })
                 .toList();
         return new JobPostListResponse(items, query.page(), query.size(), total,

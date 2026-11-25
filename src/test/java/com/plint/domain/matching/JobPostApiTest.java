@@ -261,6 +261,8 @@ class JobPostApiTest {
         jdbcTemplate.update("UPDATE job_posts SET deadline = ? WHERE job_post_id = ?", today().minusDays(1), expired);
         long closed = postIdIn(team(owner, "마감랩"), body("QA", 10, "ONLINE", true));
         update(owner, closed, "{\"status\": \"CLOSED\"}").andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE job_posts SET created_at = CAST(? AS timestamp) AT TIME ZONE 'Asia/Seoul' WHERE job_post_id = ?",
+                "2026-11-02 09:00:00", best);
 
         list(seeker, "")
                 .andExpect(status().isOk())
@@ -268,6 +270,7 @@ class JobPostApiTest {
                 .andExpect(jsonPath("$.data.items[0].teamName").value("그로서리랩"))
                 .andExpect(jsonPath("$.data.items[0].match.matched").value(4))
                 .andExpect(jsonPath("$.data.items[0].match.total").value(4))
+                .andExpect(jsonPath("$.data.items[0].createdAt").value("2026-11-02T09:00:00+09:00"))
                 .andExpect(jsonPath("$.data.items[1].match.matched").value(2))
                 .andExpect(jsonPath("$.data.totalElements").value(2));
 
