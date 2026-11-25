@@ -64,6 +64,7 @@ public enum ErrorCode {
     INVITE_503_MAIL_SEND_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "초대 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요."),
     PROJECT_404_NOT_FOUND(HttpStatus.NOT_FOUND, "프로젝트를 찾을 수 없습니다."),
     PROJECT_400_NAME_MISMATCH(HttpStatus.BAD_REQUEST, "프로젝트 이름이 일치하지 않습니다."),
+    PROJECT_409_NAME_DUPLICATED(HttpStatus.CONFLICT, "이미 있는 프로젝트 이름입니다."),
     PROJECT_409_HIDDEN(HttpStatus.CONFLICT, "숨긴 프로젝트는 숨김 해제 전까지 바꿀 수 없습니다."),
     PROJECT_409_ALREADY_HIDDEN(HttpStatus.CONFLICT, "이미 숨긴 프로젝트입니다."),
     PROJECT_409_NOT_HIDDEN(HttpStatus.CONFLICT, "이미 숨김을 해제한 프로젝트입니다."),
