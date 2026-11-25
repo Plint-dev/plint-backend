@@ -41,6 +41,10 @@ public class ProjectCreateService {
     public ProjectCreateResponse create(Long userId, Long teamId, String name, MultipartFile file, String text) {
         teamPermission.requireAdminWithAnyJob(userId, teamId, Job.PLANNER);
         String projectName = validateName(name);
+        // 이름이 같으면 어느 프로젝트인지 구분하기 어려워 막음 (TC-18)
+        if (projectRepository.existsNameInTeam(teamId, projectName)) {
+            throw new BusinessException(ErrorCode.PROJECT_409_NAME_DUPLICATED);
+        }
         // 거를 PDF는 프로젝트를 만들기 전에 거름
         Extraction extraction = documentExtractor.extract(file, text);
 

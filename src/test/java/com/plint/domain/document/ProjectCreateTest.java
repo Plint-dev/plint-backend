@@ -200,6 +200,29 @@ class ProjectCreateTest {
         create(owner, "가".repeat(101), null, "글").andExpect(status().isBadRequest());
     }
 
+    @Test
+    void 같은_팀에_같은_이름의_프로젝트는_만들_수_없다() throws Exception {
+        create(owner, "새벽배송 앱", null, "글").andExpect(status().isCreated());
+
+        // 앞뒤 공백 · 대소문자만 다른 이름도 같은 이름
+        create(owner, "  새벽배송 앱 ", null, "글")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PROJECT_409_NAME_DUPLICATED"));
+        create(owner, "Dawn", null, "글").andExpect(status().isCreated());
+        create(owner, "dawn", null, "글").andExpect(status().isConflict());
+    }
+
+    @Test
+    void 숨긴_프로젝트와_이름이_같아도_막고_삭제한_프로젝트와는_같아도_된다() throws Exception {
+        long hidden = data(create(owner, "숨긴 앱", null, "글").andExpect(status().isCreated())).get("projectId").asLong();
+        long deleted = data(create(owner, "지운 앱", null, "글").andExpect(status().isCreated())).get("projectId").asLong();
+        jdbcTemplate.update("UPDATE projects SET hidden_at = now() WHERE project_id = ?", hidden);
+        jdbcTemplate.update("UPDATE projects SET deleted_at = now() WHERE project_id = ?", deleted);
+
+        create(owner, "숨긴 앱", null, "글").andExpect(status().isConflict());
+        create(owner, "지운 앱", null, "글").andExpect(status().isCreated());
+    }
+
     // text가 null이면 글자 없는 페이지 (스캔본처럼)
     private MockMultipartFile pdf(String text) throws Exception {
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
