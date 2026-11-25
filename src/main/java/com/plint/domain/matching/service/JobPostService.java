@@ -189,7 +189,8 @@ public class JobPostService {
     @Transactional(readOnly = true)
     public JobPostDetailResponse detail(Long userId, Long postId) {
         Post post = jobPostRepository.find(postId).orElseThrow(JobPostService::notFound);
-        if (DRAFT.equals(post.status()) && !jobPostRepository.isActiveMember(userId, post.teamId())) {
+        boolean myTeamPost = jobPostRepository.isActiveMember(userId, post.teamId());
+        if (DRAFT.equals(post.status()) && !myTeamPost) {
             throw notFound();
         }
         Fields fields = post.fields();
@@ -197,7 +198,7 @@ public class JobPostService {
         return new JobPostDetailResponse(post.postId(), post.teamName(), fields.intro(), post.roles(), fields.stage(),
                 fields.workType(), fields.hoursPerWeek(), period(fields), fields.skills(), fields.questions(),
                 fields.hasInterview(), fields.deadline(), post.status(), match,
-                !jobPostRepository.appliedPostIds(userId, List.of(postId)).isEmpty());
+                !jobPostRepository.appliedPostIds(userId, List.of(postId)).isEmpty(), myTeamPost);
     }
 
     // ---- MAT-05 수정 · 마감

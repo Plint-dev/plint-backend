@@ -124,7 +124,15 @@ class JobPostApiTest {
                 .andExpect(jsonPath("$.data.matchDetail.skills").value(true))
                 .andExpect(jsonPath("$.data.matchDetail.hours").value(true))
                 .andExpect(jsonPath("$.data.matchDetail.workType").value(true))
-                .andExpect(jsonPath("$.data.applied").value(false));
+                .andExpect(jsonPath("$.data.applied").value(false))
+                .andExpect(jsonPath("$.data.isMyTeamPost").value(false))
+                .andExpect(jsonPath("$.data.myTeamPost").doesNotExist());
+        // 팀 멤버에게는 우리 팀 공고
+        perform(get("/api/v1/job-posts/" + postId), admin)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isMyTeamPost").value(true));
+        perform(get("/api/v1/job-posts/" + postId), owner)
+                .andExpect(jsonPath("$.data.isMyTeamPost").value(true));
 
         // 지원하면 applied, 지원자 수에 잡힘
         long roleId = jdbcTemplate.queryForObject("SELECT job_post_role_id FROM job_post_roles WHERE job_post_id = ?",
@@ -149,7 +157,8 @@ class JobPostApiTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("DRAFT"))).get("postId").asLong();
         perform(get("/api/v1/job-posts/" + draft), admin).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("DRAFT"));
+                .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.isMyTeamPost").value(true));
         perform(get("/api/v1/job-posts/" + draft), seeker).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("MATCH_404_POST_NOT_FOUND"));
         perform(get("/api/v1/teams/" + teamId + "/job-posts"), seeker).andExpect(status().isForbidden());

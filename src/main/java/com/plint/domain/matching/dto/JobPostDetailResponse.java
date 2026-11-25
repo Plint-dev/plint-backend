@@ -6,8 +6,9 @@ import java.util.List;
 /**
  * 모집 공고 상세 (MAT-04)
  *
- * @param status      DRAFT / OPEN / CLOSED
- * @param matchDetail 조건별로 내 프로필과 맞는지
+ * @param status       DRAFT / OPEN / CLOSED
+ * @param matchDetail  조건별로 내 프로필과 맞는지
+ * @param isMyTeamPost 요청한 사람이 이 공고 팀의 멤버인지 (true면 지원 · 신고 버튼을 숨김)
  */
 public record JobPostDetailResponse(
         Long postId,
@@ -24,7 +25,8 @@ public record JobPostDetailResponse(
         LocalDate deadline,
         String status,
         MatchDetail matchDetail,
-        boolean applied
+        boolean applied,
+        boolean isMyTeamPost
 ) {
 
     public record MatchDetail(boolean role, boolean skills, boolean hours, boolean workType) {
