@@ -91,10 +91,12 @@ class HomeStatsTest {
 
     @Test
     void 이번_주_팀_전체_새_이슈와_프로젝트의_새_이슈_해결_수를_날짜별로_준다() throws Exception {
-        // 월요일: 프로젝트 2건 + 다른 프로젝트 1건 → 팀 3건(이슈 많은 날)
+        // 월요일: 프로젝트 2건 + 다른 프로젝트 8건 → 팀 10건(이슈 많은 날)
         issue(projectId, "DISCUSSION", "2026-11-09 10:00+09", null);
         issue(projectId, "DISCUSSION", "2026-11-09 23:30+09", null);
-        issue(otherProjectId, "DISCUSSION", "2026-11-09 11:00+09", null);
+        for (int i = 0; i < 8; i++) {
+            issue(otherProjectId, "DISCUSSION", "2026-11-09 11:00+09", null);
+        }
         // 수요일에 생겨 금요일에 결정됨
         long decided = issue(projectId, "APPLIED", "2026-11-11 09:00+09", "2026-11-13 15:00+09");
         jdbcTemplate.update("""
@@ -110,13 +112,13 @@ class HomeStatsTest {
                 .andExpect(jsonPath("$.data.weekStart").value("2026-11-09"))
                 .andExpect(jsonPath("$.data.weekEnd").value("2026-11-15"))
                 .andExpect(jsonPath("$.data.team.days.length()").value(7))
-                .andExpect(jsonPath("$.data.team.days[0].created").value(3))
+                .andExpect(jsonPath("$.data.team.days[0].created").value(10))
                 .andExpect(jsonPath("$.data.team.days[0].busy").value(true))
                 .andExpect(jsonPath("$.data.team.days[2].created").value(1))
                 .andExpect(jsonPath("$.data.team.days[2].busy").value(false))
-                .andExpect(jsonPath("$.data.team.total").value(4))
+                .andExpect(jsonPath("$.data.team.total").value(11))
                 .andExpect(jsonPath("$.data.team.previousTotal").value(1))
-                .andExpect(jsonPath("$.data.team.busyThreshold").value(3))
+                .andExpect(jsonPath("$.data.team.busyThreshold").value(10))
                 .andExpect(jsonPath("$.data.project.days[0].created").value(2))
                 .andExpect(jsonPath("$.data.project.days[4].resolved").value(1))
                 .andExpect(jsonPath("$.data.project.createdTotal").value(3))
