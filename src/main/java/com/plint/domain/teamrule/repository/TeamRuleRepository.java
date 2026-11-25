@@ -10,6 +10,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import com.plint.domain.teamrule.dto.RecheckStatusResponse;
+
 /**
  * 팀 규칙 · 규칙 위반 이슈
  */
@@ -167,6 +169,43 @@ public class TeamRuleRepository {
                 .param("ruleId", ruleId)
                 .query((rs, rowNum) -> new OpenViolation(rs.getLong("issue_id"), rs.getLong("project_id"),
                         rs.getObject("assignee_id", Long.class)))
+                .list();
+    }
+
+    /**
+     * 규칙을 고치거나 끄거나 지우면 그 규칙의 열린 위반 이슈를 닫음 (RULE_CHANGED). 다시 켜거나 고친 문장으로 재검사하면 새로 만듦
+     */
+    public int closeOpenViolations(Long ruleId) {
+        return jdbcClient.sql("""
+                        UPDATE issues SET status = 'CLOSED', close_reason = 'RULE_CHANGED', updated_at = now()
+                        WHERE team_rule_id = :ruleId AND status IN %s
+                        """.formatted(OPEN))
+                .param("ruleId", ruleId)
+                .update();
+    }
+
+    /**
+     * 재검사 작업 상태와 그 작업이 만든 위반 이슈 수. jobIds가 비면 진행 중(QUEUED · RUNNING)인 작업만. 팀 프로젝트의 작업만 돌려줌
+     */
+    public List<RecheckStatusResponse> rechecks(Long teamId, List<Long> jobIds) {
+        String filter = jobIds.isEmpty() ? "j.status IN ('QUEUED', 'RUNNING')" : "j.ai_job_id IN (:jobIds)";
+        var spec = jdbcClient.sql("""
+                        SELECT j.ai_job_id, j.project_id, j.target_id, j.status, j.error_message,
+                               (SELECT COUNT(*) FROM issues i
+                                WHERE i.team_rule_id = j.target_id AND i.project_id = j.project_id
+                                  AND i.created_at >= j.created_at
+                                  AND (j.finished_at IS NULL OR i.created_at <= j.finished_at)) AS issue_count
+                        FROM ai_jobs j JOIN projects p ON p.project_id = j.project_id
+                        WHERE p.team_id = :teamId AND j.kind = 'RULE_RECHECK' AND %s
+                        ORDER BY j.ai_job_id
+                        """.formatted(filter))
+                .param("teamId", teamId);
+        if (!jobIds.isEmpty()) {
+            spec = spec.param("jobIds", jobIds);
+        }
+        return spec.query((rs, rowNum) -> new RecheckStatusResponse(rs.getLong("ai_job_id"), rs.getLong("project_id"),
+                        rs.getObject("target_id", Long.class), rs.getString("status"), rs.getString("error_message"),
+                        rs.getInt("issue_count")))
                 .list();
     }
 
