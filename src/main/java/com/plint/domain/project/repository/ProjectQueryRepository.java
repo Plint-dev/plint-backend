@@ -76,17 +76,6 @@ public class ProjectQueryRepository {
                 .single();
     }
 
-    public String findOwnerName(Long teamId) {
-        return jdbcClient.sql("""
-                        SELECT u.name FROM team_members tm JOIN users u ON u.user_id = tm.user_id
-                        WHERE tm.team_id = :teamId AND tm.is_owner
-                        """)
-                .param("teamId", teamId)
-                .query(String.class)
-                .optional()
-                .orElse(null);
-    }
-
     public int countUnreadDecisionNotices(Long userId, Long teamId) {
         return jdbcClient.sql("""
                         SELECT COUNT(*) FROM notifications

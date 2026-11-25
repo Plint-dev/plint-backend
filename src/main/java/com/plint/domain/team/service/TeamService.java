@@ -57,7 +57,11 @@ public class TeamService {
 
         String emailDomain = TeamEmailDomain.normalize(request.emailDomain());
 
-        Team team = teamRepository.save(new Team(name, emailDomain));
+        Team team = new Team(name, emailDomain);
+        if (!name.equals(defaultName(user.getName()))) {
+            team.markNamed();
+        }
+        team = teamRepository.save(team);
         TeamMember owner = teamMemberRepository.save(
                 TeamMember.owner(team.getId(), userId, jobs, LocalDateTime.now()));
         TeamCreateNext next = request.next() == null ? TeamCreateNext.UPLOAD_DOCUMENT : request.next();
@@ -90,6 +94,10 @@ public class TeamService {
                 throw new BusinessException(ErrorCode.COMMON_400_VALIDATION, "팀 이름은 1~50자로 써 주세요.");
             }
             team.rename(trimmed);
+            String ownerName = userRepository.findById(userId).map(User::getName).orElse(null);
+            if (ownerName == null || !trimmed.equals(defaultName(ownerName))) {
+                team.markNamed();
+            }
         }
         if (Boolean.TRUE.equals(removeLogo)) {
             team.removeLogo();

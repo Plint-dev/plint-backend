@@ -1,5 +1,7 @@
 package com.plint.domain.team.entity;
 
+import java.time.LocalDateTime;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -38,6 +40,11 @@ public class Team extends BaseCreatedTimeEntity {
      */
     private String emailDomain;
 
+    /**
+     * 기본 이름("이름의 팀")에서 처음 바꾼 때. 한 번 정하면 되돌려도 시작하기의 팀 이름 단계는 끝난 것 (TC-5)
+     */
+    private LocalDateTime namedAt;
+
     public Team(String name, String emailDomain) {
         this.name = name;
         this.emailDomain = emailDomain;
@@ -45,6 +52,19 @@ public class Team extends BaseCreatedTimeEntity {
 
     public void rename(String name) {
         this.name = name;
+    }
+
+    /**
+     * 기본 이름이 아닌 이름을 처음 정했을 때만 기록
+     */
+    public void markNamed() {
+        if (namedAt == null) {
+            namedAt = LocalDateTime.now();
+        }
+    }
+
+    public boolean isNamed() {
+        return namedAt != null;
     }
 
     public void removeLogo() {
