@@ -72,12 +72,11 @@ public class JobPostController {
                                                  @RequestParam(required = false) List<String> roles,
                                                  @RequestParam(required = false) List<String> skills,
                                                  @RequestParam(required = false) String workType,
-                                                 @RequestParam(required = false) String stage,
                                                  @RequestParam(required = false) String sort,
                                                  @RequestParam(defaultValue = "1") int page,
                                                  @RequestParam(defaultValue = "10") int size) {
         return ApiResponse.success(jobPostService.list(loginUser.id(),
-                new ListQuery(roles, skills, workType, stage, sort, page, size)));
+                new ListQuery(roles, skills, workType, sort, page, size)));
     }
 
     @ApiErrors({ErrorCode.MATCH_404_POST_NOT_FOUND})

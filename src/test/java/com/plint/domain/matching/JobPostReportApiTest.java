@@ -182,10 +182,10 @@ class JobPostReportApiTest {
         LocalDate today = LocalDate.now(KstTime.ZONE);
         String body = """
                 {"roles": [{"role": "QA", "headcount": 1}], "title": "QA 팀원 모집", "intro": "기획을 함께 검수할 사람을 찾아요.",
-                 "stage": "PLANNING", "periodStart": "%s", "periodEnd": "%s", "hoursPerWeek": 10,
+                 "periodStart": "2027-01", "periodEnd": "2027-04",
                  "workType": "ONLINE", "skills": ["테스트 설계"], "hasInterview": false,
                  "deadline": "%s", "publish": %s}
-                """.formatted(today.plusDays(10), today.plusDays(40), today.plusDays(5), publish);
+                """.formatted(today.plusDays(5), publish);
         return data(perform(post("/api/v1/teams/" + teamId + "/job-posts").contentType(MediaType.APPLICATION_JSON)
                 .content(body), owner).andExpect(status().isCreated())).get("postId").asLong();
     }
