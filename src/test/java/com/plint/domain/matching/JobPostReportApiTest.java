@@ -181,15 +181,11 @@ class JobPostReportApiTest {
     private long postId(boolean publish) throws Exception {
         LocalDate today = LocalDate.now(KstTime.ZONE);
         String body = """
-                {"roles": [{"role": "QA", "headcount": 1}], "intro": "기획을 함께 검수할 사람을 찾아요.",
+                {"roles": [{"role": "QA", "headcount": 1}], "title": "QA 팀원 모집", "intro": "기획을 함께 검수할 사람을 찾아요.",
                  "stage": "PLANNING", "periodStart": "%s", "periodEnd": "%s", "hoursPerWeek": 10,
                  "workType": "ONLINE", "skills": ["테스트 설계"], "hasInterview": false,
                  "deadline": "%s", "publish": %s}
                 """.formatted(today.plusDays(10), today.plusDays(40), today.plusDays(5), publish);
-        if (publish) {
-            // 팀당 게시 중 공고는 하나라 앞서 올린 공고는 마감
-            jdbcTemplate.update("UPDATE job_posts SET status = 'CLOSED' WHERE team_id = ? AND status = 'OPEN'", teamId);
-        }
         return data(perform(post("/api/v1/teams/" + teamId + "/job-posts").contentType(MediaType.APPLICATION_JSON)
                 .content(body), owner).andExpect(status().isCreated())).get("postId").asLong();
     }

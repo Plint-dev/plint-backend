@@ -99,7 +99,7 @@ class ApplicationApiTest {
                 """, applicant.getId());
         postId = data(perform(post("/api/v1/teams/" + teamId + "/job-posts").contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"roles": [{"role": "QA", "headcount": 1}, {"role": "BACKEND", "headcount": 1}],
+                        {"roles": [{"role": "QA", "headcount": 1}, {"role": "BACKEND", "headcount": 1}], "title": "QA · 백엔드 모집",
                          "intro": "기획을 함께 검수할 QA를 찾아요.", "stage": "PLANNING",
                          "periodStart": "%s", "periodEnd": "%s", "hoursPerWeek": 10, "workType": "ONLINE",
                          "skills": ["테스트 설계"], "questions": ["가장 기억에 남는 버그를 알려주세요."], "hasInterview": true,
@@ -149,6 +149,7 @@ class ApplicationApiTest {
         perform(get("/api/v1/me/applications"), applicant)
                 .andExpect(jsonPath("$.data[0].applicationId").value(draftId))
                 .andExpect(jsonPath("$.data[0].teamName").value("그로서리랩"))
+                .andExpect(jsonPath("$.data[0].title").value("QA · 백엔드 모집"))
                 .andExpect(jsonPath("$.data[0].role").value("QA"))
                 .andExpect(jsonPath("$.data[0].status").value("APPLIED"))
                 .andExpect(jsonPath("$.data[0].action").doesNotExist());
