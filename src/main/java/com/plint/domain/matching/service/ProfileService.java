@@ -39,7 +39,6 @@ public class ProfileService {
     private static final Set<String> WORK_TYPES = Set.of("ONLINE", "OFFLINE", "BOTH");
     private static final int MAX_SKILLS = 20;
     private static final int SKILL_LIMIT = 50;
-    private static final int HOURS_LIMIT = 100;
     private static final int URL_LIMIT = 500;
     private static final int MAX_REDIRECT_LENGTH = 300;
     // 지원용 프로필 최대 개수 · 이름 길이
@@ -174,15 +173,11 @@ public class ProfileService {
         if (skills.size() > MAX_SKILLS) {
             throw invalid("기술은 %d개까지 넣을 수 있습니다.".formatted(MAX_SKILLS));
         }
-        String hours = blankToNull(request.availableHours());
-        if (hours != null && hours.length() > HOURS_LIMIT) {
-            throw invalid("가능 시간은 %d자까지 쓸 수 있습니다.".formatted(HOURS_LIMIT));
-        }
         String workType = blankToNull(request.workType());
         if (workType != null && !WORK_TYPES.contains(workType)) {
             throw invalid("진행 방식 값이 올바르지 않습니다: " + workType);
         }
-        return new ProfileRequest(List.copyOf(roles), List.copyOf(skills), hours, workType,
+        return new ProfileRequest(List.copyOf(roles), List.copyOf(skills), workType,
                 url(request.portfolioUrl(), "포트폴리오"), url(request.githubUrl(), "GitHub"));
     }
 

@@ -26,7 +26,7 @@ public class ProfileRepository {
     private final JdbcClient jdbcClient;
 
     private static final String PROFILE_COLUMNS = """
-            p.profile_id, p.title, p.is_default, p.roles, p.skills, p.available_hours, p.work_type, p.portfolio_url,
+            p.profile_id, p.title, p.is_default, p.roles, p.skills, p.work_type, p.portfolio_url,
             CASE WHEN u.github_connected THEN u.github_url ELSE p.github_url END AS github_url, p.updated_at""";
 
     /**
@@ -42,7 +42,7 @@ public class ProfileRepository {
     public Optional<ProfileResponse> find(Long userId, Long profileId) {
         return jdbcClient.sql("""
                         SELECT u.name, u.email, u.github_login, u.github_connected, p.profile_id, p.roles, p.skills,
-                               p.available_hours, p.work_type, p.portfolio_url,
+                               p.work_type, p.portfolio_url,
                                CASE WHEN u.github_connected THEN u.github_url ELSE p.github_url END AS github_url
                         FROM users u
                         LEFT JOIN applicant_profiles p ON p.user_id = u.user_id
@@ -54,7 +54,7 @@ public class ProfileRepository {
                 .param("profileId", profileId)
                 .query((rs, rowNum) -> new ProfileResponse(rs.getObject("profile_id") != null, rs.getString("name"),
                         rs.getString("email"), strings(rs.getArray("roles")), strings(rs.getArray("skills")),
-                        rs.getString("available_hours"), rs.getString("work_type"), rs.getString("portfolio_url"),
+                        rs.getString("work_type"), rs.getString("portfolio_url"),
                         rs.getString("github_url"), rs.getString("github_login"), rs.getBoolean("github_connected")))
                 .optional();
     }
@@ -92,9 +92,9 @@ public class ProfileRepository {
 
     public Long insert(Long userId, String title, ProfileRequest profile, boolean isDefault) {
         return jdbcClient.sql("""
-                        INSERT INTO applicant_profiles (user_id, title, roles, skills, available_hours, work_type,
+                        INSERT INTO applicant_profiles (user_id, title, roles, skills, work_type,
                                                         portfolio_url, github_url, is_default, created_at, updated_at)
-                        VALUES (:userId, :title, :roles, :skills, :availableHours, :workType, :portfolioUrl, :githubUrl,
+                        VALUES (:userId, :title, :roles, :skills, :workType, :portfolioUrl, :githubUrl,
                                 :isDefault, now(), now())
                         RETURNING profile_id
                         """)
@@ -102,7 +102,6 @@ public class ProfileRepository {
                 .param("title", title)
                 .param("roles", profile.roles().toArray(String[]::new))
                 .param("skills", profile.skills().toArray(String[]::new))
-                .param("availableHours", profile.availableHours())
                 .param("workType", profile.workType())
                 .param("portfolioUrl", profile.portfolioUrl())
                 .param("githubUrl", profile.githubUrl())
@@ -117,7 +116,7 @@ public class ProfileRepository {
     public void update(Long profileId, String title, ProfileRequest profile) {
         jdbcClient.sql("""
                         UPDATE applicant_profiles SET title = COALESCE(:title, title), roles = :roles, skills = :skills,
-                                                      available_hours = :availableHours, work_type = :workType,
+                                                      work_type = :workType,
                                                       portfolio_url = :portfolioUrl, github_url = :githubUrl,
                                                       updated_at = now()
                         WHERE profile_id = :profileId
@@ -126,7 +125,6 @@ public class ProfileRepository {
                 .param("title", title)
                 .param("roles", profile.roles().toArray(String[]::new))
                 .param("skills", profile.skills().toArray(String[]::new))
-                .param("availableHours", profile.availableHours())
                 .param("workType", profile.workType())
                 .param("portfolioUrl", profile.portfolioUrl())
                 .param("githubUrl", profile.githubUrl())
@@ -166,7 +164,7 @@ public class ProfileRepository {
 
     private static ApplicantProfileResponse profile(ResultSet rs, int rowNum) throws SQLException {
         return new ApplicantProfileResponse(rs.getLong("profile_id"), rs.getString("title"), rs.getBoolean("is_default"),
-                strings(rs.getArray("roles")), strings(rs.getArray("skills")), rs.getString("available_hours"),
+                strings(rs.getArray("roles")), strings(rs.getArray("skills")),
                 rs.getString("work_type"), rs.getString("portfolio_url"), rs.getString("github_url"),
                 rs.getObject("updated_at", OffsetDateTime.class));
     }

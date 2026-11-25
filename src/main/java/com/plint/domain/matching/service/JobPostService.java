@@ -53,7 +53,6 @@ public class JobPostService {
     private static final String OPEN = "OPEN";
     private static final String CLOSED = "CLOSED";
     private static final Set<String> ROLES = Set.of("PLANNER", "FRONTEND", "BACKEND", "DESIGN", "QA");
-    private static final Set<String> STAGES = Set.of("PLANNING", "DEVELOPING", "PRE_LAUNCH");
     private static final Set<String> WORK_TYPES = Set.of("ONLINE", "OFFLINE", "BOTH");
     private static final Set<String> SORTS = Set.of("match", "deadline", "latest");
     private static final List<String> COUNTED = List.of("APPLIED", "DOC_PASSED", "INTERVIEW", "ACCEPTED", "REJECTED");
@@ -72,8 +71,8 @@ public class JobPostService {
         }
         String status = request.publish() ? OPEN : DRAFT;
         Map<String, Integer> roles = roles(request.roles());
-        Fields fields = new Fields(blankToNull(request.title()), trim(request.intro()), blankToNull(request.stage()), request.periodStart(),
-                request.periodEnd(), request.hoursPerWeek(), blankToNull(request.workType()), skills(request.skills()), questions(request.questions()),
+        Fields fields = new Fields(blankToNull(request.title()), trim(request.intro()), request.periodStart(),
+                request.periodEnd(), blankToNull(request.workType()), skills(request.skills()), questions(request.questions()),
                 Boolean.TRUE.equals(request.hasInterview()), request.deadline());
         validate(fields, roles, OPEN.equals(status), request.hasInterview() != null);
 
@@ -106,7 +105,7 @@ public class JobPostService {
      * @param skills 비우면 내 프로필 기술 (프로필도 비면 거르지 않음)
      * @param sort   match(기본) / deadline / latest
      */
-    public record ListQuery(List<String> roles, List<String> skills, String workType, String stage, String sort,
+    public record ListQuery(List<String> roles, List<String> skills, String workType, String sort,
                             int page, int size) {
     }
 
@@ -120,7 +119,6 @@ public class JobPostService {
             throw invalid("page는 1 이상, size는 1 ~ " + MAX_SIZE + "로 보내 주세요.");
         }
         checkOneOf(query.workType(), WORK_TYPES, "진행 방식");
-        checkOneOf(query.stage(), STAGES, "진행 단계");
         List<String> roleFilter = blankToEmpty(query.roles());
         roleFilter.forEach(role -> checkOneOf(role, ROLES, "역할"));
 
@@ -133,9 +131,6 @@ public class JobPostService {
         List<Scored> scored = new ArrayList<>();
         for (Post post : jobPostRepository.findOpen(LocalDate.now(KstTime.ZONE))) {
             Fields fields = post.fields();
-            if (query.stage() != null && !query.stage().isBlank() && !query.stage().equals(fields.stage())) {
-                continue;
-            }
             if (query.workType() != null && !query.workType().isBlank() && !query.workType().equals(fields.workType())
                     && !"BOTH".equals(fields.workType())) {
                 continue;
@@ -169,10 +164,11 @@ public class JobPostService {
                 .map(item -> {
                     Post post = item.post();
                     Fields fields = post.fields();
-                    return new JobPostListResponse.Item(post.postId(), fields.title(), post.teamName(), post.roles(), fields.stage(),
-                            fields.workType(), fields.hoursPerWeek(), period(fields), fields.skills(),
+                    return new JobPostListResponse.Item(post.postId(), fields.title(), post.teamName(), post.roles(),
+                            fields.workType(), period(fields), fields.skills(),
                             new JobPostListResponse.Match(item.matched(), JobPostMatch.TOTAL), fields.deadline(),
-                            applied.contains(post.postId()));
+                            applied.contains(post.postId()),
+                            post.createdAt().atZoneSameInstant(KstTime.ZONE).toOffsetDateTime());
                 })
                 .toList();
         return new JobPostListResponse(items, query.page(), query.size(), total,
@@ -193,8 +189,8 @@ public class JobPostService {
         }
         Fields fields = post.fields();
         MatchDetail match = JobPostMatch.detail(matchPost(post), jobPostRepository.profile(userId));
-        return new JobPostDetailResponse(post.postId(), fields.title(), post.teamName(), fields.intro(), post.roles(), fields.stage(),
-                fields.workType(), fields.hoursPerWeek(), period(fields), fields.skills(), fields.questions(),
+        return new JobPostDetailResponse(post.postId(), fields.title(), post.teamName(), fields.intro(), post.roles(),
+                fields.workType(), period(fields), fields.skills(), fields.questions(),
                 fields.hasInterview(), fields.deadline(), post.status(), match,
                 !jobPostRepository.appliedPostIds(userId, List.of(postId)).isEmpty(), myTeamPost);
     }
@@ -222,10 +218,8 @@ public class JobPostService {
         Fields fields = new Fields(
                 request.title() != null ? blankToNull(request.title()) : before.title(),
                 request.intro() != null ? trim(request.intro()) : before.intro(),
-                request.stage() != null ? blankToNull(request.stage()) : before.stage(),
-                request.periodStart() != null ? request.periodStart() : before.periodStart(),
-                request.periodEnd() != null ? request.periodEnd() : before.periodEnd(),
-                request.hoursPerWeek() != null ? request.hoursPerWeek() : before.hoursPerWeek(),
+                request.periodStartSent() ? request.periodStart() : before.periodStart(),
+                request.periodEndSent() ? request.periodEnd() : before.periodEnd(),
                 request.workType() != null ? blankToNull(request.workType()) : before.workType(),
                 request.skills() != null ? skills(request.skills()) : before.skills(),
                 request.questions() != null ? questions(request.questions()) : before.questions(),
@@ -291,14 +285,10 @@ public class JobPostService {
      * @param hasInterviewProvided 면접 여부를 보냈는지 (작성 시 필수)
      */
     private static void validate(Fields fields, Map<String, Integer> roles, boolean full, boolean hasInterviewProvided) {
-        checkOneOf(fields.stage(), STAGES, "진행 단계");
         checkOneOf(fields.workType(), WORK_TYPES, "진행 방식");
-        if (fields.hoursPerWeek() != null && (fields.hoursPerWeek() < 1 || fields.hoursPerWeek() > 168)) {
-            throw invalid("주당 시간은 1 ~ 168 사이로 입력해 주세요.");
-        }
         if (fields.periodStart() != null && fields.periodEnd() != null
                 && fields.periodStart().isAfter(fields.periodEnd())) {
-            throw invalid("진행 기간의 시작일이 종료일보다 늦습니다.");
+            throw invalid("진행 기간의 시작 달이 끝 달보다 늦습니다.");
         }
         if (fields.title() != null && fields.title().length() > TITLE_LIMIT) {
             throw invalid("공고 제목은 %d자까지 쓸 수 있습니다.".formatted(TITLE_LIMIT));
@@ -318,10 +308,9 @@ public class JobPostService {
         if (fields.intro() == null || fields.intro().isEmpty()) {
             throw invalid("소개를 입력해 주세요.");
         }
-        if (fields.stage() == null || fields.workType() == null || fields.hoursPerWeek() == null
-                || fields.periodStart() == null || fields.periodEnd() == null || fields.deadline() == null
-                || !hasInterviewProvided) {
-            throw invalid("진행 단계 · 기간 · 주당 시간 · 진행 방식 · 면접 여부 · 마감일을 모두 입력해 주세요.");
+        // 기간은 미정(null)이어도 올릴 수 있음
+        if (fields.workType() == null || fields.deadline() == null || !hasInterviewProvided) {
+            throw invalid("진행 방식 · 면접 여부 · 마감일을 모두 입력해 주세요.");
         }
         if (fields.skills().isEmpty()) {
             throw invalid("필요한 기술 스택을 최소 1개 이상 추가해 주세요.");
@@ -398,7 +387,7 @@ public class JobPostService {
 
     private static JobPostMatch.Post matchPost(Post post) {
         return new JobPostMatch.Post(post.roles().stream().map(PostRole::role).toList(), post.fields().skills(),
-                post.fields().hoursPerWeek(), post.fields().workType());
+                post.fields().workType());
     }
 
     private static List<RoleCount> roleCounts(Post post) {

@@ -23,7 +23,7 @@ public record ApplicationDetailResponse(
         OffsetDateTime appliedAt
 ) {
 
-    public record Profile(String name, String email, List<String> roles, List<String> skills, String availableHours,
+    public record Profile(String name, String email, List<String> roles, List<String> skills,
                           String workType, String portfolioUrl, String githubUrl) {
     }
 

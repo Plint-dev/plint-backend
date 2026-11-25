@@ -14,7 +14,6 @@ public record ProfileResponse(
         String email,
         List<String> roles,
         List<String> skills,
-        String availableHours,
         String workType,
         String portfolioUrl,
         String githubUrl,
