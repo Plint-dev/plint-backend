@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -273,6 +274,30 @@ class DocumentAnalyzeTest {
                 """, Integer.class, issueId)).containsExactly(1, 2);
         assertThat(jdbcTemplate.queryForObject("SELECT issue_id FROM conflict_candidates WHERE document_version_id = ?",
                 Long.class, versionId)).isEqualTo(issueId);
+    }
+
+    @Test
+    void 분석이_끝나면_진행률은_100이고_버전_상세에_분석_작업을_준다() throws Exception {
+        long jobId = data(analyze(owner, null)).get("jobId").asLong();
+        assertThat(waitForJob(jobId)).isEqualTo("DONE");
+
+        mockMvc.perform(get("/api/v1/ai-jobs/" + jobId).header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(jsonPath("$.data.progress").value(100));
+        mockMvc.perform(get("/api/v1/versions/" + versionId).header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(jsonPath("$.data.analysisJobId").value(jobId));
+    }
+
+    @Test
+    void 분석이_실패해도_멈춘_곳까지의_진행률이_남는다() throws Exception {
+        when(claudeClient.askJson(anyString(), contains("[쌍 1]"), anyMap(), anyLong()))
+                .thenThrow(new AiCallException("AI 답이 끝까지 오지 않음"));
+
+        long jobId = data(analyze(owner, null)).get("jobId").asLong();
+
+        assertThat(waitForJob(jobId)).isEqualTo("FAILED");
+        // 요구사항 추출 · 임베딩까지 끝나고 충돌 판정에서 멈춤
+        assertThat(jdbcTemplate.queryForObject("SELECT progress FROM ai_jobs WHERE ai_job_id = ?", Integer.class, jobId))
+                .isBetween(60, 99);
     }
 
     @Test

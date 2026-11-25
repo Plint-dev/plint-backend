@@ -47,6 +47,9 @@ public class AiJob extends BaseCreatedTimeEntity {
 
     private LocalDateTime finishedAt;
 
+    // 진행률 0~100 (AiJobProgress가 단계마다 저장, 끝나면 100)
+    private int progress;
+
     public static AiJob queue(Long projectId, AiJobKind kind, Long targetId) {
         AiJob job = new AiJob();
         job.projectId = projectId;
@@ -62,6 +65,7 @@ public class AiJob extends BaseCreatedTimeEntity {
 
     public void finish(LocalDateTime now) {
         this.status = AiJobStatus.DONE;
+        this.progress = 100;
         this.finishedAt = now;
     }
 

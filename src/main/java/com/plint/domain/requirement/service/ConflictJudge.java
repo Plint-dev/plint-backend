@@ -55,6 +55,14 @@ public class ConflictJudge {
     }
 
     public List<Judgment> judge(List<Pair> pairs) {
+        return judge(pairs, ratio -> {
+        });
+    }
+
+    /**
+     * @param onProgress 판정 묶음이 끝날 때마다 끝난 비율(0~1)
+     */
+    public List<Judgment> judge(List<Pair> pairs, java.util.function.DoubleConsumer onProgress) {
         List<List<Pair>> batches = new ArrayList<>();
         for (int from = 0; from < pairs.size(); from += batchSize) {
             batches.add(pairs.subList(from, Math.min(from + batchSize, pairs.size())));
@@ -72,9 +80,11 @@ public class ConflictJudge {
                     }))
                     .toList();
             List<Judgment> result = new ArrayList<>();
+            int done = 0;
             for (Future<List<Judgment>> future : futures) {
                 try {
                     result.addAll(future.get());
+                    onProgress.accept((double) ++done / futures.size());
                 } catch (ExecutionException e) {
                     futures.forEach(other -> other.cancel(true));
                     throw e.getCause() instanceof RuntimeException runtime

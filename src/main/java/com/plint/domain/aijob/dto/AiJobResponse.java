@@ -13,11 +13,12 @@ public record AiJobResponse(
         AiJobStatus status,
         Long targetId,
         String errorMessage,
-        OffsetDateTime finishedAt
+        OffsetDateTime finishedAt,
+        int progress // 0~100
 ) {
 
     public static AiJobResponse from(AiJob job) {
         return new AiJobResponse(job.getId(), job.getKind(), job.getStatus(), job.getTargetId(),
-                job.getErrorMessage(), KstTime.toOffset(job.getFinishedAt()));
+                job.getErrorMessage(), KstTime.toOffset(job.getFinishedAt()), job.getProgress());
     }
 }

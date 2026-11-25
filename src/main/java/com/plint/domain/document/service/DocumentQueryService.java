@@ -16,6 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import com.plint.domain.ai.entity.AiJob;
+import com.plint.domain.ai.entity.AiJobKind;
+import com.plint.domain.ai.repository.AiJobRepository;
 import com.plint.domain.document.dto.ReviewResponse;
 import com.plint.domain.document.dto.VersionDetailResponse;
 import com.plint.domain.document.dto.VersionDetailResponse.ExtractionCheck;
@@ -56,6 +59,7 @@ public class DocumentQueryService {
     private final TeamPermission teamPermission;
     private final FileStorage fileStorage;
     private final ObjectMapper objectMapper;
+    private final AiJobRepository aiJobRepository;
 
     /**
      * 기획 직무만. 최신순
@@ -104,8 +108,10 @@ public class DocumentQueryService {
         }
         String fileUrl = version.getFileKey() == null ? null
                 : fileStorage.temporaryUrl(version.getFileKey(), FILE_URL_VALIDITY);
+        Long analysisJobId = aiJobRepository.findFirstByTargetIdAndKindInOrderByIdDesc(version.getId(),
+                List.of(AiJobKind.DOC_ANALYZE, AiJobKind.VERSION_MATCH, AiJobKind.REVERIFY)).map(AiJob::getId).orElse(null);
         return new VersionDetailResponse(version.getId(), version.label(), latest, !latest, version.getStatus(),
-                layout.sections(), checks, content, version.getContentRevision(), fileUrl);
+                layout.sections(), checks, content, version.getContentRevision(), fileUrl, analysisJobId);
     }
 
     /**
