@@ -98,7 +98,6 @@ public enum ErrorCode {
     DOC_422_PDF_ENCRYPTED(HttpStatus.UNPROCESSABLE_CONTENT, "암호가 걸린 PDF입니다. 암호를 풀고 다시 올려 주세요."),
     MATCH_404_POST_NOT_FOUND(HttpStatus.NOT_FOUND, "공고를 찾을 수 없습니다."),
     MATCH_409_POST_CLOSED(HttpStatus.CONFLICT, "마감된 공고는 고칠 수 없습니다."),
-    MATCH_409_POST_ALREADY_OPEN(HttpStatus.CONFLICT, "이미 게시된 공고가 존재합니다."),
     MATCH_400_PROFILE_REQUIRED(HttpStatus.BAD_REQUEST, "팀 찾기 프로필을 먼저 저장해 주세요."),
     MATCH_404_PROFILE_NOT_FOUND(HttpStatus.NOT_FOUND, "지원용 프로필을 찾을 수 없습니다."),
     MATCH_409_PROFILE_LIMIT(HttpStatus.CONFLICT, "지원용 프로필은 5개까지 만들 수 있습니다."),

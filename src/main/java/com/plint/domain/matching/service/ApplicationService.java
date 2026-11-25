@@ -162,6 +162,7 @@ public class ApplicationService {
         LocalDateTime now = LocalDateTime.now();
         return applicationRepository.findByApplicant(userId).stream()
                 .map(application -> new MyApplicationResponse(application.applicationId(), application.postId(),
+                        application.postTitle(),
                         application.teamName(), application.role(), application.status(),
                         action(application, email, now)))
                 .toList();

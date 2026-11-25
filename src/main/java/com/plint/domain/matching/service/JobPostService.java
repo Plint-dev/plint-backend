@@ -36,7 +36,7 @@ import com.plint.global.util.KstTime;
 /**
  * 팀원 모집 공고 (MAT-01 ~ 06). 작성 · 수정 · 삭제는 대표 관리자만.
  * 임시 저장(DRAFT)은 빈 칸을 허용하고 올린 공고(OPEN)는 필수 칸(기술 스택 1개 이상 포함)을 모두 채워야 함. 마감(CLOSED)한 공고는 고칠 수 없음.
- * 팀당 게시 중(OPEN · 마감일 전) 공고는 하나만.
+ * 팀당 여러 공고를 동시에 올릴 수 있고, 올린 공고는 제목이 필수.
  * 마감일이 지난 공고는 목록에서 빠짐 (상태는 그대로)
  */
 @Service
@@ -45,6 +45,7 @@ public class JobPostService {
 
     static final int MAX_QUESTIONS = 3;
     static final int MAX_SIZE = 50;
+    private static final int TITLE_LIMIT = 60;
     private static final int INTRO_LIMIT = 2000;
     private static final int SKILL_LIMIT = 50;
     private static final int QUESTION_LIMIT = 300;
@@ -71,13 +72,10 @@ public class JobPostService {
         }
         String status = request.publish() ? OPEN : DRAFT;
         Map<String, Integer> roles = roles(request.roles());
-        Fields fields = new Fields(trim(request.intro()), blankToNull(request.stage()), request.periodStart(),
+        Fields fields = new Fields(blankToNull(request.title()), trim(request.intro()), blankToNull(request.stage()), request.periodStart(),
                 request.periodEnd(), request.hoursPerWeek(), blankToNull(request.workType()), skills(request.skills()), questions(request.questions()),
                 Boolean.TRUE.equals(request.hasInterview()), request.deadline());
         validate(fields, roles, OPEN.equals(status), request.hasInterview() != null);
-        if (OPEN.equals(status)) {
-            requireNoOpenPost(teamId, null);
-        }
 
         Long postId = jobPostRepository.insert(teamId, fields, status);
         jobPostRepository.syncRoles(postId, roles);
@@ -95,7 +93,7 @@ public class JobPostService {
                     Map<String, Integer> byStatus = new LinkedHashMap<>();
                     Map<String, Integer> found = counts.getOrDefault(post.postId(), Map.of());
                     COUNTED.forEach(status -> byStatus.put(status, found.getOrDefault(status, 0)));
-                    return new TeamJobPostResponse(post.postId(), roleCounts(post), post.status(),
+                    return new TeamJobPostResponse(post.postId(), post.fields().title(), roleCounts(post), post.status(),
                             post.fields().deadline(), byStatus);
                 })
                 .toList();
@@ -171,7 +169,7 @@ public class JobPostService {
                 .map(item -> {
                     Post post = item.post();
                     Fields fields = post.fields();
-                    return new JobPostListResponse.Item(post.postId(), post.teamName(), post.roles(), fields.stage(),
+                    return new JobPostListResponse.Item(post.postId(), fields.title(), post.teamName(), post.roles(), fields.stage(),
                             fields.workType(), fields.hoursPerWeek(), period(fields), fields.skills(),
                             new JobPostListResponse.Match(item.matched(), JobPostMatch.TOTAL), fields.deadline(),
                             applied.contains(post.postId()));
@@ -195,7 +193,7 @@ public class JobPostService {
         }
         Fields fields = post.fields();
         MatchDetail match = JobPostMatch.detail(matchPost(post), jobPostRepository.profile(userId));
-        return new JobPostDetailResponse(post.postId(), post.teamName(), fields.intro(), post.roles(), fields.stage(),
+        return new JobPostDetailResponse(post.postId(), fields.title(), post.teamName(), fields.intro(), post.roles(), fields.stage(),
                 fields.workType(), fields.hoursPerWeek(), period(fields), fields.skills(), fields.questions(),
                 fields.hasInterview(), fields.deadline(), post.status(), match,
                 !jobPostRepository.appliedPostIds(userId, List.of(postId)).isEmpty(), myTeamPost);
@@ -222,6 +220,7 @@ public class JobPostService {
 
         Fields before = post.fields();
         Fields fields = new Fields(
+                request.title() != null ? blankToNull(request.title()) : before.title(),
                 request.intro() != null ? trim(request.intro()) : before.intro(),
                 request.stage() != null ? blankToNull(request.stage()) : before.stage(),
                 request.periodStart() != null ? request.periodStart() : before.periodStart(),
@@ -237,9 +236,6 @@ public class JobPostService {
         boolean onlyClosing = CLOSED.equals(status) && sameFields(before, fields) && request.roles() == null;
         if (!onlyClosing) {
             validate(fields, roles, !DRAFT.equals(status), true);
-        }
-        if (OPEN.equals(status) && DRAFT.equals(post.status())) {
-            requireNoOpenPost(teamId, postId);
         }
         if (request.roles() != null) {
             List<String> blocked = jobPostRepository.rolesWithApplications(postId, roles.keySet());
@@ -304,11 +300,17 @@ public class JobPostService {
                 && fields.periodStart().isAfter(fields.periodEnd())) {
             throw invalid("진행 기간의 시작일이 종료일보다 늦습니다.");
         }
+        if (fields.title() != null && fields.title().length() > TITLE_LIMIT) {
+            throw invalid("공고 제목은 %d자까지 쓸 수 있습니다.".formatted(TITLE_LIMIT));
+        }
         if (fields.intro() != null && fields.intro().length() > INTRO_LIMIT) {
             throw invalid("소개는 %d자까지 쓸 수 있습니다.".formatted(INTRO_LIMIT));
         }
         if (!full) {
             return;
+        }
+        if (fields.title() == null) {
+            throw invalid("공고 제목을 입력해 주세요.");
         }
         if (roles.isEmpty()) {
             throw invalid("모집 역할을 하나 이상 골라 주세요.");
@@ -326,14 +328,6 @@ public class JobPostService {
         }
         if (fields.deadline().isBefore(LocalDate.now(KstTime.ZONE))) {
             throw invalid("마감일은 오늘 이후로 정해 주세요.");
-        }
-    }
-
-    // 팀당 게시 중 공고는 하나 (정책서 17b)
-    private void requireNoOpenPost(Long teamId, Long exceptPostId) {
-        jobPostRepository.lockTeam(teamId);
-        if (jobPostRepository.hasOpenPost(teamId, LocalDate.now(KstTime.ZONE), exceptPostId)) {
-            throw new BusinessException(ErrorCode.MATCH_409_POST_ALREADY_OPEN);
         }
     }
 
