@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -54,7 +55,7 @@ public class JobPostService {
     private static final String CLOSED = "CLOSED";
     private static final Set<String> ROLES = Set.of("PLANNER", "FRONTEND", "BACKEND", "DESIGN", "QA");
     private static final Set<String> WORK_TYPES = Set.of("ONLINE", "OFFLINE", "BOTH");
-    private static final Set<String> SORTS = Set.of("match", "deadline", "latest");
+    private static final Set<String> SORTS = Set.of("latest", "oldest", "views", "deadline", "match");
     private static final List<String> COUNTED = List.of("APPLIED", "DOC_PASSED", "INTERVIEW", "ACCEPTED", "REJECTED");
 
     private final JobPostRepository jobPostRepository;
@@ -105,40 +106,50 @@ public class JobPostService {
      * @param skills 비우면 내 프로필 기술 (프로필도 비면 거르지 않음)
      * @param sort   match(기본) / deadline / latest
      */
-    public record ListQuery(List<String> roles, List<String> skills, String workType, String sort,
+    /**
+     * @param q 제목 · 팀 이름 검색어
+     * @param roles · skills · workTypes 비우면 거르지 않음 (여러 개면 하나라도 맞으면 보임)
+     */
+    public record ListQuery(String q, List<String> roles, List<String> skills, List<String> workTypes, String sort,
                             int page, int size) {
     }
 
     @Transactional(readOnly = true)
     public JobPostListResponse list(Long userId, ListQuery query) {
-        String sort = query.sort() == null || query.sort().isBlank() ? "match" : query.sort();
+        String sort = query.sort() == null || query.sort().isBlank() ? "latest" : query.sort();
         if (!SORTS.contains(sort)) {
             throw invalid("정렬 값이 올바르지 않습니다.");
         }
         if (query.page() < 1 || query.size() < 1 || query.size() > MAX_SIZE) {
             throw invalid("page는 1 이상, size는 1 ~ " + MAX_SIZE + "로 보내 주세요.");
         }
-        checkOneOf(query.workType(), WORK_TYPES, "진행 방식");
-        List<String> roleFilter = blankToEmpty(query.roles());
-        roleFilter.forEach(role -> checkOneOf(role, ROLES, "역할"));
+        List<String> workTypes = blankToEmpty(query.workTypes());
+        workTypes.forEach(workType -> checkOneOf(workType, WORK_TYPES, "진행 방식"));
+        List<String> roles = blankToEmpty(query.roles());
+        roles.forEach(role -> checkOneOf(role, ROLES, "역할"));
+        List<String> skills = blankToEmpty(query.skills());
+        String keyword = query.q() == null ? "" : query.q().strip().toLowerCase(Locale.ROOT);
 
         Profile profile = jobPostRepository.profile(userId);
-        List<String> roles = roleFilter.isEmpty() ? profile.roles() : roleFilter;
-        List<String> skills = blankToEmpty(query.skills()).isEmpty() ? profile.skills() : blankToEmpty(query.skills());
 
         record Scored(Post post, int matched) {
         }
         List<Scored> scored = new ArrayList<>();
         for (Post post : jobPostRepository.findOpen(LocalDate.now(KstTime.ZONE))) {
             Fields fields = post.fields();
-            if (query.workType() != null && !query.workType().isBlank() && !query.workType().equals(fields.workType())
-                    && !"BOTH".equals(fields.workType())) {
+            // 온 · 오프라인 모두인 공고는 어느 쪽을 골라도 보임
+            if (!workTypes.isEmpty() && !workTypes.contains(fields.workType())
+                    && !("BOTH".equals(fields.workType()) && (workTypes.contains("ONLINE")
+                    || workTypes.contains("OFFLINE")))) {
                 continue;
             }
             if (!roles.isEmpty() && post.roles().stream().noneMatch(role -> roles.contains(role.role()))) {
                 continue;
             }
-            if (!skills.isEmpty() && !fields.skills().isEmpty() && !JobPostMatch.overlaps(fields.skills(), skills)) {
+            if (!skills.isEmpty() && !JobPostMatch.overlaps(fields.skills(), skills)) {
+                continue;
+            }
+            if (!keyword.isEmpty() && !contains(fields.title(), keyword) && !contains(post.teamName(), keyword)) {
                 continue;
             }
             scored.add(new Scored(post, JobPostMatch.count(JobPostMatch.detail(matchPost(post), profile))));
@@ -148,11 +159,16 @@ public class JobPostService {
                 Comparator.nullsLast(Comparator.naturalOrder()));
         Comparator<Scored> latest = Comparator.comparing((Scored item) -> item.post().createdAt()).reversed()
                 .thenComparing(Comparator.comparing((Scored item) -> item.post().postId()).reversed());
+        Comparator<Scored> oldest = Comparator.comparing((Scored item) -> item.post().createdAt())
+                .thenComparing(item -> item.post().postId());
         scored.sort(switch (sort) {
-            case "deadline" -> byDeadline.thenComparing(latest);
-            case "latest" -> latest;
-            default -> Comparator.comparingInt(Scored::matched).reversed().thenComparing(byDeadline)
+            case "oldest" -> oldest;
+            case "views" -> Comparator.comparingInt((Scored item) -> item.post().viewCount()).reversed()
                     .thenComparing(latest);
+            case "deadline" -> byDeadline.thenComparing(latest);
+            case "match" -> Comparator.comparingInt(Scored::matched).reversed().thenComparing(byDeadline)
+                    .thenComparing(latest);
+            default -> latest;
         });
 
         int total = scored.size();
@@ -168,7 +184,7 @@ public class JobPostService {
                             fields.workType(), period(fields), fields.skills(),
                             new JobPostListResponse.Match(item.matched(), JobPostMatch.TOTAL), fields.deadline(),
                             applied.contains(post.postId()),
-                            post.createdAt().atZoneSameInstant(KstTime.ZONE).toOffsetDateTime());
+                            post.createdAt().atZoneSameInstant(KstTime.ZONE).toOffsetDateTime(), post.viewCount());
                 })
                 .toList();
         return new JobPostListResponse(items, query.page(), query.size(), total,
@@ -180,12 +196,16 @@ public class JobPostService {
     /**
      * 로그인한 사람 누구나. 임시 저장한 공고는 그 팀 멤버만 (다른 사람에게는 없는 공고)
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public JobPostDetailResponse detail(Long userId, Long postId) {
         Post post = jobPostRepository.find(postId).orElseThrow(JobPostService::notFound);
         boolean myTeamPost = jobPostRepository.isActiveMember(userId, post.teamId());
         if (DRAFT.equals(post.status()) && !myTeamPost) {
             throw notFound();
+        }
+        // 조회 수는 다른 팀 사람이 볼 때만
+        if (!myTeamPost) {
+            jobPostRepository.increaseViewCount(post.postId());
         }
         Fields fields = post.fields();
         MatchDetail match = JobPostMatch.detail(matchPost(post), jobPostRepository.profile(userId));
@@ -402,6 +422,10 @@ public class JobPostService {
         if (value != null && !value.isBlank() && !allowed.contains(value)) {
             throw invalid("%s 값이 올바르지 않습니다: %s".formatted(name, value));
         }
+    }
+
+    private static boolean contains(String text, String keyword) {
+        return text != null && text.toLowerCase(Locale.ROOT).contains(keyword);
     }
 
     private static List<String> blankToEmpty(List<String> values) {

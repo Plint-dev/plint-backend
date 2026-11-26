@@ -65,18 +65,20 @@ public class JobPostController {
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION})
     @Operation(summary = "모집 공고 목록 조회 (MAT-03)",
-            description = "모집 중이고 마감일이 지나지 않은 공고. roles · skills를 비우면 내 프로필 값으로 거름. "
-                    + "sort = match(조건 많이 맞는 순, 기본) / deadline / latest")
+            description = "모집 중이고 마감일이 지나지 않은 공고. q = 제목 · 팀 이름 검색. "
+                    + "roles · skills · workTypes는 여러 개 가능, 비우면 거르지 않음. "
+                    + "sort = latest(최신순, 기본) / oldest / views(조회순) / deadline / match(조건 많이 맞는 순)")
     @GetMapping("/job-posts")
     public ApiResponse<JobPostListResponse> list(@AuthenticationPrincipal LoginUser loginUser,
+                                                 @RequestParam(required = false) String q,
                                                  @RequestParam(required = false) List<String> roles,
                                                  @RequestParam(required = false) List<String> skills,
-                                                 @RequestParam(required = false) String workType,
+                                                 @RequestParam(required = false) List<String> workTypes,
                                                  @RequestParam(required = false) String sort,
                                                  @RequestParam(defaultValue = "1") int page,
                                                  @RequestParam(defaultValue = "10") int size) {
         return ApiResponse.success(jobPostService.list(loginUser.id(),
-                new ListQuery(roles, skills, workType, sort, page, size)));
+                new ListQuery(q, roles, skills, workTypes, sort, page, size)));
     }
 
     @ApiErrors({ErrorCode.MATCH_404_POST_NOT_FOUND})

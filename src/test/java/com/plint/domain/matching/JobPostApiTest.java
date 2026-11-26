@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
@@ -208,8 +209,7 @@ class JobPostApiTest {
                         contains((int) frontend, (int) backend, (int) qa, (int) draft, (int) closed)))
                 .andExpect(jsonPath("$.data[*].status", contains("OPEN", "OPEN", "OPEN", "DRAFT", "CLOSED")))
                 .andExpect(jsonPath("$.data[1].title").value("BACKEND 함께할 팀원 모집"));
-        list(seeker, "roles=QA,BACKEND,FRONTEND&sort=latest")
-                .andExpect(jsonPath("$.data.items[*].postId", contains((int) frontend, (int) backend, (int) qa)));
+        assertThat(ourIds(seeker, "roles=QA,BACKEND,FRONTEND&sort=latest")).containsExactly(frontend, backend, qa);
     }
 
     @Test
@@ -254,10 +254,10 @@ class JobPostApiTest {
     // ---- MAT-03
 
     @Test
-    void 목록은_모집_중인_공고를_내_프로필로_걸러_조건이_많이_맞는_순으로_보여준다() throws Exception {
+    void 목록은_모집_중인_공고를_모두_최신순으로_보여주고_고른_조건으로만_거른다() throws Exception {
         long best = postId(body("QA", "ONLINE", true));                                  // 3개 맞음
         long fewer = postIdIn(team(owner, "반찬연구소"), body("QA", "OFFLINE", true));      // 역할 · 기술만
-        postIdIn(team(owner, "디자인랩"), body("DESIGN", "ONLINE", true));                // 내 역할 아님 → 빠짐
+        long design = postIdIn(team(owner, "디자인랩"), body("DESIGN", "ONLINE", true));   // 내 역할 아니어도 보임
         long draft = postId(body("QA", "ONLINE", false));                                // 임시 저장 → 빠짐
         long expired = postIdIn(team(owner, "지난랩"), body("QA", "ONLINE", true));
         jdbcTemplate.update("UPDATE job_posts SET deadline = ? WHERE job_post_id = ?", today().minusDays(1), expired);
@@ -266,24 +266,48 @@ class JobPostApiTest {
         jdbcTemplate.update("UPDATE job_posts SET created_at = CAST(? AS timestamp) AT TIME ZONE 'Asia/Seoul' WHERE job_post_id = ?",
                 "2026-11-02 09:00:00", best);
 
-        list(seeker, "")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items[*].postId", contains((int) best, (int) fewer)))
-                .andExpect(jsonPath("$.data.items[0].teamName").value("그로서리랩"))
-                .andExpect(jsonPath("$.data.items[0].match.matched").value(3))
-                .andExpect(jsonPath("$.data.items[0].match.total").value(3))
-                .andExpect(jsonPath("$.data.items[0].createdAt").value("2026-11-02T09:00:00+09:00"))
-                .andExpect(jsonPath("$.data.items[1].match.matched").value(2))
-                .andExpect(jsonPath("$.data.totalElements").value(2));
+        // 기본: 프로필로 거르지 않고 최신순 (다른 테스트 공고가 섞일 수 있어 우리 팀 공고만 비교)
+        list(seeker, "").andExpect(status().isOk());
+        assertThat(ourIds(seeker, "")).containsExactly(design, fewer, best);
+        JsonNode bestItem = item(seeker, "q=그로서리랩", best);
+        assertThat(bestItem.get("teamName").asString()).isEqualTo("그로서리랩");
+        assertThat(bestItem.get("match").get("matched").asInt()).isEqualTo(3);
+        assertThat(bestItem.get("match").get("total").asInt()).isEqualTo(3);
+        assertThat(bestItem.get("createdAt").asString()).isEqualTo("2026-11-02T09:00:00+09:00");
+        assertThat(bestItem.get("viewCount").asInt()).isZero();
 
-        // 필터를 보내면 프로필 대신, 진행 방식 · 정렬 · 페이지
-        list(seeker, "roles=DESIGN").andExpect(jsonPath("$.data.totalElements").value(1));
-        list(seeker, "workType=OFFLINE").andExpect(jsonPath("$.data.items[*].postId", contains((int) fewer)));
+        // 정렬
+        assertThat(ourIds(seeker, "sort=oldest")).containsExactly(best, fewer, design);
+        assertThat(ourIds(seeker, "sort=match").getFirst()).isEqualTo(best);
         list(seeker, "sort=latest&size=1")
-                .andExpect(jsonPath("$.data.items[*].postId", contains((int) fewer)))
-                .andExpect(jsonPath("$.data.totalPages").value(2));
+                .andExpect(jsonPath("$.data.items[*].postId", contains((int) design)))
+                .andExpect(jsonPath("$.data.size").value(1));
         list(seeker, "sort=popular").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("정렬 값이 올바르지 않습니다."));
+
+        // 조회순: 다른 팀 사람이 볼 때만 셈
+        perform(get("/api/v1/job-posts/" + fewer), seeker).andExpect(status().isOk());
+        perform(get("/api/v1/job-posts/" + fewer), seeker).andExpect(status().isOk());
+        perform(get("/api/v1/job-posts/" + best), seeker).andExpect(status().isOk());
+        perform(get("/api/v1/job-posts/" + design), owner).andExpect(status().isOk());
+        assertThat(ourIds(seeker, "sort=views")).containsExactly(fewer, best, design);
+        assertThat(item(seeker, "q=반찬연구소", fewer).get("viewCount").asInt()).isEqualTo(2);
+        assertThat(item(seeker, "q=디자인랩", design).get("viewCount").asInt()).isZero();
+
+        // 필터는 여러 개 가능 (하나라도 맞으면), 온 · 오프라인 모두인 공고는 어느 쪽이든 보임
+        assertThat(ourIds(seeker, "roles=DESIGN")).containsExactly(design);
+        assertThat(ourIds(seeker, "roles=QA,DESIGN")).containsExactly(design, fewer, best);
+        assertThat(ourIds(seeker, "workTypes=OFFLINE")).containsExactly(fewer);
+        assertThat(ourIds(seeker, "workTypes=ONLINE,OFFLINE")).containsExactly(design, fewer, best);
+        jdbcTemplate.update("UPDATE job_posts SET work_type = 'BOTH' WHERE job_post_id = ?", design);
+        assertThat(ourIds(seeker, "workTypes=OFFLINE")).containsExactly(design, fewer);
+        list(seeker, "workTypes=REMOTE").andExpect(status().isBadRequest());
+        assertThat(ourIds(seeker, "skills=postman,React")).containsExactly(design, fewer, best);
+        assertThat(ourIds(seeker, "skills=React")).isEmpty();
+
+        // 검색: 제목 · 팀 이름
+        assertThat(ourIds(seeker, "q=반찬")).containsExactly(fewer);
+        list(seeker, "q=없는말없는말").andExpect(jsonPath("$.data.totalElements").value(0));
         assertThat(draft).isPositive();
     }
 
@@ -399,6 +423,26 @@ class JobPostApiTest {
     private long team(User user, String name) throws Exception {
         return data(perform(post("/api/v1/teams").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\": \"" + name + "\"}"), user)).get("teamId").asLong();
+    }
+
+    // 목록에서 이 테스트 사용자 팀의 공고만 (순서 그대로)
+    private List<Long> ourIds(User user, String query) throws Exception {
+        List<Long> ours = jdbcTemplate.queryForList("SELECT job_post_id FROM job_posts WHERE team_id IN "
+                + "(SELECT team_id FROM team_members WHERE user_id IN "
+                + "(SELECT user_id FROM users WHERE email LIKE '%" + DOMAIN + "'))", Long.class);
+        List<Long> ids = new ArrayList<>();
+        data(list(user, query + "&size=50")).get("items")
+                .forEach(item -> ids.add(item.get("postId").asLong()));
+        return ids.stream().filter(ours::contains).toList();
+    }
+
+    private JsonNode item(User user, String query, long postId) throws Exception {
+        for (JsonNode item : data(list(user, query + "&size=50")).get("items")) {
+            if (item.get("postId").asLong() == postId) {
+                return item;
+            }
+        }
+        throw new AssertionError("목록에 공고가 없음: " + postId);
     }
 
     private JsonNode data(ResultActions result) throws Exception {
