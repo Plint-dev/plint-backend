@@ -142,6 +142,13 @@ class ScheduleApiTest {
                        (?, 9, '남의 태스크', 'IN_PROGRESS', ?, '2026-11-09', '2026-11-13', 'MANUAL', now(), now()),
                        (?, 10, '취소됨', 'CANCELED', ?, '2026-11-09', '2026-11-13', 'MANUAL', now(), now())
                 """, projectId, developer.getId(), projectId, planner.getId(), projectId, developer.getId());
+        // 남의 태스크는 결정 대기 이슈(I-05)에 걸린 요구사항에 연결 → 잠김
+        long requirement = jdbcTemplate.queryForObject("""
+                INSERT INTO requirements (project_id, req_no, fields, priority_confirmed, created_via, created_at)
+                VALUES (?, 1, '{POLICY}', false, 'AI', now()) RETURNING requirement_id
+                """, Long.class, projectId);
+        jdbcTemplate.update("INSERT INTO issue_requirements (issue_id, requirement_id) VALUES (?, ?)", deadline, requirement);
+        jdbcTemplate.update("UPDATE tasks SET requirement_id = ? WHERE project_id = ? AND task_no = 9", requirement, projectId);
 
         calendar(developer, "")
                 .andExpect(jsonPath("$.data.versions[0].version").value("v2"))
@@ -153,7 +160,9 @@ class ScheduleApiTest {
                 .andExpect(jsonPath("$.data.decisions[0].kind").value("DEADLINE"))
                 .andExpect(jsonPath("$.data.tasks.length()").value(2))
                 .andExpect(jsonPath("$.data.tasks[0].label").value("T-08"))
-                .andExpect(jsonPath("$.data.tasks[0].mine").value(true));
+                .andExpect(jsonPath("$.data.tasks[0].mine").value(true))
+                .andExpect(jsonPath("$.data.tasks[0].blocked").value(false))
+                .andExpect(jsonPath("$.data.tasks[1].blocked").value(true));
         calendar(developer, "&myTasksOnly=true").andExpect(jsonPath("$.data.tasks.length()").value(1));
         calendar(planner, "")
                 .andExpect(jsonPath("$.data.tasks").isEmpty())

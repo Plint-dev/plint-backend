@@ -111,17 +111,21 @@ public class ScheduleRepository {
     }
 
     /**
-     * 기간에 걸친 태스크 (취소 · 날짜 없는 태스크 제외)
+     * 기간에 걸친 태스크 (취소 · 날짜 없는 태스크 제외). blocked: 연결 요구사항에 결정 대기 이슈가 있음 (태스크 목록과 같은 기준)
      */
     public List<CalendarResponse.Task> tasks(Long projectId, Long userId, LocalDate from, LocalDate to,
                                              boolean mineOnly) {
         return jdbcClient.sql("""
-                        SELECT task_id, task_no, sub_no, title, start_date, end_date, assignee_id FROM tasks
-                        WHERE project_id = :projectId AND status <> 'CANCELED'
-                          AND start_date IS NOT NULL AND end_date IS NOT NULL
-                          AND start_date <= :to AND end_date >= :from
-                          AND (NOT :mineOnly OR assignee_id = :userId)
-                        ORDER BY start_date, task_no, sub_no NULLS FIRST
+                        SELECT t.task_id, t.task_no, t.sub_no, t.title, t.start_date, t.end_date, t.assignee_id,
+                               EXISTS (SELECT 1 FROM issue_requirements ir JOIN issues i ON i.issue_id = ir.issue_id
+                                       WHERE ir.requirement_id = t.requirement_id
+                                         AND i.status IN ('DISCUSSION', 'REQUESTING', 'HELD')) AS blocked
+                        FROM tasks t
+                        WHERE t.project_id = :projectId AND t.status <> 'CANCELED'
+                          AND t.start_date IS NOT NULL AND t.end_date IS NOT NULL
+                          AND t.start_date <= :to AND t.end_date >= :from
+                          AND (NOT :mineOnly OR t.assignee_id = :userId)
+                        ORDER BY t.start_date, t.task_no, t.sub_no NULLS FIRST
                         """)
                 .param("projectId", projectId)
                 .param("from", from)
@@ -134,7 +138,7 @@ public class ScheduleRepository {
                     Long assignee = (Long) rs.getObject("assignee_id");
                     return new CalendarResponse.Task(rs.getLong("task_id"), label, rs.getString("title"),
                             rs.getDate("start_date").toLocalDate(), rs.getDate("end_date").toLocalDate(),
-                            userId.equals(assignee));
+                            userId.equals(assignee), rs.getBoolean("blocked"));
                 })
                 .list();
     }
