@@ -50,6 +50,7 @@ public class DocumentQueryService {
     private static final Duration FILE_URL_VALIDITY = Duration.ofMinutes(10);
     private static final Set<String> OPEN = Set.of("DISCUSSION", "REQUESTING", "HELD");
     private static final String FIELD_ALL = "ALL";
+    private static final List<String> FIELD_ORDER = List.of("POLICY", "UX", "TECH");
     private static final String STATUS_OPEN = "OPEN";
     private static final String STATUS_RESOLVED = "RESOLVED";
 
@@ -177,7 +178,7 @@ public class DocumentQueryService {
             String location = issueLinks.stream().map(LinkRow::sectionTitle).filter(title -> title != null)
                     .findFirst().orElse(null);
             issues.add(new ReviewResponse.Issue(issue.issueId(), no, issueLabel(issue.issueNo()), issue.title(),
-                    issue.summary(), issue.detectType(), issue.severity(), location,
+                    issue.summary(), issue.detectType(), issue.severity(), location, fieldsOf(issueLinks),
                     requestedToMe.contains(issue.issueId())));
             for (LinkRow link : issueLinks) {
                 if (link.start() != null && link.end() != null) {
@@ -247,6 +248,13 @@ public class DocumentQueryService {
     }
 
     // 다른 분야만 걸린 이슈는 숨김. 심각도 높음 · 분야를 알 수 없는 이슈(요구사항 없음)는 늘 보임
+    // 걸린 요구사항들의 분야를 정해진 순서로 (중복 없이)
+    private static List<String> fieldsOf(List<LinkRow> links) {
+        return FIELD_ORDER.stream()
+                .filter(field -> links.stream().anyMatch(link -> link.fields().contains(field)))
+                .toList();
+    }
+
     private static boolean inField(IssueRow issue, List<LinkRow> links, String field) {
         if (FIELD_ALL.equals(field) || "HIGH".equals(issue.severity()) || links.isEmpty()) {
             return true;

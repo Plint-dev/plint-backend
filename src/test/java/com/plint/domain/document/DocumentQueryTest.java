@@ -288,6 +288,10 @@ class DocumentQueryTest {
                 .andExpect(jsonPath("$.data.issues[0].detectType").value("AMBIGUOUS"))
                 .andExpect(jsonPath("$.data.issues[0].severity").value("MEDIUM"))
                 .andExpect(jsonPath("$.data.issues[0].location").value("2. 주문"))
+                // 두 요구사항의 분야(POLICY · UX+POLICY)를 정해진 순서로 합침
+                .andExpect(jsonPath("$.data.issues[0].fields[0]").value("POLICY"))
+                .andExpect(jsonPath("$.data.issues[0].fields[1]").value("UX"))
+                .andExpect(jsonPath("$.data.issues[0].fields.length()").value(2))
                 .andExpect(jsonPath("$.data.issues[0].requestedToMe").value(false))
                 .andExpect(jsonPath("$.data.marks.length()").value(2))
                 .andExpect(jsonPath("$.data.marks[0].label").value("R-01"))

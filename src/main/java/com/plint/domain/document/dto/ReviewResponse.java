@@ -37,9 +37,10 @@ public record ReviewResponse(
     /**
      * @param no       이 패널 안 번호 (밑줄 번호와 같음)
      * @param location 섹션 제목
+     * @param fields   걸린 요구사항들의 분야 (POLICY · UX · TECH 순, 요구사항이 없으면 빈 목록)
      */
     public record Issue(Long issueId, int no, String label, String title, String reason, String detectType,
-                        String severity, String location, boolean requestedToMe) {
+                        String severity, String location, List<String> fields, boolean requestedToMe) {
     }
 
     public record Progress(int open, int resolved, int total) {
