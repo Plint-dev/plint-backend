@@ -5,7 +5,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * 프로젝트 숨김 · 숨김 해제 · 삭제 (soft delete)
+ * 프로젝트 이름 바꾸기 · 숨김 · 숨김 해제 · 삭제 (soft delete)
  */
 @Repository
 @RequiredArgsConstructor
@@ -25,6 +25,13 @@ public class ProjectManageRepository {
 
     public void delete(Long projectId) {
         jdbcClient.sql("UPDATE projects SET deleted_at = now() WHERE project_id = :projectId AND deleted_at IS NULL")
+                .param("projectId", projectId)
+                .update();
+    }
+
+    public void rename(Long projectId, String name) {
+        jdbcClient.sql("UPDATE projects SET name = :name WHERE project_id = :projectId AND deleted_at IS NULL")
+                .param("name", name)
                 .param("projectId", projectId)
                 .update();
     }
