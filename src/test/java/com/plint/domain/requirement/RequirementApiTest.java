@@ -312,7 +312,9 @@ class RequirementApiTest {
 
         detail(r2)
                 .andExpect(jsonPath("$.data.position.paragraph").value(2))
-                .andExpect(jsonPath("$.data.position.sentence").value(2));
+                .andExpect(jsonPath("$.data.position.sentence").value(2))
+                .andExpect(jsonPath("$.data.start").value(24))
+                .andExpect(jsonPath("$.data.end").exists());
         detail(r1)
                 .andExpect(jsonPath("$.data.position.paragraph").value(1))
                 .andExpect(jsonPath("$.data.position.sentence").value(1));
