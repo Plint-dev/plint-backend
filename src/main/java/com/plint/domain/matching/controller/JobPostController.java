@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.plint.domain.matching.dto.JobPostDetailResponse;
 import com.plint.domain.matching.dto.JobPostListResponse;
+import com.plint.domain.matching.dto.JobPostReportAdminListResponse;
 import com.plint.domain.matching.dto.JobPostReportRequest;
 import com.plint.domain.matching.dto.JobPostReportResponse;
 import com.plint.domain.matching.dto.JobPostRequest;
@@ -127,5 +128,17 @@ public class JobPostController {
                                                      @PathVariable Long postId,
                                                      @RequestBody(required = false) JobPostReportRequest request) {
         return ApiResponse.success(jobPostReportService.report(loginUser.id(), postId, request));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN})
+    @Operation(summary = "운영자용 모집 공고 신고 목록",
+            description = "Plint 운영자(plint.service@gmail.com)만. 최신순, page는 1부터 · size 기본 20 · 최대 20. "
+                    + "삭제한 공고의 신고는 공고와 함께 지워져 빠짐")
+    @GetMapping("/admin/job-post-reports")
+    public ApiResponse<JobPostReportAdminListResponse> adminReports(@AuthenticationPrincipal LoginUser loginUser,
+                                                                    @RequestParam(defaultValue = "1") int page,
+                                                                    @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.success(jobPostReportService.adminList(loginUser.id(), page, size));
     }
 }

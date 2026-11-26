@@ -1,9 +1,12 @@
 package com.plint.domain.matching.service;
 
+import java.util.List;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.plint.domain.matching.dto.JobPostReportAdminListResponse;
 import com.plint.domain.matching.dto.JobPostReportRequest;
 import com.plint.domain.matching.dto.JobPostReportResponse;
 import com.plint.domain.matching.repository.JobPostReportRepository;
@@ -11,6 +14,7 @@ import com.plint.domain.matching.repository.JobPostReportRepository.Target;
 import com.plint.domain.matching.repository.JobPostRepository;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
+import com.plint.global.security.PlintOperator;
 
 /**
  * 모집 공고 신고 (MAT-26). 로그인한 사람 누구나, 한 공고에 한 번만. 우리 팀 공고는 신고할 수 없음.
@@ -22,6 +26,7 @@ public class JobPostReportService {
 
     static final int REASON_LIMIT = 500;
     private static final String DRAFT = "DRAFT";
+    private static final int MAX_SIZE = 20;
 
     private final JobPostRepository jobPostRepository;
     private final JobPostReportRepository jobPostReportRepository;
@@ -47,5 +52,28 @@ public class JobPostReportService {
         Long reportId = jobPostReportRepository.insert(postId, userId, reason)
                 .orElseThrow(() -> new BusinessException(ErrorCode.MATCH_409_ALREADY_REPORTED));
         return new JobPostReportResponse(reportId);
+    }
+
+    /**
+     * Plint 운영자만. 최신순, page는 1부터 · size 최대 20
+     */
+    @Transactional(readOnly = true)
+    public JobPostReportAdminListResponse adminList(Long userId, int page, int size) {
+        if (!PlintOperator.is(jobPostReportRepository.email(userId).orElse(null))) {
+            throw new BusinessException(ErrorCode.COMMON_403_FORBIDDEN, "Plint 운영자만 볼 수 있습니다.");
+        }
+        if (page < 1 || size < 1 || size > MAX_SIZE) {
+            throw new BusinessException(ErrorCode.COMMON_400_VALIDATION,
+                    "page는 1 이상, size는 1 ~ " + MAX_SIZE + "로 보내 주세요.");
+        }
+        List<JobPostReportAdminListResponse.Item> items = jobPostReportRepository.adminPage((page - 1) * size, size)
+                .stream()
+                .map(row -> new JobPostReportAdminListResponse.Item(row.reportId(), row.postId(), row.postTitle(),
+                        row.teamName(), row.postStatus(), row.reportCount(), row.reason(), row.reporterEmail(),
+                        row.createdAt()))
+                .toList();
+        long total = jobPostReportRepository.count();
+        int totalPages = (int) ((total + size - 1) / size);
+        return new JobPostReportAdminListResponse(items, page, size, total, totalPages, page < totalPages);
     }
 }

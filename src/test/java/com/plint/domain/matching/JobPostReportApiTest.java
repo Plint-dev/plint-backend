@@ -2,6 +2,7 @@ package com.plint.domain.matching;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -27,6 +28,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import com.plint.domain.user.entity.User;
 import com.plint.domain.user.repository.UserRepository;
+import com.plint.global.security.PlintOperator;
 import com.plint.global.security.jwt.JwtTokenProvider;
 import com.plint.global.util.KstTime;
 
@@ -59,6 +61,9 @@ class JobPostReportApiTest {
     private User seeker;
     private User other;
     private long teamId;
+    private User operator;
+    // 운영자 계정은 이메일이 고정이라 DB에 이미 있으면 그대로 쓰고, 테스트가 만든 경우만 지움
+    private boolean operatorCreated;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -72,6 +77,16 @@ class JobPostReportApiTest {
                 """, teamId, member.getId());
         seeker = user("seeker", "임도윤");
         other = user("other", "박지원");
+        operator = userRepository.findAll().stream()
+                .filter(user -> PlintOperator.is(user.getEmail()))
+                .findFirst()
+                .orElse(null);
+        operatorCreated = operator == null;
+        if (operatorCreated) {
+            User created = User.createWithEmail(PlintOperator.EMAIL, "hash", "Plint 운영팀");
+            created.verifyEmail(LocalDateTime.now());
+            operator = userRepository.save(created);
+        }
     }
 
     @AfterEach
@@ -87,6 +102,10 @@ class JobPostReportApiTest {
             jdbcTemplate.update("DELETE FROM teams WHERE team_id = ?", id);
         }
         jdbcTemplate.update("DELETE FROM users WHERE email LIKE '%" + DOMAIN + "'");
+        if (operatorCreated && operator != null) {
+            jdbcTemplate.update("DELETE FROM users WHERE user_id = ?", operator.getId());
+            operatorCreated = false;
+        }
     }
 
     @Test
@@ -171,6 +190,31 @@ class JobPostReportApiTest {
         report(seeker, postId, "{}").andExpect(status().isCreated());
 
         assertThat(notifications()).isEqualTo(before);
+    }
+
+    @Test
+    void 운영자는_신고_목록을_최신순으로_보고_그_외는_403() throws Exception {
+        long postId = postId(true);
+        report(seeker, postId, "{\"reason\": \"허위 공고\"}").andExpect(status().isCreated());
+        report(other, postId, "{}").andExpect(status().isCreated());
+
+        long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM job_post_reports", Long.class);
+        perform(get("/api/v1/admin/job-post-reports"), operator)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(total))
+                // 방금 신고한 두 건이 맨 위 (최신순)
+                .andExpect(jsonPath("$.data.items[0].postId").value(postId))
+                .andExpect(jsonPath("$.data.items[0].reporterEmail").value("other" + DOMAIN))
+                .andExpect(jsonPath("$.data.items[0].reason").isEmpty())
+                .andExpect(jsonPath("$.data.items[0].reportCount").value(2))
+                .andExpect(jsonPath("$.data.items[0].postTitle").value("QA 팀원 모집"))
+                .andExpect(jsonPath("$.data.items[0].teamName").value("그로서리랩"))
+                .andExpect(jsonPath("$.data.items[0].postStatus").value("OPEN"))
+                .andExpect(jsonPath("$.data.items[1].reason").value("허위 공고"));
+
+        perform(get("/api/v1/admin/job-post-reports"), seeker).andExpect(status().isForbidden());
+        perform(get("/api/v1/admin/job-post-reports"), owner).andExpect(status().isForbidden());
+        perform(get("/api/v1/admin/job-post-reports?size=21"), operator).andExpect(status().isBadRequest());
     }
 
     private int notifications() {
