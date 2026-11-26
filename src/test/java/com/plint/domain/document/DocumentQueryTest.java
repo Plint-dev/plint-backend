@@ -174,11 +174,15 @@ class DocumentQueryTest {
     }
 
     @Test
-    void 버전_목록은_기획_직무만_본다() throws Exception {
-        getJson("/api/v1/projects/" + projectId + "/versions", member("dev", "BACKEND", true))
-                .andExpect(status().isForbidden());
+    void 버전_목록은_팀원_누구나_보고_팀_밖은_막는다() throws Exception {
+        // 기획서 메뉴는 모든 직무에 보이고 기획 외 직무도 원문 확인에서 버전을 고름
+        getJson("/api/v1/projects/" + projectId + "/versions", member("dev", "FRONTEND", false))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1));
         getJson("/api/v1/projects/" + projectId + "/versions", member("planner", "PLANNER", false))
                 .andExpect(status().isOk());
+        getJson("/api/v1/projects/" + projectId + "/versions", user("outsider", "외부인"))
+                .andExpect(status().isForbidden());
     }
 
     // ---- DOC-04 버전 원문
