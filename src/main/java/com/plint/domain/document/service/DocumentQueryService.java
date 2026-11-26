@@ -31,8 +31,6 @@ import com.plint.domain.document.repository.ReviewQueryRepository.IssueRow;
 import com.plint.domain.document.repository.ReviewQueryRepository.LinkRow;
 import com.plint.domain.project.entity.Project;
 import com.plint.domain.project.repository.ProjectRepository;
-import com.plint.global.auth.Job;
-import com.plint.global.auth.TeamMembership;
 import com.plint.global.auth.TeamPermission;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
@@ -63,13 +61,10 @@ public class DocumentQueryService {
     private final AiJobRepository aiJobRepository;
 
     /**
-     * 기획 직무만. 최신순
+     * 프로젝트 팀 멤버 누구나 (기획서 메뉴는 모든 직무에 보이고, 기획 외 직무도 원문 확인에서 버전을 고름). 최신순
      */
     public List<VersionSummaryResponse> versions(Long userId, Long projectId) {
-        TeamMembership membership = teamPermission.requireProjectMember(userId, projectId);
-        if (!membership.hasJob(Job.PLANNER)) {
-            throw new BusinessException(ErrorCode.COMMON_403_FORBIDDEN, "기획 직무만 볼 수 있습니다.");
-        }
+        teamPermission.requireProjectMember(userId, projectId);
         List<DocumentVersion> versions = new ArrayList<>(
                 documentVersionRepository.findAllByProjectIdOrderByMajorDescMinorDesc(projectId));
         // 새 버전을 올리고 분석 전(추출 확인 중)에 두고 나간 버전은 목록에서 뺌 (다음 새 버전 올리기가 이 버전을 이어 씀)

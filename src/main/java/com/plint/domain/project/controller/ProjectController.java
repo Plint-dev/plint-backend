@@ -144,10 +144,9 @@ public class ProjectController {
         return ApiResponse.success(homeStatsService.stats(loginUser.id(), projectId, date));
     }
 
-    @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
-            ErrorCode.TEAM_403_NOT_MEMBER,
+    @ApiErrors({ErrorCode.TEAM_403_NOT_MEMBER,
             ErrorCode.PROJECT_404_NOT_FOUND})
-    @Operation(summary = "버전 목록 조회 (DOC-03)", description = "기획 직무만. 최신순, 새 버전 확인이 남은 버전은 selectable false")
+    @Operation(summary = "버전 목록 조회 (DOC-03)", description = "프로젝트 팀 멤버 누구나. 최신순, 새 버전 확인이 남은 버전은 selectable false")
     @GetMapping("/projects/{projectId}/versions")
     public ApiResponse<List<VersionSummaryResponse>> getVersions(@AuthenticationPrincipal LoginUser loginUser,
                                                                  @PathVariable Long projectId) {
