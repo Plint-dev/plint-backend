@@ -87,11 +87,12 @@ public class RuleRecheckWorker {
             List<Violation> violations = ruleJudge.judge(rule.content(), rule.category(), candidates);
 
             transactionTemplate.executeWithoutResult(status -> {
-                // AI를 기다리는 사이 규칙을 끄거나 지우거나 고쳤으면 옛 규칙으로 이슈를 만들지 않음 (수정 · 삭제와 같은 행 잠금)
+                // AI를 기다리는 사이 규칙을 끄거나 지우거나 고쳤거나 이 프로젝트를 적용 프로젝트에서 뺐으면 이슈를 만들지 않음 (수정 · 삭제와 같은 행 잠금)
                 boolean unchanged = teamRuleRepository.findForUpdate(rule.ruleId())
                         .filter(current -> current.active() && current.content().equals(rule.content())
                                 && current.category().equals(rule.category()))
-                        .isPresent();
+                        .isPresent()
+                        && teamRuleRepository.appliesTo(rule.ruleId(), target.projectId());
                 int created = unchanged ? createIssues(target.projectId(), versionId, rule, violations) : 0;
                 AiJob job = job(jobId);
                 job.finish(LocalDateTime.now());

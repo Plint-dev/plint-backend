@@ -36,6 +36,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import com.plint.domain.teamrule.service.TeamRuleService;
 import com.plint.domain.user.entity.User;
 import com.plint.domain.user.repository.UserRepository;
 import com.plint.global.security.jwt.JwtTokenProvider;
@@ -68,6 +69,9 @@ class TeamRuleApiTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private TeamRuleService teamRuleService;
 
     @MockitoBean
     private ClaudeClient claudeClient;
@@ -303,6 +307,79 @@ class TeamRuleApiTest {
                 """;
         when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong())).thenAnswer(invocation -> {
             jdbcTemplate.update("UPDATE team_rules SET content = '바뀐 규칙' WHERE team_id = ?", teamId);
+            return judged;
+        });
+        long ruleId = data(create(owner, "{\"content\": \"" + RULE + "\"}")).get("ruleId").asLong();
+        long jobId = jdbcTemplate.queryForObject("SELECT MAX(ai_job_id) FROM ai_jobs WHERE target_id = ?", Long.class, ruleId);
+
+        assertThat(waitForJob(jobId)).isEqualTo("DONE");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM issues WHERE project_id = ?", Integer.class,
+                projectId)).isZero();
+    }
+
+    @Test
+    void 적용_프로젝트를_고르면_그_프로젝트만_재검사하고_빠진_프로젝트의_위반은_닫는다() throws Exception {
+        long thirdId = project("배달앱", "READY");
+        create(owner, "{\"content\": \"" + RULE + "\", \"allProjects\": false}").andExpect(status().isBadRequest());
+        create(owner, "{\"content\": \"" + RULE + "\", \"projectIds\": [999999999]}").andExpect(status().isBadRequest());
+
+        // 배달앱 · 쇼핑앱만: 분석이 끝난 배달앱만 재검사
+        JsonNode created = data(create(owner, "{\"content\": \"" + RULE + "\", \"projectIds\": [" + thirdId + ", "
+                + otherProjectId + "]}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.recheckJobs.length()").value(1))
+                .andExpect(jsonPath("$.data.recheckJobs[0].projectId").value(thirdId)));
+        long ruleId = created.get("ruleId").asLong();
+        assertThat(waitForJob(created.get("recheckJobs").get(0).get("jobId").asLong())).isEqualTo("DONE");
+        perform(get("/api/v1/teams/" + teamId + "/rules"), member)
+                .andExpect(jsonPath("$.data[0].allProjects").value(false))
+                .andExpect(jsonPath("$.data[0].projects.length()").value(2))
+                .andExpect(jsonPath("$.data[0].projects[0].projectId").value(thirdId))
+                .andExpect(jsonPath("$.data[0].projects[0].name").value("배달앱"))
+                .andExpect(jsonPath("$.data[0].projects[1].name").value("쇼핑앱"));
+        // 새 버전 뒤 재검사도 적용 프로젝트만
+        assertThat(teamRuleService.recheckProject(projectId, teamId)).isZero();
+
+        // 반찬앱으로 바꾸면 새로 들어온 반찬앱만 재검사
+        JsonNode moved = data(update(owner, ruleId, "{\"projectIds\": [" + projectId + "]}")
+                .andExpect(jsonPath("$.data.recheckJobs.length()").value(1))
+                .andExpect(jsonPath("$.data.recheckJobs[0].projectId").value(projectId))
+                .andExpect(jsonPath("$.data.closedIssues").value(0)));
+        assertThat(waitForJob(moved.get("recheckJobs").get(0).get("jobId").asLong())).isEqualTo("DONE");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM issues WHERE team_rule_id = ? AND project_id = ? AND status = 'DISCUSSION'",
+                Integer.class, ruleId, projectId)).isEqualTo(1);
+
+        // 반찬앱을 빼면 그 위반을 닫고 담당자에게 알림
+        JsonNode back = data(update(owner, ruleId, "{\"projectIds\": [" + thirdId + "]}")
+                .andExpect(jsonPath("$.data.closedIssues").value(1))
+                .andExpect(jsonPath("$.data.recheckJobs.length()").value(1))
+                .andExpect(jsonPath("$.data.recheckJobs[0].projectId").value(thirdId)));
+        assertThat(waitForJob(back.get("recheckJobs").get(0).get("jobId").asLong())).isEqualTo("DONE");
+        assertThat(notifications(owner, "RULE_CHANGED")).hasSize(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM issues WHERE team_rule_id = ? AND status <> 'CLOSED'", Integer.class, ruleId))
+                .isZero();
+
+        // 전체로 바꾸면 새로 들어온 반찬앱만 재검사
+        JsonNode all = data(update(owner, ruleId, "{\"allProjects\": true}")
+                .andExpect(jsonPath("$.data.closedIssues").value(0))
+                .andExpect(jsonPath("$.data.recheckJobs.length()").value(1))
+                .andExpect(jsonPath("$.data.recheckJobs[0].projectId").value(projectId)));
+        assertThat(waitForJob(all.get("recheckJobs").get(0).get("jobId").asLong())).isEqualTo("DONE");
+        perform(get("/api/v1/teams/" + teamId + "/rules"), member)
+                .andExpect(jsonPath("$.data[0].allProjects").value(true))
+                .andExpect(jsonPath("$.data[0].projects").isEmpty());
+    }
+
+    @Test
+    void AI를_기다리는_사이_적용_프로젝트에서_빠지면_이슈를_만들지_않는다() throws Exception {
+        String judged = """
+                {"judgments": [{"requirement": 1, "violates": true, "confidence": 0.9, "severity": "HIGH",
+                  "title": "가입 동의 일괄 ↔ 마케팅 동의 분리", "reason": "마케팅 동의를 필수 동의와 한 번에 받는다."}]}
+                """;
+        when(claudeClient.askJson(anyString(), anyString(), anyMap(), anyLong())).thenAnswer(invocation -> {
+            jdbcTemplate.update("UPDATE team_rules SET all_projects = false WHERE team_id = ?", teamId);
             return judged;
         });
         long ruleId = data(create(owner, "{\"content\": \"" + RULE + "\"}")).get("ruleId").asLong();
