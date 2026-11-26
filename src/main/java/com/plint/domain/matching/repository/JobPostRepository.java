@@ -37,7 +37,7 @@ public class JobPostRepository {
     private static final String SELECT_POST = """
             SELECT p.job_post_id, p.team_id, t.name AS team_name, p.title, p.intro, p.period_start, p.period_end,
                    p.work_type, p.skills, p.questions::text AS questions, p.has_interview,
-                   p.deadline, p.status, p.created_at
+                   p.deadline, p.status, p.created_at, p.view_count
             FROM job_posts p JOIN teams t ON t.team_id = p.team_id
             """;
 
@@ -53,7 +53,7 @@ public class JobPostRepository {
     }
 
     public record Post(Long postId, Long teamId, String teamName, Fields fields, String status,
-                       OffsetDateTime createdAt, List<PostRole> roles) {
+                       OffsetDateTime createdAt, int viewCount, List<PostRole> roles) {
     }
 
     public Long insert(Long teamId, Fields fields, String status) {
@@ -146,6 +146,15 @@ public class JobPostRepository {
                 .param("postId", postId)
                 .query((rs, rowNum) -> post(rs))
                 .list()).stream().findFirst();
+    }
+
+    /**
+     * 조회 수 1 올리기
+     */
+    public void increaseViewCount(Long postId) {
+        jdbcClient.sql("UPDATE job_posts SET view_count = view_count + 1 WHERE job_post_id = :postId")
+                .param("postId", postId)
+                .update();
     }
 
     /**
@@ -270,7 +279,7 @@ public class JobPostRepository {
                 .list();
         return posts.stream()
                 .map(post -> new Post(post.postId(), post.teamId(), post.teamName(), post.fields(), post.status(),
-                        post.createdAt(), List.copyOf(roles.getOrDefault(post.postId(), List.of()))))
+                        post.createdAt(), post.viewCount(), List.copyOf(roles.getOrDefault(post.postId(), List.of()))))
                 .toList();
     }
 
@@ -283,7 +292,8 @@ public class JobPostRepository {
                 }),
                 rs.getBoolean("has_interview"), date(rs, "deadline"));
         return new Post(rs.getLong("job_post_id"), rs.getLong("team_id"), rs.getString("team_name"), fields,
-                rs.getString("status"), rs.getObject("created_at", OffsetDateTime.class), List.of());
+                rs.getString("status"), rs.getObject("created_at", OffsetDateTime.class), rs.getInt("view_count"),
+                List.of());
     }
 
     private static LocalDate date(ResultSet rs, String column) throws SQLException {
