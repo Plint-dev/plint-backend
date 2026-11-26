@@ -1,5 +1,7 @@
 package com.plint.domain.matching.repository;
 
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import lombok.RequiredArgsConstructor;
@@ -7,7 +9,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * 모집 공고 신고 쓰기
+ * 모집 공고 신고 쓰기 · 운영자용 목록
  */
 @Repository
 @RequiredArgsConstructor
@@ -42,6 +44,49 @@ public class JobPostReportRepository {
                 .param("userId", userId)
                 .param("reason", reason)
                 .query(Long.class)
+                .optional();
+    }
+
+    /**
+     * 운영자용 신고 한 건
+     */
+    public record AdminRow(Long reportId, Long postId, String postTitle, String teamName, String postStatus,
+                           int reportCount, String reason, String reporterEmail, OffsetDateTime createdAt) {
+    }
+
+    /**
+     * 최신순
+     */
+    public List<AdminRow> adminPage(int offset, int limit) {
+        return jdbcClient.sql("""
+                        SELECT r.job_post_report_id, r.job_post_id, p.title, t.name AS team_name, p.status,
+                               (SELECT COUNT(*) FROM job_post_reports x WHERE x.job_post_id = r.job_post_id)
+                                   AS report_count,
+                               r.reason, u.email, r.created_at
+                        FROM job_post_reports r
+                        JOIN job_posts p ON p.job_post_id = r.job_post_id
+                        JOIN teams t ON t.team_id = p.team_id
+                        JOIN users u ON u.user_id = r.user_id
+                        ORDER BY r.created_at DESC, r.job_post_report_id DESC
+                        OFFSET :offset LIMIT :limit
+                        """)
+                .param("offset", offset)
+                .param("limit", limit)
+                .query((rs, rowNum) -> new AdminRow(rs.getLong("job_post_report_id"), rs.getLong("job_post_id"),
+                        rs.getString("title"), rs.getString("team_name"), rs.getString("status"),
+                        rs.getInt("report_count"), rs.getString("reason"), rs.getString("email"),
+                        rs.getObject("created_at", OffsetDateTime.class)))
+                .list();
+    }
+
+    public long count() {
+        return jdbcClient.sql("SELECT COUNT(*) FROM job_post_reports").query(Long.class).single();
+    }
+
+    public Optional<String> email(Long userId) {
+        return jdbcClient.sql("SELECT email FROM users WHERE user_id = :userId")
+                .param("userId", userId)
+                .query(String.class)
                 .optional();
     }
 }
