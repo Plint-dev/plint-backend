@@ -149,7 +149,8 @@ public class RequirementQueryService {
         String[] change = lastChange(revisions, requirementQueryRepository.readyVersions(requirement.projectId()), deleted);
 
         return new RequirementDetailResponse(requirement.requirementId(), label(requirement.reqNo()), current.text(),
-                previous, decision, current.sectionTitle(), position(current), requirement.fields(),
+                previous, decision, current.sectionTitle(), position(current), current.start(), current.end(),
+                requirement.fields(),
                 requirement.priority(), requirement.priorityConfirmed(), deleted,
                 requirementQueryRepository.openIssueIds(requirementId), change[0], change[1]);
     }

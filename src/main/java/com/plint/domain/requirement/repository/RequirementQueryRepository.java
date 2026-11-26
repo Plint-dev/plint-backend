@@ -37,7 +37,8 @@ public class RequirementQueryRepository {
     /**
      * @param start 원문 글자 위치 (없으면 null)
      */
-    public record Revision(Long versionId, String version, String text, String sectionTitle, Integer start) {
+    public record Revision(Long versionId, String version, String text, String sectionTitle, Integer start,
+                           Integer end) {
     }
 
     public record VersionLabel(Long versionId, String version) {
@@ -128,14 +129,15 @@ public class RequirementQueryRepository {
      */
     public List<Revision> revisions(Long requirementId) {
         return jdbcClient.sql("""
-                        SELECT v.document_version_id, v.major, v.minor, rr.text, rr.section_title, rr.start_offset
+                        SELECT v.document_version_id, v.major, v.minor, rr.text, rr.section_title, rr.start_offset,
+                               rr.end_offset
                         FROM requirement_revisions rr JOIN document_versions v ON v.document_version_id = rr.document_version_id
                         WHERE rr.requirement_id = :id AND v.status = 'READY' ORDER BY v.major DESC, v.minor DESC
                         """)
                 .param("id", requirementId)
                 .query((rs, rowNum) -> new Revision(rs.getLong("document_version_id"),
                         label(rs.getInt("major"), rs.getInt("minor")), rs.getString("text"), rs.getString("section_title"),
-                        rs.getObject("start_offset", Integer.class)))
+                        rs.getObject("start_offset", Integer.class), rs.getObject("end_offset", Integer.class)))
                 .list();
     }
 
