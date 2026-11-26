@@ -39,6 +39,10 @@ public record CalendarResponse(List<Event> events, List<Version> versions, List<
     public record Decision(LocalDate date, String label, String kind, Long issueId) {
     }
 
-    public record Task(Long taskId, String label, String title, LocalDate startDate, LocalDate endDate, boolean mine) {
+    /**
+     * @param blocked 연결 요구사항에 결정 대기 이슈가 있어 시작할 수 없음 (캘린더에 잠긴 태스크로)
+     */
+    public record Task(Long taskId, String label, String title, LocalDate startDate, LocalDate endDate, boolean mine,
+                       boolean blocked) {
     }
 }
