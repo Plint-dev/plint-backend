@@ -24,4 +24,12 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
      */
     @Query("SELECT COUNT(p) > 0 FROM Project p WHERE p.teamId = :teamId AND LOWER(TRIM(p.name)) = LOWER(:name)")
     boolean existsNameInTeam(@Param("teamId") Long teamId, @Param("name") String name);
+
+    /**
+     * 이름 바꾸기용. 자기 자신은 빼고 같은 팀에 같은 이름이 있는지 (기준은 existsNameInTeam과 같음)
+     */
+    @Query("SELECT COUNT(p) > 0 FROM Project p WHERE p.teamId = :teamId AND p.id <> :projectId "
+            + "AND LOWER(TRIM(p.name)) = LOWER(:name)")
+    boolean existsOtherNameInTeam(@Param("teamId") Long teamId, @Param("projectId") Long projectId,
+                                  @Param("name") String name);
 }

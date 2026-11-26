@@ -12,6 +12,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -31,6 +32,8 @@ import com.plint.domain.project.dto.HomeResponse;
 import com.plint.domain.project.dto.HomeStatsResponse;
 import com.plint.domain.project.dto.ProjectHiddenResponse;
 import com.plint.domain.project.dto.ProjectNameConfirmRequest;
+import com.plint.domain.project.dto.ProjectRenameRequest;
+import com.plint.domain.project.dto.ProjectRenameResponse;
 import com.plint.domain.project.dto.ProjectSummaryResponse;
 import com.plint.domain.project.service.HomeStatsService;
 import com.plint.domain.project.service.ProjectManageService;
@@ -80,6 +83,21 @@ public class ProjectController {
                                                                  @RequestParam(defaultValue = "false")
                                                                  boolean includeHidden) {
         return ApiResponse.success(projectService.getProjects(loginUser.id(), teamId, includeHidden));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_404_NOT_FOUND,
+            ErrorCode.PROJECT_409_NAME_DUPLICATED})
+    @Operation(summary = "프로젝트 이름 바꾸기",
+            description = "관리자 기획자만. 1~100자, 앞뒤 공백은 지움. 같은 팀에 같은 이름(대소문자 무시, 숨긴 프로젝트 포함)이 "
+                    + "있으면 PROJECT_409_NAME_DUPLICATED. 숨긴 프로젝트도 바꿀 수 있음")
+    @PatchMapping("/projects/{projectId}")
+    public ApiResponse<ProjectRenameResponse> rename(@AuthenticationPrincipal LoginUser loginUser,
+                                                     @PathVariable Long projectId,
+                                                     @Valid @RequestBody ProjectRenameRequest request) {
+        return ApiResponse.success(projectManageService.rename(loginUser.id(), projectId, request.name()));
     }
 
     @ApiErrors({ErrorCode.COMMON_403_FORBIDDEN,
