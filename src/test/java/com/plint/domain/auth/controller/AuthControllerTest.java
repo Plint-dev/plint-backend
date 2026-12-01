@@ -265,7 +265,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.data.next").value("ONBOARDING"))
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, allOf(
                         containsString("refreshToken="), containsString("HttpOnly"),
-                        containsString("Path=/api/v1/auth"), containsString("Max-Age=1209600"))));
+                        containsString("Path=/api/v1/auth"), containsString("Max-Age=3600"))));
 
         User user = userRepository.findByEmail(EMAIL).orElseThrow();
         assertThat(user.isEmailVerified()).isTrue();
