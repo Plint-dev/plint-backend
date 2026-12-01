@@ -43,7 +43,8 @@ public enum ErrorCode {
     AUTH_503_MAIL_SEND_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요."),
 
     // 팀 · 프로젝트
-    TEAM_400_LOGO_UPLOAD_NOT_SUPPORTED(HttpStatus.BAD_REQUEST, "로고 업로드는 아직 지원하지 않습니다."),
+    TEAM_400_INVALID_LOGO(HttpStatus.BAD_REQUEST, "PNG · JPG · WEBP 이미지(5MB 이하)만 올릴 수 있습니다."),
+    TEAM_400_INVALID_BRAND_COLOR(HttpStatus.BAD_REQUEST, "색상은 #RRGGBB 형식으로 입력해 주세요."),
     TEAM_400_PUBLIC_EMAIL_DOMAIN(HttpStatus.BAD_REQUEST, "gmail.com 같은 공용 메일 도메인은 팀 도메인으로 쓸 수 없습니다."),
     TEAM_403_NOT_MEMBER(HttpStatus.FORBIDDEN, "이 팀의 멤버가 아닙니다."),
     TEAM_404_MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "멤버를 찾을 수 없습니다."),

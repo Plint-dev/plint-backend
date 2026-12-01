@@ -1,8 +1,14 @@
 package com.plint.domain.team.service;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
+import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -27,6 +33,8 @@ import com.plint.global.auth.Job;
 import com.plint.global.auth.TeamPermission;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
+import com.plint.infra.storage.FileStorage;
+import com.plint.infra.storage.ImageFiles;
 
 @Service
 @RequiredArgsConstructor
@@ -34,12 +42,15 @@ public class TeamService {
 
     private static final String OWNER_ROLE = "OWNER";
     private static final int MAX_NAME_LENGTH = 50;
+    private static final Duration LOGO_URL_VALIDITY = Duration.ofHours(1);
+    private static final Pattern BRAND_COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
 
     private final TeamRepository teamRepository;
     private final TeamMemberRepository teamMemberRepository;
     private final UserRepository userRepository;
     private final TeamPermission teamPermission;
     private final TeamInviteRepository teamInviteRepository;
+    private final FileStorage fileStorage;
 
     /**
      * 만든 사람이 대표 관리자로 합류. 이름을 비우면 "이름의 팀", 직무를 비우면 기획
@@ -72,21 +83,23 @@ public class TeamService {
     public TeamResponse get(Long userId, Long teamId) {
         teamPermission.requireMember(userId, teamId);
         Team team = findTeam(teamId);
-        return new TeamResponse(team.getId(), team.getName(), team.getLogoUrl(), team.getEmailDomain(),
+        return new TeamResponse(team.getId(), team.getName(), logoUrl(team), team.getBrandColor(), team.getEmailDomain(),
                 teamMemberRepository.countByTeamIdAndStatus(teamId, TeamMemberStatus.ACTIVE));
     }
 
     /**
-     * 보낸 칸만 바꿈. emailDomain을 빈 값으로 보내면 도메인을 비움 (메일 없이 만든 링크 초대는 취소).
-     * 로고 파일 업로드는 파일 저장소(S3)가 준비되면 추가
+     * 보낸 칸만 바꿈. emailDomain을 빈 값으로 보내면 도메인을 비움 (메일 없이 만든 링크 초대는 취소),
+     * brandColor를 빈 값으로 보내면 기본 색. 로고는 올릴 때마다 새 위치에 저장 (옛 링크는 만료되며 사라짐)
      */
     @Transactional
     public TeamUpdateResponse update(Long userId, Long teamId, String name, MultipartFile logo, Boolean removeLogo,
-                                     String emailDomain) {
+                                     String emailDomain, String brandColor) {
         teamPermission.requireOwner(userId, teamId);
-        if (logo != null && !logo.isEmpty()) {
-            throw new BusinessException(ErrorCode.TEAM_400_LOGO_UPLOAD_NOT_SUPPORTED);
+        String color = brandColor == null ? null : brandColor.strip();
+        if (color != null && !color.isEmpty() && !BRAND_COLOR.matcher(color).matches()) {
+            throw new BusinessException(ErrorCode.TEAM_400_INVALID_BRAND_COLOR);
         }
+        byte[] logoBytes = logo == null || logo.isEmpty() ? null : readLogo(logo);
         Team team = findTeam(teamId);
         if (name != null) {
             String trimmed = name.trim();
@@ -99,8 +112,15 @@ public class TeamService {
                 team.markNamed();
             }
         }
-        if (Boolean.TRUE.equals(removeLogo)) {
+        if (logoBytes != null) {
+            String key = "teams/%d/logo-%s.%s".formatted(teamId, UUID.randomUUID(), ImageFiles.extension(logoBytes));
+            fileStorage.save(key, logoBytes);
+            team.changeLogo(key);
+        } else if (Boolean.TRUE.equals(removeLogo)) {
             team.removeLogo();
+        }
+        if (color != null) {
+            team.changeBrandColor(color.isEmpty() ? null : color.toLowerCase(Locale.ROOT));
         }
         if (emailDomain != null) {
             String domain = TeamEmailDomain.normalize(emailDomain);
@@ -109,7 +129,8 @@ public class TeamService {
                 teamInviteRepository.cancelLinkInvites(teamId);
             }
         }
-        return new TeamUpdateResponse(team.getId(), team.getName(), team.getLogoUrl(), team.getEmailDomain());
+        return new TeamUpdateResponse(team.getId(), team.getName(), logoUrl(team), team.getBrandColor(),
+                team.getEmailDomain());
     }
 
     /**
@@ -123,6 +144,30 @@ public class TeamService {
         }
         String shortened = userName.substring(0, userName.offsetByCodePoints(0, maxNameLength - 1));
         return shortened + "…" + suffix;
+    }
+
+    /**
+     * @return 로고 임시 링크 (없으면 null)
+     */
+    public String logoUrl(Team team) {
+        return team.getLogoKey() == null ? null : fileStorage.temporaryUrl(team.getLogoKey(), LOGO_URL_VALIDITY);
+    }
+
+    // PNG · JPG · WEBP 5MB 이하만 (파일 내용으로 확인)
+    private static byte[] readLogo(MultipartFile logo) {
+        if (logo.getSize() > ImageFiles.MAX_BYTES) {
+            throw new BusinessException(ErrorCode.TEAM_400_INVALID_LOGO);
+        }
+        byte[] bytes;
+        try {
+            bytes = logo.getBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        if (ImageFiles.extension(bytes) == null) {
+            throw new BusinessException(ErrorCode.TEAM_400_INVALID_LOGO);
+        }
+        return bytes;
     }
 
     private Team findTeam(Long teamId) {

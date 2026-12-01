@@ -33,7 +33,15 @@ public class Team extends BaseCreatedTimeEntity {
     @Column(nullable = false)
     private String name;
 
-    private String logoUrl;
+    /**
+     * 로고 파일 저장 위치 (응답에서는 임시 링크로 바꿈)
+     */
+    private String logoKey;
+
+    /**
+     * 회사 색상 (#RRGGBB 소문자). 없으면 기본 색
+     */
+    private String brandColor;
 
     /**
      * 팀 도메인 (예: company.com). 있으면 이 도메인 메일 계정이 초대를 수락해 바로 합류, 없으면 메일을 정한 초대만
@@ -67,8 +75,16 @@ public class Team extends BaseCreatedTimeEntity {
         return namedAt != null;
     }
 
+    public void changeLogo(String logoKey) {
+        this.logoKey = logoKey;
+    }
+
     public void removeLogo() {
-        this.logoUrl = null;
+        this.logoKey = null;
+    }
+
+    public void changeBrandColor(String brandColor) {
+        this.brandColor = brandColor;
     }
 
     public void changeEmailDomain(String emailDomain) {
