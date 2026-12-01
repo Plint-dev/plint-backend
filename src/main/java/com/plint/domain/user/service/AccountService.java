@@ -6,7 +6,6 @@ import java.sql.Array;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,6 +20,7 @@ import com.plint.domain.user.dto.HomeSettingsResponse;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
 import com.plint.infra.storage.FileStorage;
+import com.plint.infra.storage.ImageFiles;
 
 /**
  * 마이페이지 계정 (AUTH-13 ~ 16): 이름 · 프로필 이미지 · 홈 칸 구성
@@ -34,9 +34,6 @@ public class AccountService {
             "ISSUES_TO_DECIDE", "RECRUITING");
     static final List<String> DEFAULT_WIDGETS = List.of("WEEK_ISSUES", "PROJECT_ISSUES", "MY_REQUESTS");
     private static final int WIDGET_SLOTS = 3;
-    private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
-    private static final Map<String, String> IMAGE_TYPES = Map.of(
-            "image/png", "png", "image/jpeg", "jpg", "image/webp", "webp");
     private static final Duration IMAGE_URL_VALIDITY = Duration.ofHours(1);
 
     private final JdbcClient jdbcClient;
@@ -60,7 +57,7 @@ public class AccountService {
      */
     @Transactional
     public AccountResponse uploadProfileImage(Long userId, MultipartFile file) {
-        if (file == null || file.isEmpty() || file.getSize() > MAX_IMAGE_BYTES) {
+        if (file == null || file.isEmpty() || file.getSize() > ImageFiles.MAX_BYTES) {
             throw new BusinessException(ErrorCode.USER_400_INVALID_IMAGE);
         }
         byte[] bytes;
@@ -69,7 +66,7 @@ public class AccountService {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        String extension = Optional.ofNullable(detect(bytes)).map(IMAGE_TYPES::get)
+        String extension = Optional.ofNullable(ImageFiles.extension(bytes))
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_400_INVALID_IMAGE));
         String key = "users/%d/profile-%s.%s".formatted(userId, UUID.randomUUID(), extension);
         fileStorage.save(key, bytes);
@@ -133,20 +130,5 @@ public class AccountService {
                 .param("userId", userId)
                 .query(String.class)
                 .single();
-    }
-
-    // PNG · JPEG · WEBP 파일 앞부분
-    private static String detect(byte[] bytes) {
-        if (bytes.length >= 8 && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G') {
-            return "image/png";
-        }
-        if (bytes.length >= 3 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) {
-            return "image/jpeg";
-        }
-        if (bytes.length >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
-                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') {
-            return "image/webp";
-        }
-        return null;
     }
 }
