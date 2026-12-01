@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.matches;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -162,7 +162,11 @@ class TaskGenerateApiTest {
                 """, projectId);
         // QA는 개발 직무가 아니라 버림, AI에는 팀의 개발 직무만 보여 줌
         assertThat(tasks).hasSize(2);
-        verify(claudeClient).askJson(anyString(), contains("팀 개발 직무: FRONTEND, BACKEND\n"), anyMap(), anyLong());
+        verify(claudeClient).askJson(anyString(),
+                matches("(?s)팀 개발 직무: FRONTEND, BACKEND\n.*R-01.*R-02.*"), anyMap(), anyLong());
+        // 개발 태스크가 하나도 없는 R-02만 한 번 더 물어봄
+        verify(claudeClient).askJson(anyString(),
+                matches("(?s)팀 개발 직무: FRONTEND, BACKEND\n((?!R-01).)*R-02.*"), anyMap(), anyLong());
         assertThat(tasks.get(0)).containsEntry("title", "가입 폼 UI").containsEntry("assignee_id", frontend.getId())
                 .containsEntry("period_confirmed", false).containsEntry("created_via", "AI");
         assertThat(tasks.get(1)).containsEntry("assignee_id", fullstack.getId());

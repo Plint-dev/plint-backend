@@ -56,4 +56,22 @@ class TaskPlacementTest {
         assertThat(placed.get(1).startDate()).isEqualTo(LocalDate.of(2026, 11, 13));
         assertThat(placed.get(1).endDate()).isEqualTo(LocalDate.of(2026, 11, 16));
     }
+
+    @Test
+    void 앞_작업이_있으면_그_태스크가_끝난_다음_작업일부터_놓는다() {
+        List<Member> members = List.of(new Member(10L, Set.of("BACKEND")), new Member(11L, Set.of("FRONTEND")));
+        List<Placed> placed = TaskPlacement.place(List.of(
+                new Generated(1L, "가입 API", null, "BACKEND", 2, null),
+                new Generated(1L, "가입 폼 UI", null, "FRONTEND", 1, null),
+                new Generated(1L, "가입 API 연동", null, "FRONTEND", 1, 0),
+                new Generated(1L, "가입 정책 확인", null, "QA", 1, 0)), members, Map.of(), TODAY);
+
+        // 가입 API: 11-13(금) ~ 11-16(월) → 연동은 11-17(화)부터 (폼 UI 뒤 11-16보다 늦음)
+        assertThat(placed.get(1).startDate()).isEqualTo(LocalDate.of(2026, 11, 13));
+        assertThat(placed.get(2).assigneeId()).isEqualTo(11L);
+        assertThat(placed.get(2).startDate()).isEqualTo(LocalDate.of(2026, 11, 17));
+        // 담당자가 없어도 앞 작업 뒤로
+        assertThat(placed.get(3).assigneeId()).isNull();
+        assertThat(placed.get(3).startDate()).isEqualTo(LocalDate.of(2026, 11, 17));
+    }
 }

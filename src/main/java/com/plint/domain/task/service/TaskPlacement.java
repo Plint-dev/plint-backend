@@ -17,6 +17,7 @@ import com.plint.domain.task.repository.TaskRepository.Member;
  *     <li>같은 요구사항 · 같은 직무 태스크는 앞서 맡은 사람에게 이어서</li>
  *     <li>한 사람의 태스크는 겹치지 않게 앞 태스크 다음 작업일부터 차례로 (이미 맡은 태스크 끝난 뒤부터)</li>
  *     <li>새로 맡길 사람은 가장 먼저 비는 사람, 같으면 이번에 맡은 태스크가 적은 사람</li>
+ *     <li>앞 작업(after)이 있으면 그 태스크가 끝난 다음 작업일 이후에 시작 (예: API 연동은 그 API 뒤)</li>
  * </ol>
  * 제외(EXCLUDED) · 지워진 요구사항은 태스크를 만들지 않으므로 여기 들어오지 않음
  */
@@ -45,6 +46,8 @@ final class TaskPlacement {
 
         List<Placed> placed = new ArrayList<>();
         for (TaskGenerator.Generated task : tasks) {
+            LocalDate earliest = task.after() != null && task.after() >= 0 && task.after() < placed.size()
+                    ? workday(placed.get(task.after()).endDate().plusDays(1)) : firstDay;
             String key = task.requirementId() + ":" + task.role();
             Long assigneeId = continued.get(key);
             if (assigneeId == null) {
@@ -57,11 +60,12 @@ final class TaskPlacement {
                         .orElse(null);
             }
             if (assigneeId == null) {
-                placed.add(new Placed(task, null, firstDay, plusWorkdays(firstDay, task.days() - 1)));
+                placed.add(new Placed(task, null, earliest, plusWorkdays(earliest, task.days() - 1)));
                 continue;
             }
             continued.put(key, assigneeId);
-            LocalDate start = nextFree.get(assigneeId);
+            LocalDate free = nextFree.get(assigneeId);
+            LocalDate start = free.isBefore(earliest) ? earliest : free;
             LocalDate end = plusWorkdays(start, task.days() - 1);
             nextFree.put(assigneeId, workday(end.plusDays(1)));
             assigned.merge(assigneeId, 1, Integer::sum);
