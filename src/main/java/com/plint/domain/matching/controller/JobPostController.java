@@ -134,9 +134,10 @@ public class JobPostController {
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
             ErrorCode.COMMON_403_FORBIDDEN})
     @Operation(summary = "운영자용 모집 공고 신고 목록",
-            description = "Plint 운영자(plint.service@gmail.com)만. 최신순, page는 1부터 · size 기본 20 · 최대 20. "
+            description = "Plint 운영자(plint.service@gmail.com)만. page는 1부터 · size 기본 20 · 최대 20. "
                     + "keyword 공고 제목 · 팀 이름 · 신고자 이메일 일부(대소문자 무시), status DRAFT / OPEN / CLOSED, "
-                    + "from · to 신고 날짜(서울, yyyy-MM-dd, 둘 다 포함). 삭제한 공고의 신고는 공고와 함께 지워져 빠짐")
+                    + "from · to 신고 날짜(서울, yyyy-MM-dd, 둘 다 포함), sort LATEST(기본, 최신순) / MOST_REPORTED(공고 신고 수 많은 순). "
+                    + "삭제한 공고의 신고는 공고와 함께 지워져 빠짐")
     @GetMapping("/admin/job-post-reports")
     public ApiResponse<JobPostReportAdminListResponse> adminReports(@AuthenticationPrincipal LoginUser loginUser,
                                                                     @RequestParam(defaultValue = "1") int page,
@@ -144,8 +145,9 @@ public class JobPostController {
                                                                     @RequestParam(required = false) String keyword,
                                                                     @RequestParam(required = false) String status,
                                                                     @RequestParam(required = false) LocalDate from,
-                                                                    @RequestParam(required = false) LocalDate to) {
+                                                                    @RequestParam(required = false) LocalDate to,
+                                                                    @RequestParam(defaultValue = "LATEST") String sort) {
         return ApiResponse.success(
-                jobPostReportService.adminList(loginUser.id(), page, size, keyword, status, from, to));
+                jobPostReportService.adminList(loginUser.id(), page, size, keyword, status, from, to, sort));
     }
 }

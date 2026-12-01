@@ -8,6 +8,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import com.plint.global.util.AdminSearch;
+
 @Repository
 @RequiredArgsConstructor
 public class NoticeRepository {
@@ -58,21 +60,46 @@ public class NoticeRepository {
     /**
      * 운영자 화면용. 숨긴 공지도 포함, 최신순
      */
-    public List<Row> allPage(int offset, int limit) {
-        return jdbcClient.sql("""
-                        SELECT notice_id, kind, title, NULL AS content, created_at, updated_at, hidden, false AS read
-                        FROM notices
-                        ORDER BY created_at DESC, notice_id DESC
-                        OFFSET :offset LIMIT :limit
-                        """)
+    // 운영 콘솔 검색: 제목 일부 · 종류 · 숨김 여부 · 올린 날짜
+    private static final String ADMIN_WHERE = """
+            FROM notices
+            WHERE (CAST(:keyword AS TEXT) IS NULL OR title ILIKE CAST(:keyword AS TEXT) ESCAPE '\\')
+              AND (CAST(:kind AS VARCHAR) IS NULL OR kind = :kind)
+              AND (CAST(:hidden AS BOOLEAN) IS NULL OR hidden = :hidden)
+              AND (CAST(:from AS TIMESTAMPTZ) IS NULL OR created_at >= :from)
+              AND (CAST(:until AS TIMESTAMPTZ) IS NULL OR created_at < :until)
+            """;
+
+    /**
+     * 숨긴 공지 포함 최신순
+     *
+     * @param kind   null이면 모든 종류
+     * @param hidden null이면 숨김 여부 상관없이
+     */
+    public List<Row> allPage(AdminSearch search, String kind, Boolean hidden, int offset, int limit) {
+        return jdbcClient.sql("SELECT notice_id, kind, title, NULL AS content, created_at, updated_at, hidden, "
+                        + "false AS read " + ADMIN_WHERE
+                        + " ORDER BY created_at DESC, notice_id DESC OFFSET :offset LIMIT :limit")
+                .param("keyword", search.pattern())
+                .param("kind", kind)
+                .param("hidden", hidden)
+                .param("from", search.from())
+                .param("until", search.until())
                 .param("offset", offset)
                 .param("limit", limit)
                 .query(NoticeRepository::row)
                 .list();
     }
 
-    public long countAll() {
-        return jdbcClient.sql("SELECT COUNT(*) FROM notices").query(Long.class).single();
+    public long countAll(AdminSearch search, String kind, Boolean hidden) {
+        return jdbcClient.sql("SELECT COUNT(*) " + ADMIN_WHERE)
+                .param("keyword", search.pattern())
+                .param("kind", kind)
+                .param("hidden", hidden)
+                .param("from", search.from())
+                .param("until", search.until())
+                .query(Long.class)
+                .single();
     }
 
     /**

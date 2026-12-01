@@ -1,5 +1,6 @@
 package com.plint.domain.servicefeedback;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -70,6 +71,9 @@ class ServiceFeedbackApiTest {
 
     @AfterEach
     void cleanUp() {
+        jdbcTemplate.update("DELETE FROM notifications WHERE type = 'OPERATOR_NEW_FEEDBACK' "
+                + "AND (payload ->> 'serviceFeedbackId')::bigint IN (SELECT service_feedback_id FROM service_feedbacks "
+                + "WHERE user_id IN (SELECT user_id FROM users WHERE email LIKE '%" + DOMAIN + "'))");
         jdbcTemplate.update("DELETE FROM service_feedbacks WHERE user_id IN "
                 + "(SELECT user_id FROM users WHERE email LIKE '%" + DOMAIN + "')");
         jdbcTemplate.update("DELETE FROM users WHERE email LIKE '%" + DOMAIN + "'");
@@ -141,6 +145,18 @@ class ServiceFeedbackApiTest {
                 .andExpect(jsonPath("$.data.items[0].content").value("다른 사람 버그"));
         adminList(operator, "?from=2026-10-16&to=2026-10-15").andExpect(status().isBadRequest());
         adminList(operator, "?from=10-15").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void 피드백을_보내면_운영자에게_종류와_함께_알린다() throws Exception {
+        long id = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(service_feedback_id), 0) FROM service_feedbacks",
+                Long.class);
+        send(member, "BUG", "버튼이 안 눌려요").andExpect(status().isCreated());
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notifications WHERE user_id = ? "
+                        + "AND type = 'OPERATOR_NEW_FEEDBACK' AND (payload ->> 'serviceFeedbackId')::bigint > ? "
+                        + "AND payload ->> 'kind' = 'BUG'", Long.class, operator.getId(), id))
+                .isEqualTo(1L);
     }
 
     @Test

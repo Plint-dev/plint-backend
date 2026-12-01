@@ -1,8 +1,10 @@
 package com.plint.domain.notice.service;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,7 @@ import com.plint.domain.notice.repository.NoticeRepository.Row;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
 import com.plint.global.security.PlintOperator;
+import com.plint.global.util.AdminSearch;
 import com.plint.global.util.KstTime;
 
 /**
@@ -29,6 +32,8 @@ import com.plint.global.util.KstTime;
 @Service
 @RequiredArgsConstructor
 public class NoticeService {
+
+    private static final Set<String> ADMIN_KINDS = Set.of("MAINTENANCE", "UPDATE", "NOTICE");
 
     // 이 기간 안에 올렸고 읽지 않았으면 N 표시
     static final Duration NEW_PERIOD = Duration.ofDays(7);
@@ -112,14 +117,21 @@ public class NoticeService {
      * 운영자 화면용 목록. 숨긴 공지 포함
      */
     @Transactional(readOnly = true)
-    public NoticeAdminListResponse adminList(Long userId, int page, int size) {
+    public NoticeAdminListResponse adminList(Long userId, int page, int size, String keyword, String kind,
+                                             Boolean hidden, LocalDate from, LocalDate to) {
         checkOperator(userId);
         checkPage(page, size);
-        List<NoticeAdminListResponse.Item> items = noticeRepository.allPage((page - 1) * size, size).stream()
+        if (kind != null && !ADMIN_KINDS.contains(kind)) {
+            throw new BusinessException(ErrorCode.COMMON_400_VALIDATION,
+                    "kind는 MAINTENANCE / UPDATE / NOTICE 중에서 보내 주세요.");
+        }
+        AdminSearch search = AdminSearch.of(keyword, from, to);
+        List<NoticeAdminListResponse.Item> items = noticeRepository.allPage(search, kind, hidden,
+                        (page - 1) * size, size).stream()
                 .map(row -> new NoticeAdminListResponse.Item(row.noticeId(), row.kind(), row.title(), row.hidden(),
                         kst(row.createdAt()), kst(row.updatedAt())))
                 .toList();
-        long total = noticeRepository.countAll();
+        long total = noticeRepository.countAll(search, kind, hidden);
         int totalPages = (int) ((total + size - 1) / size);
         return new NoticeAdminListResponse(items, page, size, total, totalPages, page < totalPages);
     }

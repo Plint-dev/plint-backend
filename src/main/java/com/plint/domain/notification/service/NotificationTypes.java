@@ -85,7 +85,16 @@ public final class NotificationTypes {
             new Spec("OWNER_TRANSFERRED", "새 대표 관리자", "TEAM_MEMBERS", List.of(),
                     p -> "대표 관리자를 넘겨받았어요"),
             new Spec("TEAM_DISBANDED", "대표 관리자를 뺀 팀 멤버 전원", "HOME", List.of(),
-                    p -> "소속 팀이 해체됐어요 (%s)".formatted(text(p, "teamName"))));
+                    p -> "소속 팀이 해체됐어요 (%s)".formatted(text(p, "teamName"))),
+            new Spec("OPERATOR_NEW_FEEDBACK", "Plint 운영자", "ADMIN_FEEDBACKS", List.of("serviceFeedbackId"),
+                    p -> "새 피드백이 왔어요 (%s)".formatted(switch (text(p, "kind")) {
+                        case "BUG" -> "버그";
+                        case "INCONVENIENT" -> "불편";
+                        case "SUGGESTION" -> "제안";
+                        default -> "기타";
+                    })),
+            new Spec("OPERATOR_NEW_REPORT", "Plint 운영자", "ADMIN_JOB_POST", List.of("postId"),
+                    p -> "%s 공고가 신고됐어요 (누적 %s건)".formatted(text(p, "teamName"), text(p, "reportCount"))));
 
     private static final Map<String, Spec> BY_TYPE = new LinkedHashMap<>();
 

@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.plint.domain.notification.service.OperatorNotifier;
 import com.plint.domain.servicefeedback.dto.MyServiceFeedbackResponse;
 import com.plint.domain.servicefeedback.dto.ServiceFeedbackAdminListResponse;
 import com.plint.domain.servicefeedback.dto.ServiceFeedbackCreateRequest;
@@ -36,11 +37,13 @@ public class ServiceFeedbackService {
     private static final Set<String> SORTS = Set.of("LATEST", "OLDEST");
 
     private final ServiceFeedbackRepository serviceFeedbackRepository;
+    private final OperatorNotifier operatorNotifier;
 
     @Transactional
     public ServiceFeedbackCreateResponse create(Long userId, ServiceFeedbackCreateRequest request) {
-        return new ServiceFeedbackCreateResponse(
-                serviceFeedbackRepository.insert(userId, request.kind(), request.content().strip()));
+        Long feedbackId = serviceFeedbackRepository.insert(userId, request.kind(), request.content().strip());
+        operatorNotifier.newFeedback(feedbackId, request.kind());
+        return new ServiceFeedbackCreateResponse(feedbackId);
     }
 
     @Transactional(readOnly = true)

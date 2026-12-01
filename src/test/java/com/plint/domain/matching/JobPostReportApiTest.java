@@ -95,6 +95,8 @@ class JobPostReportApiTest {
         List<Long> teamIds = jdbcTemplate.queryForList(
                 "SELECT DISTINCT team_id FROM team_members WHERE user_id IN (" + users + ")", Long.class);
         for (Long id : teamIds) {
+            jdbcTemplate.update("DELETE FROM notifications WHERE type = 'OPERATOR_NEW_REPORT' AND (payload ->> 'postId')::bigint "
+                    + "IN (SELECT job_post_id FROM job_posts WHERE team_id = ?)", id);
             jdbcTemplate.update("DELETE FROM job_posts WHERE team_id = ?", id);
             jdbcTemplate.update("DELETE FROM team_member_jobs WHERE team_member_id IN "
                     + "(SELECT team_member_id FROM team_members WHERE team_id = ?)", id);
@@ -244,9 +246,34 @@ class JobPostReportApiTest {
                 .andExpect(jsonPath("$.data.totalElements").value(1))
                 .andExpect(jsonPath("$.data.items[0].reporterEmail").value("other" + DOMAIN));
 
+        // 신고 많은 공고 먼저 (같은 수면 최신순)
+        long newer = postId(true);
+        report(seeker, newer, "{}").andExpect(status().isCreated());
+        perform(get(base).param("keyword", DOMAIN), operator)
+                .andExpect(jsonPath("$.data.items[0].postId").value(newer));
+        perform(get(base).param("keyword", DOMAIN).param("sort", "MOST_REPORTED"), operator)
+                .andExpect(jsonPath("$.data.items[0].postId").value(postId))
+                .andExpect(jsonPath("$.data.items[0].reportCount").value(2))
+                .andExpect(jsonPath("$.data.items[2].postId").value(newer));
+        perform(get(base).param("sort", "COUNT"), operator).andExpect(status().isBadRequest());
+
         perform(get(base).param("status", "HIDDEN"), operator).andExpect(status().isBadRequest());
         perform(get(base).param("from", "2026-10-16").param("to", "2026-10-15"), operator)
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void 신고하면_운영자에게_팀_이름과_누적_신고_수로_알린다() throws Exception {
+        long postId = postId(true);
+        report(seeker, postId, "{}").andExpect(status().isCreated());
+        report(other, postId, "{}").andExpect(status().isCreated());
+
+        List<String> payloads = jdbcTemplate.queryForList(
+                "SELECT payload::text FROM notifications WHERE user_id = ? AND type = 'OPERATOR_NEW_REPORT' "
+                        + "AND (payload ->> 'postId')::bigint = ? ORDER BY notification_id", String.class,
+                operator.getId(), postId);
+        assertThat(payloads).hasSize(2);
+        assertThat(payloads.get(1)).contains("\"teamName\": \"그로서리랩\"").contains("\"reportCount\": 2");
     }
 
     private int notifications() {
