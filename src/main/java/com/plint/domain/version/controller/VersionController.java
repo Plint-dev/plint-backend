@@ -49,7 +49,8 @@ public class VersionController {
             ErrorCode.DOC_422_PDF_ENCRYPTED,
             ErrorCode.DOC_422_PDF_NO_TEXT})
     @Operation(summary = "새 버전 올리기 (DOC-02)",
-            description = "관리자 기획자만. form-data로 file(PDF, 50MB 이하) 또는 text 중 하나. 큰 버전 +1 (v2.1 → v3). "
+            description = "관리자 기획자만. form-data로 file(PDF, 50MB 이하) 또는 text 중 하나. 큰 버전 +1 (v2.1 → v3), "
+                    + "기획서가 없는 프로젝트면 v1 (분석 작업 종류 DOC_ANALYZE). "
                     + "최신 버전의 분석 · 새 버전 확인이 끝나야 올릴 수 있음. 이후 추출 확인(DOC-05 · 06) → 분석 시작(DOC-07)에서 "
                     + "앞 버전과 요구사항을 짝지음 (작업 종류 VERSION_MATCH)")
     @PostMapping(value = "/projects/{projectId}/versions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

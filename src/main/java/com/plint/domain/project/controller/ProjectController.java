@@ -28,6 +28,7 @@ import com.plint.domain.document.dto.ProjectCreateResponse;
 import com.plint.domain.document.dto.VersionSummaryResponse;
 import com.plint.domain.document.service.DocumentQueryService;
 import com.plint.domain.document.service.ProjectCreateService;
+import com.plint.domain.project.dto.EmptyProjectCreateRequest;
 import com.plint.domain.project.dto.HomeResponse;
 import com.plint.domain.project.dto.HomeStatsResponse;
 import com.plint.domain.project.dto.ProjectHiddenResponse;
@@ -72,6 +73,21 @@ public class ProjectController {
                                                      @RequestPart(required = false) MultipartFile file,
                                                      @RequestParam(required = false) String text) {
         return ApiResponse.success(projectCreateService.create(loginUser.id(), teamId, name, file, text));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.COMMON_403_FORBIDDEN,
+            ErrorCode.TEAM_403_NOT_MEMBER,
+            ErrorCode.PROJECT_409_NAME_DUPLICATED})
+    @Operation(summary = "기획서 없이 프로젝트 만들기",
+            description = "관리자 기획자만. 이름(1~100자)만 받고 latestVersion은 null. 첫 기획서는 새 버전 올리기(DOC-02)로 올리면 v1. "
+                    + "같은 팀에 같은 이름(대소문자 무시, 숨긴 프로젝트 포함)이 있으면 PROJECT_409_NAME_DUPLICATED")
+    @PostMapping("/teams/{teamId}/projects/empty")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<ProjectSummaryResponse> createEmpty(@AuthenticationPrincipal LoginUser loginUser,
+                                                           @PathVariable Long teamId,
+                                                           @Valid @RequestBody EmptyProjectCreateRequest request) {
+        return ApiResponse.success(projectCreateService.createEmpty(loginUser.id(), teamId, request.name()));
     }
 
     @ApiErrors({ErrorCode.TEAM_403_NOT_MEMBER})

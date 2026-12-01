@@ -23,7 +23,8 @@ import com.plint.infra.storage.FileStorage;
 
 /**
  * 서비스 밖에서 고친 기획서를 새 파일로 올려 큰 버전을 만듦 (DOC-02, 정책서 06a). 관리자 기획자만.
- * 이후 흐름은 첫 업로드와 같음: 추출 확인(DOC-05 · 06) → 분석 시작(DOC-07)에서 앞 버전과 짝짓기
+ * 이후 흐름은 첫 업로드와 같음: 추출 확인(DOC-05 · 06) → 분석 시작(DOC-07)에서 앞 버전과 짝짓기.
+ * 기획서 없이 만든 프로젝트면 첫 기획서(v1)가 되고, 짝짓기 없이 처음 분석을 함
  */
 @Service
 @RequiredArgsConstructor
@@ -40,9 +41,14 @@ public class VersionUploadService {
         Project project = projectRepository.findByIdForUpdate(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PROJECT_404_NOT_FOUND));
         teamPermission.requireAdminWithAnyJob(userId, project.getTeamId(), Job.PLANNER);
-        // 최신 버전이 분석 · 새 버전 확인까지 끝나야 다음 큰 버전을 올림
         DocumentVersion latest = documentVersionRepository.findFirstByProjectIdOrderByMajorDescMinorDesc(projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.DOC_409_NOT_ANALYZED));
+                .orElse(null);
+        if (latest == null) {
+            Extraction extraction = documentExtractor.extract(file, text);
+            return save(DocumentVersion.first(projectId, extraction.source(), extraction.fileName(),
+                    extraction.content(), extraction.checks(), userId), extraction);
+        }
+        // 최신 버전이 분석 · 새 버전 확인까지 끝나야 다음 큰 버전을 올림
         if (latest.getStatus() == DocumentVersionStatus.MATCHING) {
             throw new BusinessException(ErrorCode.DOC_409_VERSION_CHECK_REMAINING);
         }
@@ -55,11 +61,14 @@ public class VersionUploadService {
                     "최신 버전의 추출 확인 · 분석을 먼저 끝내 주세요.");
         }
         Extraction extraction = documentExtractor.extract(file, text);
+        return save(DocumentVersion.nextMajor(latest, extraction.source(), extraction.fileName(),
+                extraction.content(), extraction.checks(), userId), extraction);
+    }
 
-        DocumentVersion version = documentVersionRepository.save(DocumentVersion.nextMajor(latest,
-                extraction.source(), extraction.fileName(), extraction.content(), extraction.checks(), userId));
+    private VersionUploadResponse save(DocumentVersion created, Extraction extraction) {
+        DocumentVersion version = documentVersionRepository.save(created);
         if (extraction.pdf() != null) {
-            String key = DocumentFiles.key(projectId, version.getId());
+            String key = DocumentFiles.key(version.getProjectId(), version.getId());
             fileStorage.save(key, extraction.pdf());
             version.attachFile(key);
         }
