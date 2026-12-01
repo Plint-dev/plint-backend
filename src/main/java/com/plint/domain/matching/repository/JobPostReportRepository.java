@@ -72,20 +72,20 @@ public class JobPostReportRepository {
             """;
 
     /**
-     * 최신순
-     *
-     * @param status null이면 모든 상태
+     * @param status       null이면 모든 상태
+     * @param mostReported true면 그 공고의 신고 수가 많은 순(같으면 최신순), false면 최신순
      */
-    public List<AdminRow> adminPage(AdminSearch search, String status, int offset, int limit) {
+    public List<AdminRow> adminPage(AdminSearch search, String status, boolean mostReported, int offset,
+                                    int limit) {
+        String order = mostReported
+                ? "report_count DESC, r.created_at DESC, r.job_post_report_id DESC"
+                : "r.created_at DESC, r.job_post_report_id DESC";
         return jdbcClient.sql("""
                         SELECT r.job_post_report_id, r.job_post_id, p.title, t.name AS team_name, p.status,
                                (SELECT COUNT(*) FROM job_post_reports x WHERE x.job_post_id = r.job_post_id)
                                    AS report_count,
                                r.reason, u.email, r.created_at
-                        """ + ADMIN_FROM + """
-                        ORDER BY r.created_at DESC, r.job_post_report_id DESC
-                        OFFSET :offset LIMIT :limit
-                        """)
+                        """ + ADMIN_FROM + " ORDER BY " + order + " OFFSET :offset LIMIT :limit")
                 .param("keyword", search.pattern())
                 .param("status", status)
                 .param("from", search.from())

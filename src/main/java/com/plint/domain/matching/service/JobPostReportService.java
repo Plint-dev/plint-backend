@@ -31,6 +31,7 @@ public class JobPostReportService {
     private static final String DRAFT = "DRAFT";
     private static final int MAX_SIZE = 20;
     private static final Set<String> POST_STATUSES = Set.of("DRAFT", "OPEN", "CLOSED");
+    private static final Set<String> SORTS = Set.of("LATEST", "MOST_REPORTED");
 
     private final JobPostRepository jobPostRepository;
     private final JobPostReportRepository jobPostReportRepository;
@@ -63,7 +64,7 @@ public class JobPostReportService {
      */
     @Transactional(readOnly = true)
     public JobPostReportAdminListResponse adminList(Long userId, int page, int size, String keyword, String status,
-                                                     LocalDate from, LocalDate to) {
+                                                     LocalDate from, LocalDate to, String sort) {
         if (!PlintOperator.is(jobPostReportRepository.email(userId).orElse(null))) {
             throw new BusinessException(ErrorCode.COMMON_403_FORBIDDEN, "Plint 운영자만 볼 수 있습니다.");
         }
@@ -74,9 +75,12 @@ public class JobPostReportService {
         if (status != null && !POST_STATUSES.contains(status)) {
             throw new BusinessException(ErrorCode.COMMON_400_VALIDATION, "status는 DRAFT / OPEN / CLOSED 중에서 보내 주세요.");
         }
+        if (!SORTS.contains(sort)) {
+            throw new BusinessException(ErrorCode.COMMON_400_VALIDATION, "sort는 LATEST / MOST_REPORTED 중에서 보내 주세요.");
+        }
         AdminSearch search = AdminSearch.of(keyword, from, to);
         List<JobPostReportAdminListResponse.Item> items = jobPostReportRepository.adminPage(search, status,
-                        (page - 1) * size, size)
+                        "MOST_REPORTED".equals(sort), (page - 1) * size, size)
                 .stream()
                 .map(row -> new JobPostReportAdminListResponse.Item(row.reportId(), row.postId(), row.postTitle(),
                         row.teamName(), row.postStatus(), row.reportCount(), row.reason(), row.reporterEmail(),

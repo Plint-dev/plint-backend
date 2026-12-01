@@ -244,6 +244,17 @@ class JobPostReportApiTest {
                 .andExpect(jsonPath("$.data.totalElements").value(1))
                 .andExpect(jsonPath("$.data.items[0].reporterEmail").value("other" + DOMAIN));
 
+        // 신고 많은 공고 먼저 (같은 수면 최신순)
+        long newer = postId(true);
+        report(seeker, newer, "{}").andExpect(status().isCreated());
+        perform(get(base).param("keyword", DOMAIN), operator)
+                .andExpect(jsonPath("$.data.items[0].postId").value(newer));
+        perform(get(base).param("keyword", DOMAIN).param("sort", "MOST_REPORTED"), operator)
+                .andExpect(jsonPath("$.data.items[0].postId").value(postId))
+                .andExpect(jsonPath("$.data.items[0].reportCount").value(2))
+                .andExpect(jsonPath("$.data.items[2].postId").value(newer));
+        perform(get(base).param("sort", "COUNT"), operator).andExpect(status().isBadRequest());
+
         perform(get(base).param("status", "HIDDEN"), operator).andExpect(status().isBadRequest());
         perform(get(base).param("from", "2026-10-16").param("to", "2026-10-15"), operator)
                 .andExpect(status().isBadRequest());
