@@ -40,7 +40,7 @@ springdoc:
 
 jwt:
   access-token-validity: 30m
-  refresh-token-validity: 14d
+  refresh-token-validity: 1h # 안 쓰고 1시간 지나면 다시 로그인 (새로 받을 때마다 1시간이 다시 시작)
 
 oauth:
   google:
