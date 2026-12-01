@@ -210,14 +210,47 @@ class TeamApiTest {
     }
 
     @Test
-    void 로고_파일_업로드는_아직_지원하지_않는다() throws Exception {
+    void 로고를_올리면_임시_링크로_보여_주고_지우면_비운다() throws Exception {
+        long teamId = teamId(createTeam(owner, "{}"));
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0};
+
+        uploadLogo(teamId, new MockMultipartFile("logo", "logo.png", "image/png", png))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.logoUrl").isNotEmpty());
+        getTeam(owner, teamId)
+                .andExpect(jsonPath("$.data.logoUrl").isNotEmpty());
+        assertThat(jdbcTemplate.queryForObject("SELECT logo_key FROM teams WHERE team_id = ?", String.class, teamId))
+                .startsWith("teams/" + teamId + "/logo-").endsWith(".png");
+
+        update(owner, teamId, "removeLogo", "true")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.logoUrl").doesNotExist());
+    }
+
+    @Test
+    void 이미지가_아닌_로고는_400() throws Exception {
         long teamId = teamId(createTeam(owner, "{}"));
 
-        mockMvc.perform(multipart(HttpMethod.PATCH, "/api/v1/teams/{teamId}", teamId)
-                        .file(new MockMultipartFile("logo", "logo.png", "image/png", new byte[]{1, 2, 3}))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+        uploadLogo(teamId, new MockMultipartFile("logo", "fake.png", "image/png", "%PDF-1.7".getBytes()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("TEAM_400_LOGO_UPLOAD_NOT_SUPPORTED"));
+                .andExpect(jsonPath("$.code").value("TEAM_400_INVALID_LOGO"));
+    }
+
+    @Test
+    void 회사_색상을_저장하고_빈_값이면_기본_색으로() throws Exception {
+        long teamId = teamId(createTeam(owner, "{}"));
+
+        update(owner, teamId, "brandColor", "#D14B4B")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.brandColor").value("#d14b4b"));
+        getTeam(owner, teamId)
+                .andExpect(jsonPath("$.data.brandColor").value("#d14b4b"));
+        update(owner, teamId, "brandColor", "red")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("TEAM_400_INVALID_BRAND_COLOR"));
+        update(owner, teamId, "brandColor", "")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.brandColor").doesNotExist());
     }
 
     @Test
@@ -389,6 +422,12 @@ class TeamApiTest {
 
     private ResultActions getTeam(User user, long teamId) throws Exception {
         return mockMvc.perform(get("/api/v1/teams/{teamId}", teamId).header(HttpHeaders.AUTHORIZATION, bearer(user)));
+    }
+
+    private ResultActions uploadLogo(long teamId, MockMultipartFile logo) throws Exception {
+        return mockMvc.perform(multipart(HttpMethod.PATCH, "/api/v1/teams/{teamId}", teamId)
+                .file(logo)
+                .header(HttpHeaders.AUTHORIZATION, bearer(owner)));
     }
 
     private ResultActions update(User user, long teamId, String param, String value) throws Exception {

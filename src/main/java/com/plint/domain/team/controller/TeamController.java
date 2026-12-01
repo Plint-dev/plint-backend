@@ -58,20 +58,24 @@ public class TeamController {
     }
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
-            ErrorCode.TEAM_400_LOGO_UPLOAD_NOT_SUPPORTED,
+            ErrorCode.TEAM_400_INVALID_LOGO,
+            ErrorCode.TEAM_400_INVALID_BRAND_COLOR,
             ErrorCode.TEAM_400_PUBLIC_EMAIL_DOMAIN,
             ErrorCode.COMMON_403_FORBIDDEN,
             ErrorCode.TEAM_403_NOT_MEMBER})
-    @Operation(summary = "팀 이름 · 로고 · 도메인 변경 (TEAM-10)",
-            description = "대표 관리자만. emailDomain을 빈 값으로 보내면 도메인을 비움. 로고 파일 업로드는 파일 저장소 준비 후 지원")
+    @Operation(summary = "팀 이름 · 로고 · 도메인 · 회사 색상 변경 (TEAM-10)",
+            description = "대표 관리자만. 보낸 칸만 바꿈. emailDomain · brandColor를 빈 값으로 보내면 비움(기본 색). "
+                    + "logo는 PNG · JPG · WEBP 5MB 이하 (파일 내용으로 확인), 응답의 logoUrl은 1시간 동안 열리는 링크")
     @PatchMapping(value = "/{teamId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<TeamUpdateResponse> update(@AuthenticationPrincipal LoginUser loginUser,
                                                   @PathVariable Long teamId,
                                                   @RequestParam(required = false) String name,
                                                   @RequestPart(required = false) MultipartFile logo,
                                                   @RequestParam(required = false) Boolean removeLogo,
-                                                  @RequestParam(required = false) String emailDomain) {
-        return ApiResponse.success(teamService.update(loginUser.id(), teamId, name, logo, removeLogo, emailDomain));
+                                                  @RequestParam(required = false) String emailDomain,
+                                                  @RequestParam(required = false) String brandColor) {
+        return ApiResponse.success(
+                teamService.update(loginUser.id(), teamId, name, logo, removeLogo, emailDomain, brandColor));
     }
 
     @ApiErrors({ErrorCode.COMMON_400_VALIDATION,

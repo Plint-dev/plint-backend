@@ -16,6 +16,7 @@ import com.plint.domain.team.entity.TeamMember;
 import com.plint.domain.team.entity.TeamMemberStatus;
 import com.plint.domain.team.repository.TeamMemberRepository;
 import com.plint.domain.team.repository.TeamRepository;
+import com.plint.domain.team.service.TeamService;
 import com.plint.domain.team.service.TeamEmailDomain;
 import com.plint.domain.user.entity.User;
 import com.plint.domain.user.repository.UserRepository;
@@ -34,6 +35,7 @@ public class InviteService {
     private final TeamRepository teamRepository;
     private final TeamMemberRepository teamMemberRepository;
     private final UserRepository userRepository;
+    private final TeamService teamService;
 
     /**
      * 로그인 전에 부름. 수락 전(SENT)인 초대만 보여 줌
@@ -48,7 +50,7 @@ public class InviteService {
                 .map(User::getName)
                 .orElse(null);
         boolean accountExists = invite.getEmail() != null && userRepository.findByEmail(invite.getEmail()).isPresent();
-        return new InviteInfoResponse(team.getName(), team.getLogoUrl(), ownerName, invite.getEmail(),
+        return new InviteInfoResponse(team.getName(), teamService.logoUrl(team), ownerName, invite.getEmail(),
                 team.getEmailDomain(), invite.jobList(), invite.fieldList(), KstTime.toOffset(invite.getExpiresAt()),
                 accountExists);
     }
