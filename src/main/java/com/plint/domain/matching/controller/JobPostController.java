@@ -1,5 +1,6 @@
 package com.plint.domain.matching.controller;
 
+import java.time.LocalDate;
 import java.util.List;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -134,11 +135,17 @@ public class JobPostController {
             ErrorCode.COMMON_403_FORBIDDEN})
     @Operation(summary = "운영자용 모집 공고 신고 목록",
             description = "Plint 운영자(plint.service@gmail.com)만. 최신순, page는 1부터 · size 기본 20 · 최대 20. "
-                    + "삭제한 공고의 신고는 공고와 함께 지워져 빠짐")
+                    + "keyword 공고 제목 · 팀 이름 · 신고자 이메일 일부(대소문자 무시), status DRAFT / OPEN / CLOSED, "
+                    + "from · to 신고 날짜(서울, yyyy-MM-dd, 둘 다 포함). 삭제한 공고의 신고는 공고와 함께 지워져 빠짐")
     @GetMapping("/admin/job-post-reports")
     public ApiResponse<JobPostReportAdminListResponse> adminReports(@AuthenticationPrincipal LoginUser loginUser,
                                                                     @RequestParam(defaultValue = "1") int page,
-                                                                    @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.success(jobPostReportService.adminList(loginUser.id(), page, size));
+                                                                    @RequestParam(defaultValue = "20") int size,
+                                                                    @RequestParam(required = false) String keyword,
+                                                                    @RequestParam(required = false) String status,
+                                                                    @RequestParam(required = false) LocalDate from,
+                                                                    @RequestParam(required = false) LocalDate to) {
+        return ApiResponse.success(
+                jobPostReportService.adminList(loginUser.id(), page, size, keyword, status, from, to));
     }
 }

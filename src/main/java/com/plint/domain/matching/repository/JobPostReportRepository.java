@@ -8,6 +8,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import com.plint.global.util.AdminSearch;
+
 /**
  * 모집 공고 신고 쓰기 · 운영자용 목록
  */
@@ -54,22 +56,40 @@ public class JobPostReportRepository {
                            int reportCount, String reason, String reporterEmail, OffsetDateTime createdAt) {
     }
 
+    // 운영 콘솔 검색: 공고 제목 · 팀 이름 · 신고자 이메일 일부, 공고 상태, 신고 날짜
+    private static final String ADMIN_FROM = """
+            FROM job_post_reports r
+            JOIN job_posts p ON p.job_post_id = r.job_post_id
+            JOIN teams t ON t.team_id = p.team_id
+            JOIN users u ON u.user_id = r.user_id
+            WHERE (CAST(:keyword AS TEXT) IS NULL
+                   OR p.title ILIKE CAST(:keyword AS TEXT) ESCAPE '\\'
+                   OR t.name ILIKE CAST(:keyword AS TEXT) ESCAPE '\\'
+                   OR u.email ILIKE CAST(:keyword AS TEXT) ESCAPE '\\')
+              AND (CAST(:status AS VARCHAR) IS NULL OR p.status = :status)
+              AND (CAST(:from AS TIMESTAMPTZ) IS NULL OR r.created_at >= :from)
+              AND (CAST(:until AS TIMESTAMPTZ) IS NULL OR r.created_at < :until)
+            """;
+
     /**
      * 최신순
+     *
+     * @param status null이면 모든 상태
      */
-    public List<AdminRow> adminPage(int offset, int limit) {
+    public List<AdminRow> adminPage(AdminSearch search, String status, int offset, int limit) {
         return jdbcClient.sql("""
                         SELECT r.job_post_report_id, r.job_post_id, p.title, t.name AS team_name, p.status,
                                (SELECT COUNT(*) FROM job_post_reports x WHERE x.job_post_id = r.job_post_id)
                                    AS report_count,
                                r.reason, u.email, r.created_at
-                        FROM job_post_reports r
-                        JOIN job_posts p ON p.job_post_id = r.job_post_id
-                        JOIN teams t ON t.team_id = p.team_id
-                        JOIN users u ON u.user_id = r.user_id
+                        """ + ADMIN_FROM + """
                         ORDER BY r.created_at DESC, r.job_post_report_id DESC
                         OFFSET :offset LIMIT :limit
                         """)
+                .param("keyword", search.pattern())
+                .param("status", status)
+                .param("from", search.from())
+                .param("until", search.until())
                 .param("offset", offset)
                 .param("limit", limit)
                 .query((rs, rowNum) -> new AdminRow(rs.getLong("job_post_report_id"), rs.getLong("job_post_id"),
@@ -79,8 +99,14 @@ public class JobPostReportRepository {
                 .list();
     }
 
-    public long count() {
-        return jdbcClient.sql("SELECT COUNT(*) FROM job_post_reports").query(Long.class).single();
+    public long count(AdminSearch search, String status) {
+        return jdbcClient.sql("SELECT COUNT(*) " + ADMIN_FROM)
+                .param("keyword", search.pattern())
+                .param("status", status)
+                .param("from", search.from())
+                .param("until", search.until())
+                .query(Long.class)
+                .single();
     }
 
     public Optional<String> email(Long userId) {
