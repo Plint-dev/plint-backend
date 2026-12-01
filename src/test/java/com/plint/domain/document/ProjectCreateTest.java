@@ -223,6 +223,74 @@ class ProjectCreateTest {
         create(owner, "지운 앱", null, "글").andExpect(status().isCreated());
     }
 
+    @Test
+    void 기획서_없이_만들고_나중에_올리면_v1이_된다() throws Exception {
+        long projectId = data(createEmpty(owner, "  빈 앱 ")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.name").value("빈 앱"))
+                .andExpect(jsonPath("$.data.latestVersion").isEmpty())
+                .andExpect(jsonPath("$.data.hidden").value(false))).get("projectId").asLong();
+        assertThat(versionCount(projectId)).isZero();
+
+        JsonNode version = data(mockMvc.perform(multipart("/api/v1/projects/" + projectId + "/versions")
+                        .file(pdf("Order cancel is allowed."))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.version").value("v1"))
+                .andExpect(jsonPath("$.data.next").value("ANALYZE")));
+        String fileKey = jdbcTemplate.queryForObject(
+                "SELECT file_key FROM document_versions WHERE document_version_id = ?", String.class,
+                version.get("versionId").asLong());
+        assertThat(Files.exists(STORAGE.resolve(fileKey))).isTrue();
+
+        // v1 분석 전에 한 번 더 올리면 막음
+        mockMvc.perform(multipart("/api/v1/projects/" + projectId + "/versions").param("text", "글")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DOC_409_NOT_ANALYZED"));
+        assertThat(versionCount(projectId)).isEqualTo(1);
+    }
+
+    @Test
+    void 빈_프로젝트의_첫_기획서도_거를_PDF는_거르고_버전을_만들지_않는다() throws Exception {
+        long projectId = data(createEmpty(owner, "빈 앱")).get("projectId").asLong();
+
+        mockMvc.perform(multipart("/api/v1/projects/" + projectId + "/versions").file(pdf(null))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isUnprocessableContent());
+        assertThat(versionCount(projectId)).isZero();
+    }
+
+    @Test
+    void 빈_프로젝트도_이름과_권한을_확인한다() throws Exception {
+        User planner = user("planner", "기획 제안자");
+        addMember(planner, false, "PLANNER");
+        User developerAdmin = user("dev", "개발 관리자");
+        addMember(developerAdmin, true, "BACKEND");
+
+        createEmpty(planner, "앱").andExpect(status().isForbidden());
+        createEmpty(developerAdmin, "앱").andExpect(status().isForbidden());
+        createEmpty(owner, " ").andExpect(status().isBadRequest());
+        createEmpty(owner, "가".repeat(101)).andExpect(status().isBadRequest());
+
+        createEmpty(owner, "Dawn").andExpect(status().isCreated());
+        createEmpty(owner, " dawn ").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PROJECT_409_NAME_DUPLICATED"));
+        create(owner, "dawn", null, "글").andExpect(status().isConflict());
+    }
+
+    private ResultActions createEmpty(User user, String name) throws Exception {
+        return mockMvc.perform(post("/api/v1/teams/" + teamId + "/projects/empty")
+                .header(HttpHeaders.AUTHORIZATION, bearer(user))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("name", name))));
+    }
+
+    private long versionCount(long projectId) {
+        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM document_versions WHERE project_id = ?", Long.class,
+                projectId);
+    }
+
     // text가 null이면 글자 없는 페이지 (스캔본처럼)
     private MockMultipartFile pdf(String text) throws Exception {
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {

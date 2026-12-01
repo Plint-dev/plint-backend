@@ -10,6 +10,7 @@ import com.plint.domain.document.dto.ProjectCreateResponse;
 import com.plint.domain.document.entity.DocumentVersion;
 import com.plint.domain.document.repository.DocumentVersionRepository;
 import com.plint.domain.document.service.DocumentExtractor.Extraction;
+import com.plint.domain.project.dto.ProjectSummaryResponse;
 import com.plint.domain.project.entity.Project;
 import com.plint.domain.project.repository.ProjectRepository;
 import com.plint.global.auth.Job;
@@ -19,7 +20,7 @@ import com.plint.global.error.ErrorCode;
 import com.plint.infra.storage.FileStorage;
 
 /**
- * 프로젝트를 만들면서 첫 기획서(v1)를 올림 (DOC-01). 관리자 기획자만
+ * 프로젝트를 만들면서 첫 기획서(v1)를 올림 (DOC-01). 기획서 없이 이름만으로도 만들 수 있음. 관리자 기획자만
  */
 @Service
 @RequiredArgsConstructor
@@ -39,12 +40,7 @@ public class ProjectCreateService {
      */
     @Transactional
     public ProjectCreateResponse create(Long userId, Long teamId, String name, MultipartFile file, String text) {
-        teamPermission.requireAdminWithAnyJob(userId, teamId, Job.PLANNER);
-        String projectName = validateName(name);
-        // 이름이 같으면 어느 프로젝트인지 구분하기 어려워 막음 (TC-18)
-        if (projectRepository.existsNameInTeam(teamId, projectName)) {
-            throw new BusinessException(ErrorCode.PROJECT_409_NAME_DUPLICATED);
-        }
+        String projectName = requireNewName(userId, teamId, name);
         // 거를 PDF는 프로젝트를 만들기 전에 거름
         Extraction extraction = documentExtractor.extract(file, text);
 
@@ -58,6 +54,26 @@ public class ProjectCreateService {
         }
         return new ProjectCreateResponse(project.getId(), version.getId(), version.label(), version.getStatus(),
                 extraction.checks(), ProjectCreateNext.of(extraction.checks()));
+    }
+
+    /**
+     * 기획서 없이 이름만으로 만듦. 첫 기획서(v1)는 나중에 새 버전 올리기(DOC-02)로
+     */
+    @Transactional
+    public ProjectSummaryResponse createEmpty(Long userId, Long teamId, String name) {
+        String projectName = requireNewName(userId, teamId, name);
+        Project project = projectRepository.save(new Project(teamId, projectName));
+        return new ProjectSummaryResponse(project.getId(), projectName, null, false);
+    }
+
+    // 권한 · 이름 확인. 이름이 같으면 어느 프로젝트인지 구분하기 어려워 막음 (TC-18)
+    private String requireNewName(Long userId, Long teamId, String name) {
+        teamPermission.requireAdminWithAnyJob(userId, teamId, Job.PLANNER);
+        String projectName = validateName(name);
+        if (projectRepository.existsNameInTeam(teamId, projectName)) {
+            throw new BusinessException(ErrorCode.PROJECT_409_NAME_DUPLICATED);
+        }
+        return projectName;
     }
 
     private static String validateName(String name) {
