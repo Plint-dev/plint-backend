@@ -271,6 +271,34 @@ class NoticeApiTest {
     }
 
     @Test
+    void 운영자는_제목_종류_숨김_날짜로_찾는다() throws Exception {
+        long check = create("MAINTENANCE", "검색테스트 서버 점검");
+        long update = create("UPDATE", "검색테스트 새 기능");
+        create("NOTICE", "다른 안내");
+        hide(operator, update, true).andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE notices SET created_at = TIMESTAMPTZ '2026-10-15 23:30:00+09' WHERE notice_id = ?",
+                check);
+        String base = "/api/v1/admin/notices";
+
+        admin(get(base).param("keyword", "검색테스트"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2));
+        admin(get(base).param("keyword", "검색테스트").param("kind", "UPDATE"))
+                .andExpect(jsonPath("$.data.items[*].noticeId", contains((int) update)));
+        admin(get(base).param("keyword", "검색테스트").param("hidden", "false"))
+                .andExpect(jsonPath("$.data.items[*].noticeId", contains((int) check)));
+        admin(get(base).param("keyword", "검색테스트").param("from", "2026-10-15").param("to", "2026-10-15"))
+                .andExpect(jsonPath("$.data.items[*].noticeId", contains((int) check)));
+        admin(get(base).param("kind", "EVENT")).andExpect(status().isBadRequest());
+        admin(get(base).param("from", "2026-10-16").param("to", "2026-10-15")).andExpect(status().isBadRequest());
+    }
+
+    private ResultActions admin(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request)
+            throws Exception {
+        return mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, bearer(operator)));
+    }
+
+    @Test
     void 내_정보의_operator는_운영자만_true() throws Exception {
         mockMvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, bearer(operator)))
                 .andExpect(status().isOk())
