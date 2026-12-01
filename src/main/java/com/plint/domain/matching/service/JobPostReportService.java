@@ -14,6 +14,7 @@ import com.plint.domain.matching.dto.JobPostReportResponse;
 import com.plint.domain.matching.repository.JobPostReportRepository;
 import com.plint.domain.matching.repository.JobPostReportRepository.Target;
 import com.plint.domain.matching.repository.JobPostRepository;
+import com.plint.domain.notification.service.OperatorNotifier;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
 import com.plint.global.security.PlintOperator;
@@ -35,6 +36,7 @@ public class JobPostReportService {
 
     private final JobPostRepository jobPostRepository;
     private final JobPostReportRepository jobPostReportRepository;
+    private final OperatorNotifier operatorNotifier;
 
     @Transactional
     public JobPostReportResponse report(Long userId, Long postId, JobPostReportRequest request) {
@@ -56,6 +58,7 @@ public class JobPostReportService {
         }
         Long reportId = jobPostReportRepository.insert(postId, userId, reason)
                 .orElseThrow(() -> new BusinessException(ErrorCode.MATCH_409_ALREADY_REPORTED));
+        operatorNotifier.newReport(postId);
         return new JobPostReportResponse(reportId);
     }
 
