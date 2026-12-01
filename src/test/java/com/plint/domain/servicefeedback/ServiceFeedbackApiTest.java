@@ -116,6 +116,34 @@ class ServiceFeedbackApiTest {
     }
 
     @Test
+    void 운영자는_작성자_이메일_일부와_날짜로_찾는다() throws Exception {
+        send(member, "BUG", "회원 버그").andExpect(status().isCreated());
+        send(other, "BUG", "다른 사람 버그").andExpect(status().isCreated());
+        send(other, "ETC", "지난달 의견").andExpect(status().isCreated());
+        jdbcTemplate.update("UPDATE service_feedbacks SET created_at = TIMESTAMPTZ '2026-10-15 23:30:00+09' "
+                + "WHERE content = '지난달 의견'");
+
+        // 이메일 일부 · 대소문자 무시
+        adminList(operator, "?email=" + ("OTHER" + DOMAIN).toUpperCase())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2));
+        adminList(operator, "?email=other" + DOMAIN + "&kind=BUG")
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items[0].content").value("다른 사람 버그"));
+        // %는 글자 그대로 찾음
+        adminList(operator, "?email=%25").andExpect(jsonPath("$.data.totalElements").value(0));
+        // 서울 날짜 기준, 시작 · 끝 날짜 포함
+        adminList(operator, "?email=other" + DOMAIN + "&from=2026-10-15&to=2026-10-15")
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items[0].content").value("지난달 의견"));
+        adminList(operator, "?email=other" + DOMAIN + "&from=2026-10-16")
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items[0].content").value("다른 사람 버그"));
+        adminList(operator, "?from=2026-10-16&to=2026-10-15").andExpect(status().isBadRequest());
+        adminList(operator, "?from=10-15").andExpect(status().isBadRequest());
+    }
+
+    @Test
     void 피드백_입력_검사() throws Exception {
         send(member, "PRAISE", "좋아요").andExpect(status().isBadRequest());
         send(member, "BUG", "   ").andExpect(status().isBadRequest());

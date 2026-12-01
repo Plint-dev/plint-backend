@@ -1,5 +1,6 @@
 package com.plint.domain.servicefeedback.service;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
@@ -17,6 +18,7 @@ import com.plint.domain.servicefeedback.repository.ServiceFeedbackRepository.Row
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
 import com.plint.global.security.PlintOperator;
+import com.plint.global.util.AdminSearch;
 import com.plint.global.util.KstTime;
 
 /**
@@ -54,7 +56,8 @@ public class ServiceFeedbackService {
      * @param kind null이면 모든 종류
      * @param sort LATEST(최신순) / OLDEST(오래된순)
      */
-    public ServiceFeedbackAdminListResponse adminList(Long userId, int page, int size, String kind, String sort) {
+    public ServiceFeedbackAdminListResponse adminList(Long userId, int page, int size, String kind, String sort,
+                                                      String email, LocalDate from, LocalDate to) {
         if (!PlintOperator.is(serviceFeedbackRepository.email(userId).orElse(null))) {
             throw new BusinessException(ErrorCode.COMMON_403_FORBIDDEN, "Plint 운영자만 볼 수 있습니다.");
         }
@@ -69,12 +72,14 @@ public class ServiceFeedbackService {
         if (!SORTS.contains(sort)) {
             throw new BusinessException(ErrorCode.COMMON_400_VALIDATION, "sort는 LATEST / OLDEST 중에서 보내 주세요.");
         }
-        List<ServiceFeedbackAdminListResponse.Item> items = serviceFeedbackRepository.allPage(kind, "LATEST".equals(sort),
+        AdminSearch search = AdminSearch.of(email, from, to);
+        List<ServiceFeedbackAdminListResponse.Item> items = serviceFeedbackRepository.allPage(kind, search,
+                        "LATEST".equals(sort),
                         (page - 1) * size, size)
                 .stream()
                 .map(ServiceFeedbackService::toItem)
                 .toList();
-        long total = serviceFeedbackRepository.count(kind);
+        long total = serviceFeedbackRepository.count(kind, search);
         int totalPages = (int) ((total + size - 1) / size);
         return new ServiceFeedbackAdminListResponse(items, page, size, total, totalPages, page < totalPages);
     }

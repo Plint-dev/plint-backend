@@ -1,5 +1,6 @@
 package com.plint.domain.servicefeedback.controller;
 
+import java.time.LocalDate;
 import java.util.List;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -53,13 +54,18 @@ public class ServiceFeedbackController {
             ErrorCode.COMMON_403_FORBIDDEN})
     @Operation(summary = "운영자용 Plint 피드백 목록",
             description = "Plint 운영자(plint.service@gmail.com)만. sort LATEST(기본, 최신순) / OLDEST, "
-                    + "kind INCONVENIENT / BUG / SUGGESTION / ETC (없으면 모두), page는 1부터 · size 기본 20 · 최대 20")
+                    + "kind INCONVENIENT / BUG / SUGGESTION / ETC (없으면 모두), email 작성자 이메일 일부(대소문자 무시), "
+                    + "from · to 보낸 날짜(서울, yyyy-MM-dd, 둘 다 포함), page는 1부터 · size 기본 20 · 최대 20")
     @GetMapping("/api/v1/admin/service-feedbacks")
     public ApiResponse<ServiceFeedbackAdminListResponse> adminList(@AuthenticationPrincipal LoginUser loginUser,
                                                                    @RequestParam(defaultValue = "1") int page,
                                                                    @RequestParam(defaultValue = "20") int size,
                                                                    @RequestParam(required = false) String kind,
-                                                                   @RequestParam(defaultValue = "LATEST") String sort) {
-        return ApiResponse.success(serviceFeedbackService.adminList(loginUser.id(), page, size, kind, sort));
+                                                                   @RequestParam(defaultValue = "LATEST") String sort,
+                                                                   @RequestParam(required = false) String email,
+                                                                   @RequestParam(required = false) LocalDate from,
+                                                                   @RequestParam(required = false) LocalDate to) {
+        return ApiResponse.success(
+                serviceFeedbackService.adminList(loginUser.id(), page, size, kind, sort, email, from, to));
     }
 }

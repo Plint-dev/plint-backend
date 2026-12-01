@@ -8,6 +8,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import com.plint.global.util.AdminSearch;
+
 @Repository
 @RequiredArgsConstructor
 public class ServiceFeedbackRepository {
@@ -44,30 +46,41 @@ public class ServiceFeedbackRepository {
                 .list();
     }
 
+    // 운영 콘솔 검색: 종류 · 작성자 이메일 일부 · 보낸 날짜
+    private static final String ADMIN_WHERE = """
+            FROM service_feedbacks f JOIN users u ON u.user_id = f.user_id
+            WHERE (CAST(:kind AS VARCHAR) IS NULL OR f.kind = :kind)
+              AND (CAST(:email AS TEXT) IS NULL OR u.email ILIKE CAST(:email AS TEXT) ESCAPE '\\')
+              AND (CAST(:from AS TIMESTAMPTZ) IS NULL OR f.created_at >= :from)
+              AND (CAST(:until AS TIMESTAMPTZ) IS NULL OR f.created_at < :until)
+            """;
+
     /**
      * @param kind   null이면 모든 종류
+     * @param search 작성자 이메일 일부 · 보낸 날짜
      * @param latest true 최신순 · false 오래된순
      */
-    public List<Row> allPage(String kind, boolean latest, int offset, int limit) {
+    public List<Row> allPage(String kind, AdminSearch search, boolean latest, int offset, int limit) {
         String order = latest ? "f.created_at DESC, f.service_feedback_id DESC"
                 : "f.created_at ASC, f.service_feedback_id ASC";
-        return jdbcClient.sql("""
-                        SELECT f.service_feedback_id, f.kind, f.content, u.name, u.email, f.created_at
-                        FROM service_feedbacks f JOIN users u ON u.user_id = f.user_id
-                        WHERE CAST(:kind AS VARCHAR) IS NULL OR f.kind = :kind
-                        """ + " ORDER BY " + order + " OFFSET :offset LIMIT :limit")
+        return jdbcClient.sql("SELECT f.service_feedback_id, f.kind, f.content, u.name, u.email, f.created_at "
+                        + ADMIN_WHERE + " ORDER BY " + order + " OFFSET :offset LIMIT :limit")
                 .param("kind", kind)
+                .param("email", search.pattern())
+                .param("from", search.from())
+                .param("until", search.until())
                 .param("offset", offset)
                 .param("limit", limit)
                 .query(ServiceFeedbackRepository::row)
                 .list();
     }
 
-    public long count(String kind) {
-        return jdbcClient.sql("""
-                        SELECT COUNT(*) FROM service_feedbacks WHERE CAST(:kind AS VARCHAR) IS NULL OR kind = :kind
-                        """)
+    public long count(String kind, AdminSearch search) {
+        return jdbcClient.sql("SELECT COUNT(*) " + ADMIN_WHERE)
                 .param("kind", kind)
+                .param("email", search.pattern())
+                .param("from", search.from())
+                .param("until", search.until())
                 .query(Long.class)
                 .single();
     }
