@@ -28,7 +28,9 @@ final class TaskUpdatePrompt {
             - description: ADD · MODIFY면 바뀐 뒤 완료 조건 한두 문장 (요구사항의 숫자 · 조건 그대로), DELETE면 빈 문자열
             - role: ADD면 맡을 개발 직무 FRONTEND(화면 · 클라이언트) / BACKEND(서버 · API · 데이터) 중 하나, 아니면 지금 태스크의 직무
               (지금 태스크의 직무가 둘 다 아니면 더 가까운 쪽). 기획 · 디자인 · QA 작업은 ADD하지 않는다
-            - days: ADD면 한 사람이 끝내는 예상 작업일 수(1~10), 아니면 0
+            - days: ADD면 한 사람이 끝내는 예상 작업일 수(1~3), 아니면 0
+            ADD는 WBS처럼 한 사람이 1~3일 안에 끝낼 작업 단위로 나눈다. 3일이 넘을 것 같으면 여러 ADD로 나눈다
+            (BACKEND는 데이터 · API · 규칙 · 외부 연동, FRONTEND는 화면 UI · 입력 검사 · 상태 처리 · API 연동 단위).
             - reason: 왜 바꾸는지 한 문장
             완료(DONE)된 태스크도 바뀐 내용 때문에 다시 해야 하면 MODIFY로 적는다.
             요구사항에 없는 기능을 지어내지 않는다. 문장은 모두 한국어로 짧게 쓴다.

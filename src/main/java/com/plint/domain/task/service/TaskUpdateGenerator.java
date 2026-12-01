@@ -28,7 +28,6 @@ public class TaskUpdateGenerator {
     private static final int CHUNK = 10;
     private static final long MAX_TOKENS = 6_000;
     private static final int TITLE_LIMIT = 200;
-    private static final int MAX_DAYS = 10;
 
     private final ClaudeClient claudeClient;
     private final ObjectMapper objectMapper;
@@ -86,7 +85,7 @@ public class TaskUpdateGenerator {
                     continue;
                 }
                 proposals.add(new Proposal(action, requirement, null, title, blankToNull(description), role,
-                        Math.clamp(item.path("days").asInt(1), 1, MAX_DAYS), blankToNull(reason)));
+                        Math.clamp(item.path("days").asInt(1), 1, TaskGenerator.MAX_DAYS), blankToNull(reason)));
                 continue;
             }
             String label = item.path("task").asString("").strip();
