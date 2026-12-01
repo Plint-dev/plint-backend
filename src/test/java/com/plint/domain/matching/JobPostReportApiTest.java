@@ -217,6 +217,38 @@ class JobPostReportApiTest {
         perform(get("/api/v1/admin/job-post-reports?size=21"), operator).andExpect(status().isBadRequest());
     }
 
+    @Test
+    void 운영자는_제목_팀_이름_신고자_이메일과_상태_날짜로_찾는다() throws Exception {
+        long postId = postId(true);
+        report(seeker, postId, "{\"reason\": \"허위 공고\"}").andExpect(status().isCreated());
+        report(other, postId, "{}").andExpect(status().isCreated());
+        jdbcTemplate.update("UPDATE job_post_reports SET created_at = TIMESTAMPTZ '2026-10-15 23:30:00+09' "
+                + "WHERE job_post_id = ? AND user_id = ?", postId, seeker.getId());
+        String base = "/api/v1/admin/job-post-reports";
+
+        // 신고자 이메일 일부 (대소문자 무시)
+        perform(get(base).param("keyword", ("SEEKER" + DOMAIN).toUpperCase()), operator)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items[0].reason").value("허위 공고"));
+        // 이 테스트의 두 신고 (공통 도메인), 공고 상태
+        perform(get(base).param("keyword", DOMAIN).param("status", "OPEN"), operator)
+                .andExpect(jsonPath("$.data.totalElements").value(2));
+        perform(get(base).param("keyword", DOMAIN).param("status", "CLOSED"), operator)
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+        // 서울 날짜, 시작 · 끝 포함
+        perform(get(base).param("keyword", DOMAIN).param("from", "2026-10-15").param("to", "2026-10-15"), operator)
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items[0].reporterEmail").value("seeker" + DOMAIN));
+        perform(get(base).param("keyword", DOMAIN).param("from", "2026-10-16"), operator)
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items[0].reporterEmail").value("other" + DOMAIN));
+
+        perform(get(base).param("status", "HIDDEN"), operator).andExpect(status().isBadRequest());
+        perform(get(base).param("from", "2026-10-16").param("to", "2026-10-15"), operator)
+                .andExpect(status().isBadRequest());
+    }
+
     private int notifications() {
         return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notifications WHERE user_id IN (?, ?)",
                 Integer.class, owner.getId(), member.getId());

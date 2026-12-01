@@ -1,6 +1,8 @@
 package com.plint.domain.matching.service;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -15,6 +17,7 @@ import com.plint.domain.matching.repository.JobPostRepository;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
 import com.plint.global.security.PlintOperator;
+import com.plint.global.util.AdminSearch;
 
 /**
  * 모집 공고 신고 (MAT-26). 로그인한 사람 누구나, 한 공고에 한 번만. 우리 팀 공고는 신고할 수 없음.
@@ -27,6 +30,7 @@ public class JobPostReportService {
     static final int REASON_LIMIT = 500;
     private static final String DRAFT = "DRAFT";
     private static final int MAX_SIZE = 20;
+    private static final Set<String> POST_STATUSES = Set.of("DRAFT", "OPEN", "CLOSED");
 
     private final JobPostRepository jobPostRepository;
     private final JobPostReportRepository jobPostReportRepository;
@@ -58,7 +62,8 @@ public class JobPostReportService {
      * Plint 운영자만. 최신순, page는 1부터 · size 최대 20
      */
     @Transactional(readOnly = true)
-    public JobPostReportAdminListResponse adminList(Long userId, int page, int size) {
+    public JobPostReportAdminListResponse adminList(Long userId, int page, int size, String keyword, String status,
+                                                     LocalDate from, LocalDate to) {
         if (!PlintOperator.is(jobPostReportRepository.email(userId).orElse(null))) {
             throw new BusinessException(ErrorCode.COMMON_403_FORBIDDEN, "Plint 운영자만 볼 수 있습니다.");
         }
@@ -66,13 +71,18 @@ public class JobPostReportService {
             throw new BusinessException(ErrorCode.COMMON_400_VALIDATION,
                     "page는 1 이상, size는 1 ~ " + MAX_SIZE + "로 보내 주세요.");
         }
-        List<JobPostReportAdminListResponse.Item> items = jobPostReportRepository.adminPage((page - 1) * size, size)
+        if (status != null && !POST_STATUSES.contains(status)) {
+            throw new BusinessException(ErrorCode.COMMON_400_VALIDATION, "status는 DRAFT / OPEN / CLOSED 중에서 보내 주세요.");
+        }
+        AdminSearch search = AdminSearch.of(keyword, from, to);
+        List<JobPostReportAdminListResponse.Item> items = jobPostReportRepository.adminPage(search, status,
+                        (page - 1) * size, size)
                 .stream()
                 .map(row -> new JobPostReportAdminListResponse.Item(row.reportId(), row.postId(), row.postTitle(),
                         row.teamName(), row.postStatus(), row.reportCount(), row.reason(), row.reporterEmail(),
                         row.createdAt()))
                 .toList();
-        long total = jobPostReportRepository.count();
+        long total = jobPostReportRepository.count(search, status);
         int totalPages = (int) ((total + size - 1) / size);
         return new JobPostReportAdminListResponse(items, page, size, total, totalPages, page < totalPages);
     }
