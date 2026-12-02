@@ -40,7 +40,7 @@ public class SwaggerConfig {
     private static final String BEARER_SCHEME = "bearerAuth";
     private static final String DOMAIN_PACKAGE = "com.plint.domain.";
     private static final String PUBLIC_PATH_PREFIX = "/api/v1/auth/";
-    private static final Set<String> AUTH_REQUIRED_PATHS = Set.of("/api/v1/auth/logout");
+    private static final Set<String> AUTH_REQUIRED_PATHS = Set.of("/api/v1/auth/logout", "/api/v1/auth/password");
     private static final String PUBLIC_GET_PATH = "/api/v1/invites/{token}";
 
     // 도메인 패키지 → Swagger 태그. 순서대로 화면에 표시됨 (설명은 각 package-info와 맞춤)

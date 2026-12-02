@@ -20,9 +20,10 @@
                 </tr>
                 <tr>
                     <td style="padding:32px 32px 8px;">
-                        <p style="margin:0 0 8px; color:#1a1a19; font-size:18px; font-weight:700;">이메일 인증 코드예요</p>
+                        <p style="margin:0 0 8px; color:#1a1a19; font-size:18px; font-weight:700;"
+                           th:text="${reset} ? '비밀번호 재설정 코드예요' : '이메일 인증 코드예요'">이메일 인증 코드예요</p>
                         <p style="margin:0; color:#73726c; font-size:14px; line-height:1.6;">
-                            아래 코드를 Plint 인증 화면에 입력해 주세요.
+                            <span th:text="${reset} ? '아래 코드를 Plint 비밀번호 재설정 화면에 입력해 주세요.' : '아래 코드를 Plint 인증 화면에 입력해 주세요.'">아래 코드를 Plint 인증 화면에 입력해 주세요.</span>
                         </p>
                     </td>
                 </tr>

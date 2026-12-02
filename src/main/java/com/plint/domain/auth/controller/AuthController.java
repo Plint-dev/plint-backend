@@ -26,12 +26,15 @@ import com.plint.domain.auth.dto.GoogleCallbackResult;
 import com.plint.domain.auth.dto.LoginRequest;
 import com.plint.domain.auth.dto.LoginResponse;
 import com.plint.domain.auth.dto.LoginResult;
+import com.plint.domain.auth.dto.PasswordResetCodeRequest;
+import com.plint.domain.auth.dto.PasswordResetRequest;
 import com.plint.domain.auth.dto.SignupRequest;
 import com.plint.domain.auth.dto.SignupResponse;
 import com.plint.domain.auth.dto.TokenRefreshResponse;
 import com.plint.domain.auth.repository.OAuthStateRepository;
 import com.plint.domain.auth.service.AuthService;
 import com.plint.domain.auth.service.GoogleLoginService;
+import com.plint.domain.auth.service.PasswordResetService;
 import com.plint.global.error.ApiErrors;
 import com.plint.global.error.ErrorCode;
 import com.plint.global.response.ApiResponse;
@@ -46,6 +49,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final GoogleLoginService googleLoginService;
+    private final PasswordResetService passwordResetService;
     private final RefreshTokenCookie refreshTokenCookie;
     private final OAuthStateCookie oAuthStateCookie;
 
@@ -151,6 +155,30 @@ public class AuthController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.delete().toString())
                 .body(ApiResponse.success());
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.AUTH_429_TOO_MANY_REQUESTS,
+            ErrorCode.AUTH_503_MAIL_SEND_FAILED})
+    @Operation(summary = "비밀번호 재설정 코드 보내기 (AUTH-20)",
+            description = "가입 여부와 관계없이 같은 응답. 비밀번호로 가입한 계정에만 6자리 코드를 보내고, "
+                    + "Google로만 가입한 계정에는 Google 로그인 안내 메일을 보냄. 같은 이메일은 1분에 한 번")
+    @PostMapping("/password/reset/code")
+    public ApiResponse<EmailCodeSendResponse> sendPasswordResetCode(
+            @Valid @RequestBody PasswordResetCodeRequest request) {
+        return ApiResponse.success(passwordResetService.sendCode(request));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.AUTH_400_CODE_INVALID,
+            ErrorCode.AUTH_400_PASSWORD_TOO_LONG,
+            ErrorCode.AUTH_410_CODE_EXPIRED})
+    @Operation(summary = "비밀번호 재설정 (AUTH-21)",
+            description = "코드가 맞으면 새 비밀번호로 바꾸고 모든 기기에서 로그아웃. 로그인은 새 비밀번호로 다시 (AUTH-04)")
+    @PostMapping("/password/reset")
+    public ApiResponse<Void> resetPassword(@Valid @RequestBody PasswordResetRequest request) {
+        passwordResetService.reset(request);
+        return ApiResponse.success();
     }
 
     private <T> ResponseEntity<ApiResponse<T>> withRefreshCookie(LoginResult<T> result) {

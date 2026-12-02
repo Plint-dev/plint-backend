@@ -7,17 +7,22 @@ import java.util.Objects;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.plint.domain.auth.dto.PasswordChangeRequest;
 import com.plint.domain.auth.dto.SessionResponse;
+import com.plint.domain.auth.repository.LoginAttemptRepository;
 import com.plint.domain.auth.repository.RefreshTokenRepository;
+import com.plint.domain.user.entity.User;
+import com.plint.domain.user.repository.UserRepository;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
 import com.plint.global.util.KstTime;
 
 /**
- * 계정 보안 (AUTH-17 ~ 19): 로그인한 기기 · 기기 로그아웃 · 계정 삭제
+ * 계정 보안 (AUTH-17 ~ 19 · 22): 로그인한 기기 · 기기 로그아웃 · 계정 삭제 · 비밀번호 변경
  */
 @Service
 @RequiredArgsConstructor
@@ -28,6 +33,47 @@ public class AccountSecurityService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final AuthService authService;
     private final JdbcClient jdbcClient;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final LoginAttemptRepository loginAttemptRepository;
+
+    /**
+     * 현재 비밀번호를 확인하고 새 비밀번호로 바꿈. 지금 기기만 남기고 다른 기기는 모두 로그아웃
+     * (refreshToken 쿠키가 없어 지금 기기를 모르면 모든 기기). 현재 비밀번호를 틀리면 로그인 실패로 세어
+     * 10분 안에 5번이면 로그인과 함께 잠김 (훔친 Access Token으로 비밀번호를 맞춰 보지 못하게)
+     *
+     * @return 로그아웃한 다른 기기 수
+     */
+    @Transactional
+    public int changePassword(Long userId, PasswordChangeRequest request, String refreshToken) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.AUTH_404_USER_NOT_FOUND));
+        if (!user.hasPassword()) {
+            throw new BusinessException(ErrorCode.COMMON_400_VALIDATION, "비밀번호로 로그인하는 계정이 아닙니다.");
+        }
+        String email = user.getEmail();
+        if (loginAttemptRepository.isLocked(email)) {
+            throw new BusinessException(ErrorCode.AUTH_429_LOGIN_LOCKED);
+        }
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            loginAttemptRepository.increaseFailed(email);
+            throw new BusinessException(ErrorCode.AUTH_400_CURRENT_PASSWORD_WRONG);
+        }
+        loginAttemptRepository.reset(email);
+        PasswordPolicy.validateBytes(request.newPassword());
+        if (request.newPassword().equals(request.currentPassword())) {
+            throw new BusinessException(ErrorCode.COMMON_400_VALIDATION, "현재 비밀번호와 다른 비밀번호를 써 주세요.");
+        }
+
+        user.changePassword(passwordEncoder.encode(request.newPassword()));
+        String current = authService.currentSessionId(userId, refreshToken);
+        if (current == null) {
+            int count = refreshTokenRepository.sessions(userId).size();
+            refreshTokenRepository.deleteAll(userId);
+            return count;
+        }
+        return logoutAll(userId, refreshToken, true);
+    }
 
     /**
      * @param refreshToken 이 요청의 refreshToken 쿠키 (지금 기기 표시용)

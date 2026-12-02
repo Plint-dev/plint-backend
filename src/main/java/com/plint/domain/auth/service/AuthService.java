@@ -92,6 +92,10 @@ public class AuthService {
      * 메일 발송 중에 DB 연결을 붙잡지 않도록 트랜잭션 없이 실행
      */
     public EmailCodeSendResponse sendEmailCode(EmailCodeSendRequest request) {
+        // 비밀번호 재설정 코드는 가입 여부를 숨기는 AUTH-20으로만 받음
+        if (request.purpose() == EmailCodePurpose.RESET_PASSWORD) {
+            throw new BusinessException(ErrorCode.COMMON_400_VALIDATION);
+        }
         String email = normalize(request.email());
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AUTH_404_USER_NOT_FOUND));
@@ -112,6 +116,10 @@ public class AuthService {
     public LoginResult<EmailVerifyResponse> verifyEmail(EmailVerifyRequest request) {
         String email = normalize(request.email());
         EmailCodePurpose purpose = request.purposeOrDefault();
+        // 비밀번호 재설정은 AUTH-21로만
+        if (purpose == EmailCodePurpose.RESET_PASSWORD) {
+            throw new BusinessException(ErrorCode.COMMON_400_VALIDATION);
+        }
         if (purpose == EmailCodePurpose.ADD_PASSWORD) {
             PasswordPolicy.validate(request.password());
         }
