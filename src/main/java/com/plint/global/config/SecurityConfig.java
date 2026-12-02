@@ -30,7 +30,8 @@ public class SecurityConfig {
     private static final String[] AUTH_REQUIRED_URLS = {
             "/api/v1/auth/logout",
             "/api/v1/auth/sessions", // 로그인한 기기 목록 · 다른 기기 모두 로그아웃 (AUTH-17 · 18)
-            "/api/v1/auth/sessions/**" // 기기 하나 로그아웃 (AUTH-18)
+            "/api/v1/auth/sessions/**", // 기기 하나 로그아웃 (AUTH-18)
+            "/api/v1/auth/password" // 비밀번호 변경 (AUTH-22). 재설정(/password/reset/**)은 로그인 없이
     };
 
     private static final String[] PUBLIC_URLS = {

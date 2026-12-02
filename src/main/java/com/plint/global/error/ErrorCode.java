@@ -27,6 +27,7 @@ public enum ErrorCode {
     AUTH_400_CODE_INVALID(HttpStatus.BAD_REQUEST, "인증 코드가 맞지 않습니다."),
     AUTH_400_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "가입할 때 입력한 비밀번호와 다릅니다. 다시 가입해 주세요."),
     AUTH_400_PASSWORD_TOO_LONG(HttpStatus.BAD_REQUEST, "비밀번호가 너무 깁니다."),
+    AUTH_400_CURRENT_PASSWORD_WRONG(HttpStatus.BAD_REQUEST, "현재 비밀번호가 맞지 않습니다."),
     AUTH_400_INVALID_STATE(HttpStatus.BAD_REQUEST, "로그인 요청이 만료되었습니다. 다시 시도해 주세요."),
     AUTH_401_LOGIN_FAILED(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호를 다시 확인해 주세요."),
     AUTH_401_OAUTH_FAILED(HttpStatus.UNAUTHORIZED, "Google 로그인에 실패했습니다. 다시 시도해 주세요."),

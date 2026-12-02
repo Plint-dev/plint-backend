@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 import io.swagger.v3.oas.annotations.Operation;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -11,11 +12,14 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.plint.domain.auth.dto.PasswordChangeRequest;
 import com.plint.domain.auth.dto.SessionResponse;
 import com.plint.domain.auth.service.AccountSecurityService;
 import com.plint.global.error.ApiErrors;
@@ -25,7 +29,7 @@ import com.plint.global.security.LoginUser;
 import com.plint.global.security.jwt.RefreshTokenCookie;
 
 /**
- * 계정 보안 (AUTH-17 ~ 19). 기기 API는 refreshToken 쿠키가 실리는 /api/v1/auth 아래에 둠 (지금 기기를 알기 위해)
+ * 계정 보안 (AUTH-17 ~ 19 · 22). 기기 API는 refreshToken 쿠키가 실리는 /api/v1/auth 아래에 둠 (지금 기기를 알기 위해)
  */
 @RestController
 @RequiredArgsConstructor
@@ -73,6 +77,22 @@ public class AccountSecurityController {
             response.header(HttpHeaders.SET_COOKIE, refreshTokenCookie.delete().toString());
         }
         return response.body(ApiResponse.success(Map.of("loggedOut", count)));
+    }
+
+    @ApiErrors({ErrorCode.COMMON_400_VALIDATION,
+            ErrorCode.AUTH_400_CURRENT_PASSWORD_WRONG,
+            ErrorCode.AUTH_400_PASSWORD_TOO_LONG,
+            ErrorCode.AUTH_429_LOGIN_LOCKED})
+    @Operation(summary = "비밀번호 변경 (AUTH-22)",
+            description = "현재 비밀번호를 확인하고 새 비밀번호로 바꿈. 지금 기기만 남기고 다른 기기는 로그아웃. "
+                    + "Google로만 가입한 계정은 400. 현재 비밀번호를 10분 안에 5번 틀리면 로그인과 함께 잠김")
+    @PatchMapping("/auth/password")
+    public ApiResponse<Map<String, Integer>> changePassword(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @Valid @RequestBody PasswordChangeRequest request,
+            @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken) {
+        int count = accountSecurityService.changePassword(loginUser.id(), request, refreshToken);
+        return ApiResponse.success(Map.of("loggedOut", count));
     }
 
     @ApiErrors({ErrorCode.USER_409_OWNER_TRANSFER_REQUIRED})
