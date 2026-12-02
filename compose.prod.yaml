@@ -74,7 +74,7 @@ services:
 
   nginx:
     <<: *logging
-    image: nginx:1.29-alpine
+    image: nginx:1.30-alpine # 안정판. 1.29는 HTTP/2 원격 코드 실행(CVE-2026-123007 등) 수정판 없음
     restart: unless-stopped
     ports:
       - "80:80"
