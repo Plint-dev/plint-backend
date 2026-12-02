@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -34,7 +35,7 @@ import com.plint.domain.user.repository.UserRepository;
 import com.plint.global.security.jwt.RefreshTokenCookie;
 
 /**
- * 계정 보안 (AUTH-17 ~ 19, #151): 로그인한 기기 · 기기 로그아웃 · 계정 삭제
+ * 계정 보안 (AUTH-17 ~ 19, #151 · AUTH-22, #226): 로그인한 기기 · 기기 로그아웃 · 계정 삭제 · 비밀번호 변경
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -191,6 +192,82 @@ class AccountSecurityTest {
         mockMvc.perform(post("/api/v1/auth/signup").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"다시\", \"email\": \"" + EMAIL + "\", \"password\": \"" + PASSWORD + "\"}"))
                 .andExpect(status().is2xxSuccessful());
+    }
+
+    @Test
+    void 비밀번호를_바꾸면_새_비밀번호로_로그인되고_지금_기기만_남는다() throws Exception {
+        Login mac = login(MAC_CHROME);
+        Login phone = login(IPHONE_SAFARI);
+
+        changePassword(phone, PASSWORD, "changed5678")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.loggedOut").value(1));
+
+        refresh(mac).andExpect(status().isUnauthorized());
+        refresh(phone).andExpect(status().isOk());
+        assertThat(passwordEncoder.matches("changed5678",
+                userRepository.findById(user.getId()).orElseThrow().getPasswordHash())).isTrue();
+        loginWith("changed5678").andExpect(status().isOk());
+        loginWith(PASSWORD).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 지금_비밀번호가_틀리면_400이고_5번이면_잠긴다() throws Exception {
+        Login mac = login(MAC_CHROME);
+
+        changePassword(mac, "wrong1234", "changed5678")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("AUTH_400_CURRENT_PASSWORD_WRONG"));
+        for (int i = 0; i < 4; i++) {
+            changePassword(mac, "wrong1234", "changed5678");
+        }
+
+        changePassword(mac, PASSWORD, "changed5678")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("AUTH_429_LOGIN_LOCKED"));
+        assertThat(passwordEncoder.matches(PASSWORD,
+                userRepository.findById(user.getId()).orElseThrow().getPasswordHash())).isTrue();
+    }
+
+    @Test
+    void 새_비밀번호가_규칙에_맞지_않거나_지금과_같으면_400() throws Exception {
+        Login mac = login(MAC_CHROME);
+
+        changePassword(mac, PASSWORD, "short1")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_400_VALIDATION"));
+        changePassword(mac, PASSWORD, PASSWORD)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_400_VALIDATION"));
+    }
+
+    @Test
+    void Google로만_가입한_계정은_비밀번호를_바꿀_수_없다() throws Exception {
+        Login mac = login(MAC_CHROME);
+        jdbcTemplate.update("UPDATE users SET password_hash = NULL WHERE user_id = ?", user.getId());
+
+        changePassword(mac, PASSWORD, "changed5678")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_400_VALIDATION"));
+    }
+
+    @Test
+    void 로그인하지_않으면_비밀번호를_바꿀_수_없다() throws Exception {
+        mockMvc.perform(patch("/api/v1/auth/password").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\": \"" + PASSWORD + "\", \"newPassword\": \"changed5678\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private ResultActions changePassword(Login login, String current, String next) throws Exception {
+        return mockMvc.perform(patch("/api/v1/auth/password").header(HttpHeaders.AUTHORIZATION, login.bearer())
+                .cookie(login.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"currentPassword\": \"" + current + "\", \"newPassword\": \"" + next + "\"}"));
+    }
+
+    private ResultActions loginWith(String password) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\": \"" + EMAIL + "\", \"password\": \"" + password + "\"}"));
     }
 
     private record Login(String access, String refresh) {
