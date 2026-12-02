@@ -77,6 +77,11 @@ public class User extends BaseTimeEntity {
         this.passwordHash = passwordHash;
     }
 
+    // 비밀번호 바꾸기 (재설정 AUTH-21 · 변경 AUTH-22)
+    public void changePassword(String passwordHash) {
+        this.passwordHash = passwordHash;
+    }
+
     /**
      * 메일 인증 전에 같은 이메일로 다시 가입하면 이름 · 비밀번호를 새로 받은 값으로 바꿈
      */

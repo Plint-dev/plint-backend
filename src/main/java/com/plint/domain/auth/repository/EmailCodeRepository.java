@@ -12,7 +12,7 @@ import com.plint.domain.auth.dto.EmailCodePurpose;
 
 /**
  * 이메일 인증 코드 (Redis). 코드와 틀린 횟수를 한 해시에 두고 10분 뒤 자동 삭제.
- * 가입용 코드로 비밀번호를 추가하지 못하게 용도마다 키를 나눔 (재전송 1분 제한은 함께 씀)
+ * 가입용 코드로 비밀번호를 추가 · 재설정하지 못하게 용도마다 키를 나눔 (재전송 1분 제한은 함께 씀)
  */
 @Repository
 @RequiredArgsConstructor
@@ -23,6 +23,7 @@ public class EmailCodeRepository {
 
     private static final String CODE_KEY = "auth:email-code:";
     private static final String ADD_PASSWORD_CODE_KEY = "auth:add-password-code:";
+    private static final String RESET_PASSWORD_CODE_KEY = "auth:reset-password-code:";
     private static final String COOLDOWN_KEY = "auth:email-cooldown:";
 
     // 새 코드로 바꾸면서 틀린 횟수도 0으로 (지우기 · 저장 · 만료를 한 번에)
@@ -91,7 +92,12 @@ public class EmailCodeRepository {
     }
 
     private String codeKey(EmailCodePurpose purpose, String email) {
-        return (purpose == EmailCodePurpose.ADD_PASSWORD ? ADD_PASSWORD_CODE_KEY : CODE_KEY) + email;
+        String prefix = switch (purpose) {
+            case SIGNUP -> CODE_KEY;
+            case ADD_PASSWORD -> ADD_PASSWORD_CODE_KEY;
+            case RESET_PASSWORD -> RESET_PASSWORD_CODE_KEY;
+        };
+        return prefix + email;
     }
 
     public enum CheckResult {
