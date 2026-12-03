@@ -210,12 +210,24 @@ public class OpinionService {
         if (!owner.answered()) {
             throw invalid("아직 보내지 않은 의견입니다. 의견 보내기로 써 주세요.");
         }
-        return new OpinionWriteResponse(opinionId, KstTime.toOffset(save(opinionId, text)));
+        return new OpinionWriteResponse(opinionId, KstTime.toOffset(saveEdit(opinionId, text)));
     }
 
     private LocalDateTime save(Long opinionId, String body) {
         return jdbcClient.sql("""
                         UPDATE opinions SET body = :body, answered_at = now() WHERE opinion_id = :id RETURNING answered_at
+                        """)
+                .param("body", body)
+                .param("id", opinionId)
+                .query(Timestamp.class)
+                .single()
+                .toLocalDateTime();
+    }
+
+    // 고친 의견: 처음 답한 시각은 두고 고친 시각만 남김 (다른 팀원에게 "수정됨"으로 보임)
+    private LocalDateTime saveEdit(Long opinionId, String body) {
+        return jdbcClient.sql("""
+                        UPDATE opinions SET body = :body, edited_at = now() WHERE opinion_id = :id RETURNING edited_at
                         """)
                 .param("body", body)
                 .param("id", opinionId)

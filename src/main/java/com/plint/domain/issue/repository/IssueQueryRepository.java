@@ -49,8 +49,8 @@ public class IssueQueryRepository {
      * 의견 요청을 받은 사람마다 한 줄 (답하지 않았으면 body · answeredAt 없음)
      */
     public record Opinion(Long opinionId, Long opinionRequestId, Long userId, String name, List<String> jobs,
-                          String body, LocalDateTime answeredAt, String requestContent, LocalDate requestDeadline,
-                          String requestedByName, LocalDateTime requestedAt) {
+                          String body, LocalDateTime answeredAt, LocalDateTime editedAt, String requestContent,
+                          LocalDate requestDeadline, String requestedByName, LocalDateTime requestedAt) {
     }
 
     /**
@@ -141,7 +141,7 @@ public class IssueQueryRepository {
 
     public List<Opinion> opinions(Long issueId, Long teamId) {
         return jdbcClient.sql("""
-                        SELECT o.opinion_id, o.opinion_request_id, o.user_id, u.name, o.body, o.answered_at,
+                        SELECT o.opinion_id, o.opinion_request_id, o.user_id, u.name, o.body, o.answered_at, o.edited_at,
                                req.content, req.deadline, req.created_at AS requested_at, rb.name AS requested_by_name,
                                ARRAY(SELECT j.job FROM team_members tm JOIN team_member_jobs j
                                      ON j.team_member_id = tm.team_member_id
@@ -157,9 +157,11 @@ public class IssueQueryRepository {
                 .param("teamId", teamId)
                 .query((rs, rowNum) -> {
                     Timestamp answeredAt = rs.getTimestamp("answered_at");
+                    Timestamp editedAt = rs.getTimestamp("edited_at");
                     return new Opinion(rs.getLong("opinion_id"), rs.getLong("opinion_request_id"), rs.getLong("user_id"),
                             rs.getString("name"), strings(rs.getArray("jobs")), rs.getString("body"),
-                            answeredAt == null ? null : answeredAt.toLocalDateTime(), rs.getString("content"),
+                            answeredAt == null ? null : answeredAt.toLocalDateTime(),
+                            editedAt == null ? null : editedAt.toLocalDateTime(), rs.getString("content"),
                             date(rs, "deadline"), rs.getString("requested_by_name"),
                             rs.getTimestamp("requested_at").toLocalDateTime());
                 })

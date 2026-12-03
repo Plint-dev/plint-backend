@@ -206,7 +206,9 @@ public class IssueService {
                 .filter(opinion -> opinion.answeredAt() != null)
                 .map(opinion -> new IssueDetailResponse.OpinionItem(opinion.opinionId(),
                         opinion.opinionRequestId(), opinion.name(), opinion.jobs(),
-                        opinion.body(), KstTime.toOffset(opinion.answeredAt()), open && opinion.userId().equals(userId)))
+                        opinion.body(), KstTime.toOffset(opinion.answeredAt()),
+                        KstTime.toOffset(opinion.editedAt()),
+                        open && opinion.userId().equals(userId)))
                 .toList();
         // 같은 사람에게 여러 번 요청했으면 가장 최근 요청
         IssueDetailResponse.MyRequest myRequest = opinions.stream()
