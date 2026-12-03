@@ -324,6 +324,10 @@ class OpinionApiTest {
                 .andExpect(jsonPath("$.data.answeredAt").isNotEmpty());
         assertThat(jdbcTemplate.queryForObject("SELECT body FROM opinions WHERE opinion_id = ?", String.class, opinionId))
                 .isEqualTo("고친 의견");
+        // 처음 답한 시각은 그대로 두고 고친 시각을 따로 남김 (다른 팀원에게 "수정됨"으로 보임)
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT edited_at IS NOT NULL AND answered_at <= edited_at FROM opinions WHERE opinion_id = ?",
+                Boolean.class, opinionId)).isTrue();
 
         edit(opinionId, designer, "{\"body\": \"남의 의견\"}").andExpect(status().isForbidden());
         edit(opinionId, qa, "{\"body\": \"\"}").andExpect(status().isBadRequest());
