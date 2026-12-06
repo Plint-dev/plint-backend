@@ -57,6 +57,22 @@ public class FigmaLinkRepository {
                 .single();
     }
 
+    /**
+     * 프로젝트 안에 같은 이름(대소문자 무시)이 있는지. 이름을 바꿀 때는 자기 자신은 빼고 봄
+     */
+    public boolean existsName(Long projectId, String name, Long excludeId) {
+        return jdbcClient.sql("""
+                        SELECT EXISTS (SELECT 1 FROM figma_links
+                                       WHERE project_id = :projectId AND lower(name) = lower(:name)
+                                         AND figma_link_id <> :excludeId)
+                        """)
+                .param("projectId", projectId)
+                .param("name", name)
+                .param("excludeId", excludeId == null ? -1L : excludeId)
+                .query(Boolean.class)
+                .single();
+    }
+
     public Long insert(Long projectId, Long userId, String url, String name, String kind, String fileName,
                        String thumbnailUrl, Instant thumbnailExpiresAt, boolean previewable,
                        Instant figmaEditedAt) {

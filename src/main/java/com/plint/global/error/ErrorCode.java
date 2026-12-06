@@ -138,6 +138,7 @@ public enum ErrorCode {
     FIGMA_400_INVALID_URL(HttpStatus.BAD_REQUEST, "피그마 파일 링크를 넣어 주세요. (디자인 / 프로토타입 / FigJam 가능)"),
     FIGMA_404_LINK_NOT_FOUND(HttpStatus.NOT_FOUND, "Figma 링크를 찾을 수 없습니다."),
     FIGMA_409_DUPLICATED(HttpStatus.CONFLICT, "이미 추가한 링크입니다."),
+    FIGMA_409_DUPLICATED_NAME(HttpStatus.CONFLICT, "같은 이름의 링크가 이미 있습니다."),
     TASK_404_NOT_FOUND(HttpStatus.NOT_FOUND, "태스크를 찾을 수 없습니다."),
     TASK_404_PR_LINK_NOT_FOUND(HttpStatus.NOT_FOUND, "연결된 PR이 아닙니다."),
     TASK_409_PR_ALREADY_LINKED(HttpStatus.CONFLICT, "이미 연결된 PR입니다."),
