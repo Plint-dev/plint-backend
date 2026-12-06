@@ -120,6 +120,12 @@ class FigmaLinkApiTest {
                 .andExpect(jsonPath("$.data.fileName").value("회원가입 플로우 v3"))
                 .andExpect(jsonPath("$.data.thumbnailUrl").value("https://cdn.figma.test/회원가입 플로우 v3.png"))
                 .andExpect(jsonPath("$.data.previewable").value(true));
+        // 썸네일이 아직 없는 새 파일도 피그마가 답하면 볼 수 있음
+        when(figmaClient.preview(CART)).thenReturn(Optional.of(new Preview("새 파일", null, null)));
+        preview(planner, CART)
+                .andExpect(jsonPath("$.data.fileName").value("새 파일"))
+                .andExpect(jsonPath("$.data.thumbnailUrl").doesNotExist())
+                .andExpect(jsonPath("$.data.previewable").value(true));
         preview(planner, BOARD)   // 공유가 막힌 파일
                 .andExpect(jsonPath("$.data.kind").value("FIGJAM"))
                 .andExpect(jsonPath("$.data.fileName").doesNotExist())
