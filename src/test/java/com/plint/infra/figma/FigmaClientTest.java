@@ -56,4 +56,34 @@ class FigmaClientTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void 파일_페이지의_touched_at을_마지막_편집_시각으로_읽는다() throws Exception {
+        AtomicReference<String> path = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            path.set(exchange.getRequestURI().getPath());
+            byte[] body = "<script>{\"can_edit\":false,\"touched_at\":\"2026-12-06T08:48:37Z\"}</script>"
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            FigmaClient client = new FigmaClient("http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper());
+
+            assertThat(client.editedAt("https://www.figma.com/proto/Zz9Yy8Xx7Ww6Vv5Uu4Tt3S/장바구니?node-id=1-2"))
+                    .contains(Instant.parse("2026-12-06T08:48:37Z"));
+            assertThat(path.get()).isEqualTo("/design/Zz9Yy8Xx7Ww6Vv5Uu4Tt3S");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void 편집_시각이_없거나_형식이_다르면_빈_값() {
+        assertThat(FigmaClient.touchedAt("<html></html>")).isEmpty();
+        assertThat(FigmaClient.touchedAt("{\"touched_at\":\"어제\"}")).isEmpty();
+    }
 }

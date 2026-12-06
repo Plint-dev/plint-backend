@@ -20,7 +20,7 @@ public class FigmaLinkRepository {
 
     private static final String SELECT = """
             SELECT f.figma_link_id, f.project_id, f.url, f.name, f.kind, f.file_name, f.thumbnail_url,
-                   f.thumbnail_expires_at, f.previewable, f.created_by, u.name AS created_by_name, f.created_at
+                   f.thumbnail_expires_at, f.previewable, f.figma_edited_at, f.created_by, u.name AS created_by_name, f.created_at
             FROM figma_links f
             JOIN users u ON u.user_id = f.created_by
             """;
@@ -28,8 +28,8 @@ public class FigmaLinkRepository {
     private final JdbcClient jdbcClient;
 
     public record Link(Long figmaLinkId, Long projectId, String url, String name, String kind, String fileName,
-                       String thumbnailUrl, Instant thumbnailExpiresAt, boolean previewable, Long createdBy,
-                       String createdByName, OffsetDateTime createdAt) {
+                       String thumbnailUrl, Instant thumbnailExpiresAt, boolean previewable, Instant figmaEditedAt,
+                       Long createdBy, String createdByName, OffsetDateTime createdAt) {
     }
 
     /**
@@ -58,12 +58,14 @@ public class FigmaLinkRepository {
     }
 
     public Long insert(Long projectId, Long userId, String url, String name, String kind, String fileName,
-                       String thumbnailUrl, Instant thumbnailExpiresAt, boolean previewable) {
+                       String thumbnailUrl, Instant thumbnailExpiresAt, boolean previewable,
+                       Instant figmaEditedAt) {
         return jdbcClient.sql("""
                         INSERT INTO figma_links (project_id, url, name, kind, file_name, thumbnail_url,
-                                                 thumbnail_expires_at, previewable, created_by, created_at)
+                                                 thumbnail_expires_at, previewable, figma_edited_at, created_by,
+                                                 created_at)
                         VALUES (:projectId, :url, :name, :kind, :fileName, :thumbnailUrl, :expiresAt, :previewable,
-                                :userId, now())
+                                :editedAt, :userId, now())
                         RETURNING figma_link_id
                         """)
                 .param("projectId", projectId)
@@ -74,6 +76,7 @@ public class FigmaLinkRepository {
                 .param("thumbnailUrl", thumbnailUrl)
                 .param("expiresAt", timestamp(thumbnailExpiresAt))
                 .param("previewable", previewable)
+                .param("editedAt", timestamp(figmaEditedAt))
                 .param("userId", userId)
                 .query(Long.class)
                 .single();
@@ -90,17 +93,19 @@ public class FigmaLinkRepository {
      * 다시 받은 미리보기. 파일 이름은 받았을 때만 바꿈 (못 받으면 예전 이름 유지)
      */
     public void updatePreview(Long figmaLinkId, String fileName, String thumbnailUrl, Instant thumbnailExpiresAt,
-                              boolean previewable) {
+                              boolean previewable, Instant figmaEditedAt) {
         jdbcClient.sql("""
                         UPDATE figma_links
                         SET file_name = COALESCE(:fileName, file_name), thumbnail_url = :thumbnailUrl,
-                            thumbnail_expires_at = :expiresAt, previewable = :previewable
+                            thumbnail_expires_at = :expiresAt, previewable = :previewable,
+                            figma_edited_at = COALESCE(:editedAt, figma_edited_at)
                         WHERE figma_link_id = :id
                         """)
                 .param("fileName", fileName)
                 .param("thumbnailUrl", thumbnailUrl)
                 .param("expiresAt", timestamp(thumbnailExpiresAt))
                 .param("previewable", previewable)
+                .param("editedAt", timestamp(figmaEditedAt))
                 .param("id", figmaLinkId)
                 .update();
     }
@@ -113,9 +118,11 @@ public class FigmaLinkRepository {
 
     private static Link link(ResultSet rs) throws SQLException {
         Timestamp expiresAt = rs.getTimestamp("thumbnail_expires_at");
+        Timestamp editedAt = rs.getTimestamp("figma_edited_at");
         return new Link(rs.getLong("figma_link_id"), rs.getLong("project_id"), rs.getString("url"),
                 rs.getString("name"), rs.getString("kind"), rs.getString("file_name"), rs.getString("thumbnail_url"),
-                expiresAt == null ? null : expiresAt.toInstant(), rs.getBoolean("previewable"), rs.getLong("created_by"),
+                expiresAt == null ? null : expiresAt.toInstant(), rs.getBoolean("previewable"),
+                editedAt == null ? null : editedAt.toInstant(), rs.getLong("created_by"),
                 rs.getString("created_by_name"), KstTime.toOffset(rs.getTimestamp("created_at").toLocalDateTime()));
     }
 

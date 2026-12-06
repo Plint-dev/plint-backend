@@ -174,6 +174,18 @@ class FigmaLinkApiTest {
     }
 
     @Test
+    void 추가하면_피그마_파일의_마지막_편집_시각을_함께_준다() throws Exception {
+        when(figmaClient.preview(SIGNUP)).thenReturn(Optional.of(preview("회원가입 플로우 v3")));
+        when(figmaClient.editedAt(SIGNUP)).thenReturn(Optional.of(java.time.Instant.parse("2026-12-06T08:48:37Z")));
+        long id = linkId(create(planner, SIGNUP, null).andExpect(status().isCreated()));
+
+        detail(planner, id).andExpect(jsonPath("$.data.figmaEditedAt").value("2026-12-06T17:48:37+09:00"));
+        // 공유가 막힌 파일은 편집 시각도 없음
+        long board = linkId(create(planner, BOARD, "정보 구조 회의").andExpect(status().isCreated()));
+        detail(planner, board).andExpect(jsonPath("$.data.figmaEditedAt").doesNotExist());
+    }
+
+    @Test
     void 미리보기를_못_받아도_이름이_있으면_추가되고_이름도_없으면_400() throws Exception {
         create(planner, BOARD, null)
                 .andExpect(status().isBadRequest())
