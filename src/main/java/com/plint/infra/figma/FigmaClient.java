@@ -2,6 +2,9 @@ package com.plint.infra.figma;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 import java.util.Optional;
 
 import lombok.extern.slf4j.Slf4j;
@@ -9,6 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.util.DefaultUriBuilderFactory;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -33,7 +37,10 @@ public class FigmaClient {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(TIMEOUT);
         requestFactory.setReadTimeout(TIMEOUT);
-        this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
+        // 링크 안의 & · = 까지 인코딩해야 피그마가 링크 전체를 받음 (기본 방식은 링크가 &에서 잘림)
+        DefaultUriBuilderFactory uriFactory = new DefaultUriBuilderFactory(baseUrl);
+        uriFactory.setEncodingMode(DefaultUriBuilderFactory.EncodingMode.VALUES_ONLY);
+        this.restClient = RestClient.builder().uriBuilderFactory(uriFactory).requestFactory(requestFactory).build();
         this.objectMapper = objectMapper;
     }
 
@@ -71,6 +78,47 @@ public class FigmaClient {
                     thumbnail.isEmpty() ? null : expiresAt(thumbnail, cacheAge)));
         } catch (RuntimeException e) {
             log.info("피그마 미리보기를 받지 못함: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private static final Pattern FILE_URL = Pattern.compile("figma\\.com/(design|file|proto|board)/([0-9A-Za-z]+)");
+    private static final Pattern TOUCHED_AT = Pattern.compile("\"touched_at\":\"([^\"]+)\"");
+
+    /**
+     * 피그마 파일의 마지막 편집 시각. 공개 파일 페이지 안의 touched_at을 읽음 (공식 API가 아니라 못 읽으면 빈 값).
+     * 비공개 파일은 페이지가 열리지 않아 빈 값
+     */
+    public Optional<Instant> editedAt(String url) {
+        Matcher file = FILE_URL.matcher(url);
+        if (!file.find()) {
+            return Optional.empty();
+        }
+        String type = file.group(1).equals("board") ? "board" : "design";
+        try {
+            String html = restClient.get()
+                    .uri(uriBuilder -> uriBuilder.path("/{type}/{key}").build(type, file.group(2)))
+                    .header("User-Agent", "Mozilla/5.0 (compatible; Plint)")
+                    .retrieve()
+                    .body(String.class);
+            return touchedAt(html);
+        } catch (RuntimeException e) {
+            log.info("피그마 편집 시각을 받지 못함: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    static Optional<Instant> touchedAt(String html) {
+        if (html == null) {
+            return Optional.empty();
+        }
+        Matcher matcher = TOUCHED_AT.matcher(html);
+        if (!matcher.find()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(Instant.parse(matcher.group(1)));
+        } catch (DateTimeParseException e) {
             return Optional.empty();
         }
     }

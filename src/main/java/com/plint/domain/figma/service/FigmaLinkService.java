@@ -30,6 +30,7 @@ import com.plint.global.auth.TeamPermission;
 import com.plint.global.error.BusinessException;
 import com.plint.global.error.ErrorCode;
 import com.plint.infra.figma.FigmaClient;
+import com.plint.global.util.KstTime;
 import com.plint.infra.figma.FigmaClient.Preview;
 
 /**
@@ -58,8 +59,7 @@ public class FigmaLinkService {
         FigmaUrl figmaUrl = parse(url);
         Optional<Preview> preview = figmaClient.preview(figmaUrl.url());
         return new FigmaPreviewResponse(figmaUrl.kind(), preview.map(Preview::fileName).orElse(null),
-                preview.map(Preview::thumbnailUrl).orElse(null),
-                preview.map(Preview::thumbnailUrl).isPresent());
+                preview.map(Preview::thumbnailUrl).orElse(null), preview.isPresent());
     }
 
     public FigmaLinkListResponse list(Long userId, Long projectId, String kind, String keyword) {
@@ -100,9 +100,10 @@ public class FigmaLinkService {
             name = fileName.length() > NAME_LIMIT ? fileName.substring(0, NAME_LIMIT) : fileName;
         }
         validateName(name);
-        Instant expiresAt = preview.map(Preview::thumbnailExpiresAt).orElse(Instant.now().plus(RETRY_AFTER));
+        Instant editedAt = preview.isPresent() ? figmaClient.editedAt(figmaUrl.url()).orElse(null) : null;
         return new FigmaLinkIdResponse(figmaLinkRepository.insert(projectId, userId, figmaUrl.url(), name,
-                figmaUrl.kind(), fileName, preview.map(Preview::thumbnailUrl).orElse(null), expiresAt));
+                figmaUrl.kind(), fileName, preview.map(Preview::thumbnailUrl).orElse(null), nextCheck(preview),
+                preview.isPresent(), editedAt));
     }
 
     @Transactional
@@ -174,23 +175,40 @@ public class FigmaLinkService {
         }
         List<Link> result = new ArrayList<>(links);
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            List<CompletableFuture<Optional<Preview>>> futures = stale.stream()
-                    .map(i -> CompletableFuture.supplyAsync(() -> figmaClient.preview(links.get(i).url()), executor))
+            // 미리보기와 편집 시각을 함께 (공유가 막힌 파일은 편집 시각을 묻지 않음)
+            List<CompletableFuture<Fetched>> futures = stale.stream()
+                    .map(i -> CompletableFuture.supplyAsync(() -> fetch(links.get(i).url()), executor))
                     .toList();
             for (int n = 0; n < stale.size(); n++) {
                 int i = stale.get(n);
                 Link link = links.get(i);
-                Optional<Preview> preview = futures.get(n).join();
+                Fetched fetched = futures.get(n).join();
+                Optional<Preview> preview = fetched.preview();
                 String fileName = preview.map(Preview::fileName).orElse(null);
                 String thumbnail = preview.map(Preview::thumbnailUrl).orElse(null);
-                Instant expiresAt = preview.map(Preview::thumbnailExpiresAt).orElse(Instant.now().plus(RETRY_AFTER));
-                figmaLinkRepository.updatePreview(link.figmaLinkId(), fileName, thumbnail, expiresAt);
+                Instant expiresAt = nextCheck(preview);
+                Instant editedAt = fetched.editedAt().orElse(link.figmaEditedAt());
+                figmaLinkRepository.updatePreview(link.figmaLinkId(), fileName, thumbnail, expiresAt,
+                        preview.isPresent(), fetched.editedAt().orElse(null));
                 result.set(i, new Link(link.figmaLinkId(), link.projectId(), link.url(), link.name(), link.kind(),
-                        fileName != null ? fileName : link.fileName(), thumbnail, expiresAt, link.createdBy(),
-                        link.createdByName(), link.createdAt()));
+                        fileName != null ? fileName : link.fileName(), thumbnail, expiresAt, preview.isPresent(),
+                        editedAt, link.createdBy(), link.createdByName(), link.createdAt()));
             }
         }
         return result;
+    }
+
+    private record Fetched(Optional<Preview> preview, Optional<Instant> editedAt) {
+    }
+
+    private Fetched fetch(String url) {
+        Optional<Preview> preview = figmaClient.preview(url);
+        return new Fetched(preview, preview.isPresent() ? figmaClient.editedAt(url) : Optional.empty());
+    }
+
+    // 다음에 피그마에 다시 물어볼 때: 미리보기 주소가 만료될 때, 못 받았거나 썸네일이 아직 없으면 한 시간 뒤
+    private static Instant nextCheck(Optional<Preview> preview) {
+        return preview.map(Preview::thumbnailExpiresAt).orElse(Instant.now().plus(RETRY_AFTER));
     }
 
     private Link find(Long figmaLinkId) {
@@ -212,8 +230,10 @@ public class FigmaLinkService {
 
     private static FigmaLinkResponse response(Link link, Long userId, TeamMembership membership) {
         return new FigmaLinkResponse(link.figmaLinkId(), link.name(), link.url(), embedUrl(link.url()), link.kind(),
-                link.fileName(), link.thumbnailUrl(), link.thumbnailUrl() != null, link.createdBy(),
-                link.createdByName(), link.createdAt(), canEdit(link, userId, membership));
+                link.fileName(), link.thumbnailUrl(), link.previewable(), link.createdBy(),
+                link.createdByName(), link.createdAt(),
+                link.figmaEditedAt() == null ? null : link.figmaEditedAt().atZone(KstTime.ZONE).toOffsetDateTime(),
+                canEdit(link, userId, membership));
     }
 
     private static String kindFilter(String kind) {

@@ -120,6 +120,12 @@ class FigmaLinkApiTest {
                 .andExpect(jsonPath("$.data.fileName").value("회원가입 플로우 v3"))
                 .andExpect(jsonPath("$.data.thumbnailUrl").value("https://cdn.figma.test/회원가입 플로우 v3.png"))
                 .andExpect(jsonPath("$.data.previewable").value(true));
+        // 썸네일이 아직 없는 새 파일도 피그마가 답하면 볼 수 있음
+        when(figmaClient.preview(CART)).thenReturn(Optional.of(new Preview("새 파일", null, null)));
+        preview(planner, CART)
+                .andExpect(jsonPath("$.data.fileName").value("새 파일"))
+                .andExpect(jsonPath("$.data.thumbnailUrl").doesNotExist())
+                .andExpect(jsonPath("$.data.previewable").value(true));
         preview(planner, BOARD)   // 공유가 막힌 파일
                 .andExpect(jsonPath("$.data.kind").value("FIGJAM"))
                 .andExpect(jsonPath("$.data.fileName").doesNotExist())
@@ -165,6 +171,18 @@ class FigmaLinkApiTest {
         create(developer, SIGNUP, "또 회원가입")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("FIGMA_409_DUPLICATED"));
+    }
+
+    @Test
+    void 추가하면_피그마_파일의_마지막_편집_시각을_함께_준다() throws Exception {
+        when(figmaClient.preview(SIGNUP)).thenReturn(Optional.of(preview("회원가입 플로우 v3")));
+        when(figmaClient.editedAt(SIGNUP)).thenReturn(Optional.of(java.time.Instant.parse("2026-12-06T08:48:37Z")));
+        long id = linkId(create(planner, SIGNUP, null).andExpect(status().isCreated()));
+
+        detail(planner, id).andExpect(jsonPath("$.data.figmaEditedAt").value("2026-12-06T17:48:37+09:00"));
+        // 공유가 막힌 파일은 편집 시각도 없음
+        long board = linkId(create(planner, BOARD, "정보 구조 회의").andExpect(status().isCreated()));
+        detail(planner, board).andExpect(jsonPath("$.data.figmaEditedAt").doesNotExist());
     }
 
     @Test
