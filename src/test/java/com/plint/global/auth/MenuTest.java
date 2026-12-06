@@ -49,4 +49,13 @@ class MenuTest {
         assertThat(Menu.visibleTo(Set.of(Job.QA, Job.FRONTEND)))
                 .containsExactly(HOME, DOCUMENT, TASK, ISSUE, SCHEDULE, FEEDBACK, TEAM_RULE, MEMBER);
     }
+
+    @Test
+    void 관리자는_직무와_상관없이_홈_팀_규칙_멤버를_본다() {
+        // 대표 관리자가 직무를 QA만 둬도 멤버 · 역할 화면에서 직무 · 권한을 바꿀 수 있어야 함
+        assertThat(Menu.visibleTo(Set.of(Job.QA), true))
+                .containsExactly(HOME, DOCUMENT, ISSUE, TEAM_RULE, MEMBER);
+        assertThat(Menu.visibleTo(Set.of(Job.QA), false)).containsExactly(DOCUMENT, ISSUE);
+        assertThat(Menu.visibleTo(Set.of(Job.PLANNER), true)).isEqualTo(Menu.visibleTo(Set.of(Job.PLANNER)));
+    }
 }
