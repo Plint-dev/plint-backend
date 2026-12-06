@@ -100,6 +100,7 @@ public class FigmaLinkService {
             name = fileName.length() > NAME_LIMIT ? fileName.substring(0, NAME_LIMIT) : fileName;
         }
         validateName(name);
+        requireUniqueName(projectId, name, null);
         Instant editedAt = preview.isPresent() ? figmaClient.editedAt(figmaUrl.url()).orElse(null) : null;
         return new FigmaLinkIdResponse(figmaLinkRepository.insert(projectId, userId, figmaUrl.url(), name,
                 figmaUrl.kind(), fileName, preview.map(Preview::thumbnailUrl).orElse(null), nextCheck(preview),
@@ -108,9 +109,10 @@ public class FigmaLinkService {
 
     @Transactional
     public FigmaLinkIdResponse rename(Long userId, Long figmaLinkId, FigmaLinkRequest request) {
-        editable(userId, figmaLinkId, "추가한 사람이나 관리자만 이름을 바꿀 수 있습니다.");
+        Link link = editable(userId, figmaLinkId, "추가한 사람이나 관리자만 이름을 바꿀 수 있습니다.");
         String name = request == null ? null : blankToNull(request.name());
         validateName(name);
+        requireUniqueName(link.projectId(), name, figmaLinkId);
         figmaLinkRepository.updateName(figmaLinkId, name);
         return new FigmaLinkIdResponse(figmaLinkId);
     }
@@ -216,11 +218,19 @@ public class FigmaLinkService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.FIGMA_404_LINK_NOT_FOUND));
     }
 
-    private void editable(Long userId, Long figmaLinkId, String forbiddenMessage) {
+    private Link editable(Long userId, Long figmaLinkId, String forbiddenMessage) {
         Link link = find(figmaLinkId);
         TeamMembership membership = teamPermission.requireProjectMember(userId, link.projectId());
         if (!canEdit(link, userId, membership)) {
             throw new BusinessException(ErrorCode.COMMON_403_FORBIDDEN, forbiddenMessage);
+        }
+        return link;
+    }
+
+    // 목록에서 이름으로 구분하므로 프로젝트 안에서 같은 이름은 막음 (대소문자 무시)
+    private void requireUniqueName(Long projectId, String name, Long excludeId) {
+        if (figmaLinkRepository.existsName(projectId, name, excludeId)) {
+            throw new BusinessException(ErrorCode.FIGMA_409_DUPLICATED_NAME);
         }
     }
 

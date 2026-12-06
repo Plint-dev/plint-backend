@@ -254,6 +254,23 @@ class FigmaLinkApiTest {
     }
 
     @Test
+    void 같은_프로젝트에_같은_이름은_추가도_변경도_409() throws Exception {
+        when(figmaClient.preview(SIGNUP)).thenReturn(Optional.of(preview("회원가입 플로우 v3")));
+        long board = linkId(create(planner, BOARD, "정보 구조 회의").andExpect(status().isCreated()));
+
+        // 직접 쓴 이름 · 파일 이름으로 채운 이름 모두, 대소문자 · 앞뒤 공백 무시
+        create(planner, CART, " 정보 구조 회의 ")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("FIGMA_409_DUPLICATED_NAME"));
+        create(planner, SIGNUP, null).andExpect(status().isCreated());
+        rename(planner, board, "회원가입 플로우 V3")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("FIGMA_409_DUPLICATED_NAME"));
+        // 자기 이름 그대로 저장은 됨
+        rename(planner, board, "정보 구조 회의").andExpect(status().isOk());
+    }
+
+    @Test
     void 이름_바꾸기와_삭제는_추가한_사람과_관리자만() throws Exception {
         long id = linkId(create(planner, BOARD, "정보 구조 회의"));
 
