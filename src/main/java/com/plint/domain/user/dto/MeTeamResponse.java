@@ -18,7 +18,7 @@ public record MeTeamResponse(
         boolean isOwner,
         List<String> jobs,
         List<String> fields,
-        List<Menu> menus, // 직무로 계산한 보이는 메뉴
+        List<Menu> menus, // 직무로 계산한 보이는 메뉴 (관리자는 홈 · 팀 규칙 · 멤버를 더함)
         boolean isTeamNamed, // 시작하기 · 팀 이름을 한 번이라도 정했는지 (되돌려도 true, TC-5)
         boolean hasInvited // 시작하기 · 팀원을 초대한 적이 있는지
 ) {
@@ -28,7 +28,7 @@ public record MeTeamResponse(
                 .map(Job::valueOf)
                 .collect(Collectors.toCollection(() -> EnumSet.noneOf(Job.class)));
         return new MeTeamResponse(row.teamId(), row.teamName(), row.memberId(), row.status(),
-                row.isAdmin(), row.isOwner(), row.jobs(), row.fields(), Menu.visibleTo(jobs), row.teamNamed(),
+                row.isAdmin(), row.isOwner(), row.jobs(), row.fields(), Menu.visibleTo(jobs, row.isAdmin()), row.teamNamed(),
                 row.invited());
     }
 }

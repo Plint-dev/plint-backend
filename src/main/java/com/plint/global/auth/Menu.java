@@ -19,6 +19,21 @@ public enum Menu {
     MEMBER;
 
     private static final Set<Menu> COMMON = EnumSet.of(HOME, ISSUE, SCHEDULE, FEEDBACK, TEAM_RULE, MEMBER);
+    // 관리자는 직무와 상관없이 팀을 관리할 수 있어야 함 (관리자 홈 · 팀 규칙 · 멤버 · 역할)
+    private static final Set<Menu> ADMIN = EnumSet.of(HOME, TEAM_RULE, MEMBER);
+
+    /**
+     * 직무 메뉴에 관리자 메뉴를 더함. 대표 관리자가 직무를 QA만 두면 멤버 · 역할 화면이 사라져
+     * 아무도 직무 · 권한을 바꿀 수 없던 문제
+     */
+    public static List<Menu> visibleTo(Set<Job> jobs, boolean isAdmin) {
+        if (!isAdmin) {
+            return visibleTo(jobs);
+        }
+        EnumSet<Menu> menus = EnumSet.copyOf(ADMIN);
+        menus.addAll(visibleTo(jobs));
+        return List.copyOf(menus);
+    }
 
     /**
      * 직무별 메뉴 (프론트 README 기준). 직무가 여러 개면 합침
