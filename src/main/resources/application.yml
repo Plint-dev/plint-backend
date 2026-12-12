@@ -67,15 +67,15 @@ storage:
 ai:
   anthropic:
     api-key: ${ANTHROPIC_API_KEY:} # 비어 있으면 AI 호출 때 실패 (서버는 뜸)
-    model: claude-haiku-5-5
+    model: claude-sonnet-5-5 # 정답셋 비교(2026-12-09)에서 Haiku보다 오탐 1/3 · 재현율 높음
   openai:
     api-key: ${OPENAI_API_KEY:} # 요구사항 임베딩 (충돌 후보 찾기)
     embedding-model: text-embedding-3-small
   extract:
     concurrency: 4 # 요구사항 추출 때 동시에 부르는 조각 수
-  conflict: # 충돌 후보 쌍 기준 (10.4에서 튜닝)
+  conflict: # 충돌 후보 쌍 기준
     neighbors: 3 # 요구사항마다 가장 비슷한 몇 개와 비교할지
-    min-similarity: 0.55 # 코사인 유사도가 이 값 이상인 쌍만
+    min-similarity: 0.50 # 코사인 유사도가 이 값 이상인 쌍만. 정답셋(2026-12-10)에서 진짜 충돌 쌍 하위 10%가 0.55라 0.50으로 낮춤
     max-pairs: 120 # 버전마다 판정할 최대 쌍 수 (유사도 높은 순)
     judge-batch-size: 10 # LLM 판정 한 번에 묶어 보내는 쌍 수
     judge-concurrency: 4 # 동시에 보내는 판정 요청 수

@@ -30,7 +30,7 @@ public class ConflictCandidateRepository {
 
     public ConflictCandidateRepository(JdbcClient jdbcClient,
                                        @Value("${ai.conflict.neighbors:3}") int neighbors,
-                                       @Value("${ai.conflict.min-similarity:0.55}") double minSimilarity,
+                                       @Value("${ai.conflict.min-similarity:0.50}") double minSimilarity,
                                        @Value("${ai.conflict.max-pairs:120}") int maxPairs) {
         this.jdbcClient = jdbcClient;
         this.neighbors = neighbors;

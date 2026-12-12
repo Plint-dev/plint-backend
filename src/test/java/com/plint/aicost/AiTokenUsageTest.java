@@ -29,7 +29,7 @@ class AiTokenUsageTest {
     private static final Path OUT = Path.of("build/ai-cost");
     private static final int CHUNK_CHARS = 3000;
     private static final int NEIGHBORS = 3; // 요구사항마다 가장 비슷한 3개와만 비교
-    private static final double MIN_SIMILARITY = 0.55;
+    private static final double MIN_SIMILARITY = 0.50;
     private static final int MAX_PAIRS = 120;
     private static final int PERSPECTIVE_ISSUES = 3; // 문서마다 ②를 측정할 이슈 수
     private static final int PARALLEL = 4;
