@@ -18,7 +18,7 @@ import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.OutputConfig;
 import com.anthropic.models.messages.StopReason;
 import com.anthropic.models.messages.TextBlockParam;
-import com.anthropic.models.messages.ThinkingConfigDisabled;
+import com.anthropic.models.messages.ThinkingConfigBetweenTools;
 
 /**
  * Claude 호출. 정해진 JSON 모양(schema)으로만 답을 받음
@@ -32,13 +32,14 @@ public class ClaudeClient {
     private volatile AnthropicClient client;
 
     public ClaudeClient(@Value("${ai.anthropic.api-key:}") String apiKey,
-                        @Value("${ai.anthropic.model:claude-haiku-5-5}") String model) {
+                        @Value("${ai.anthropic.model:claude-sonnet-5-5}") String model) {
         this.apiKey = apiKey;
         this.model = model;
     }
 
     /**
-     * 생각 끔 + effort low (단순 추출 · 판정용). 지시문(system)은 매번 같아서 캐시해 둠
+     * 생각은 도구 사이에서만 + effort low (단순 추출 · 판정용). Sonnet은 생각 끔(disabled)을 받지 않고,
+     * 도구를 쓰지 않으니 사실상 생각 없이 답함. 지시문(system)은 매번 같아서 캐시해 둠
      *
      * @return schema에 맞는 JSON 글
      */
@@ -51,7 +52,7 @@ public class ClaudeClient {
                         .cacheControl(CacheControlEphemeral.builder().build())
                         .build()))
                 .addUserMessage(user)
-                .thinking(ThinkingConfigDisabled.builder().build())
+                .thinking(ThinkingConfigBetweenTools.builder().build())
                 .outputConfig(OutputConfig.builder()
                         .effort(OutputConfig.Effort.LOW)
                         .format(JsonOutputFormat.builder()
